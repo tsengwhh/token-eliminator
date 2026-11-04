@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+#: usage: ./tools/services.sh start|stop|status
+#: role: cli
+# Detached, bounded services; locks say whether a service is running, while
+# pid + start ticks say whether we are allowed to signal it (issues/297).
+set -euo pipefail
+ACTION="${1:-}"
+case "$ACTION" in start|stop|status) ;; *) echo '用法：./tools/services.sh start|stop|status' >&2; exit 2 ;; esac
+if [ "$ACTION" != status ] && [ -n "${CLAUDE_PUSH_TICKET:-}" ]; then
+    echo 'PUSH 棒不可以啟停常駐服務；請由裁決端執行。' >&2
+    exit 2
+fi
+TOOLS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+COMMON="$(git -C "$TOOLS/.." rev-parse --path-format=absolute --git-common-dir)"
+REPO="$(dirname "$COMMON")"
+cd "$REPO"
+source "$TOOLS/repo_lock_scope.sh"
+SCOPE="$(repo_scope_id "$REPO")"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/claude-services-$SCOPE"
+RUNTIME="${XDG_RUNTIME_DIR:-/tmp}"
+DURATION="${SERVICES_FOR:-86400}"
+if ! [[ "$DURATION" =~ ^[0-9]+$ ]] || [ "$DURATION" -le 0 ]; then
+    echo 'SERVICES_FOR 必須是正整數秒數。' >&2; exit 2
+fi
+PY="$TOOLS/../.venv/bin/python"
+[ -x "$PY" ] || PY=python3
+PD_LOCK="$("$PY" -c 'import sys; sys.path.insert(0, sys.argv[1]); import push_driver; print(push_driver.watcher_lock_path())' "$TOOLS")"
+mkdir -p "$STATE"
+# Serialise concurrent starts/stops; children must not inherit this descriptor.
+exec 9>"$STATE/control.lock"
+flock 9
+
+start_ticks() {
+    local stat rest
+    stat="$(cat "/proc/$1/stat" 2>/dev/null)" || return 1
+    rest="${stat##*) }"
+    [ "${rest%% *}" != Z ] || return 1
+    awk '{print $20}' <<< "$rest"
+}
+owned() {
+    local actual
+    PID='' TICKS=''
+    [ -r "$STATE/$NAME.pid" ] || return 1
+    IFS=$'\t' read -r PID TICKS < "$STATE/$NAME.pid" || return 1
+    [[ "$PID" =~ ^[0-9]+$ && "$TICKS" =~ ^[0-9]+$ ]] || return 1
+    [ "$PID" -gt 1 ] || return 1
+    actual="$(start_ticks "$PID")" || return 1
+    [ "$actual" = "$TICKS" ]
+}
+running() {
+    if [ -n "$LOCK" ]; then
+        [ -e "$LOCK" ] && ! flock -n "$LOCK" true 2>/dev/null
+    else
+        owned
+    fi
+}
+RESULT=0
+for NAME in push_driver trunk_verify board_serve telegram decider_loop; do
+    LOCK='' ENABLED=1
+    case "$NAME" in
+        push_driver) LOCK="$PD_LOCK"; CMD=("$PY" "$TOOLS/push_driver.py" --watch --for "$DURATION") ;;
+        trunk_verify)
+            LOCK="$RUNTIME/claude-trunk-verify-$SCOPE/trunk.lock"
+            CMD=("$TOOLS/trunk_verify.sh" --watch --for "$DURATION")
+            git rev-parse -q --verify refs/heads/verified >/dev/null || ENABLED=0 ;;
+        board_serve) CMD=("$PY" "$TOOLS/board_serve.py" --for "$DURATION") ;;
+        telegram)
+            LOCK="$RUNTIME/claude-telegram-watch.lock"
+            CMD=("$TOOLS/telegram_watch.sh" --follow)
+            [ -f "$REPO/.env.notify" ] || ENABLED=0 ;;
+        decider_loop)
+            LOCK="$RUNTIME/claude-decider-loop-$SCOPE/loop.lock"
+            CMD=("$PY" "$TOOLS/decider_loop.py" --watch --for "$DURATION") ;;
+    esac
+    case "$ACTION" in
+        start)
+            if [ "$ENABLED" = 0 ]; then echo "$NAME 停用"; continue; fi
+            if running; then echo "$NAME 已在跑"; continue; fi
+            # timeout also bounds Telegram, whose own CLI has no --for flag.
+            setsid timeout --signal=TERM --kill-after=5 "$DURATION" "${CMD[@]}" \
+                </dev/null >>"$STATE/$NAME.log" 2>&1 9>&- &
+            PID=$!
+            TICKS="$(start_ticks "$PID")" || { echo "$NAME 啟動失敗"; RESULT=1; continue; }
+            printf '%s\t%s\n' "$PID" "$TICKS" > "$STATE/$NAME.pid"
+            # Let a lock-owning service acquire its lock before another start.
+            for ((i=0; i<100; i++)); do
+                running && break
+                start_ticks "$PID" >/dev/null || break
+                sleep .02
+            done
+            echo "$NAME 已啟動 pid=$PID" ;;
+        status)
+            LAST="$(tail -n 1 "$STATE/$NAME.log" 2>/dev/null || true)"
+            PID='-'; owned || PID='-'
+            if [ "$ENABLED" = 0 ]; then LABEL=停用
+            elif running; then LABEL=活著
+            else LABEL=沒在跑; RESULT=1
+            fi
+            echo "$NAME $LABEL pid=$PID log=$LAST" ;;
+        stop)
+            if owned; then
+                kill -TERM "$PID" 2>/dev/null || true
+                echo "$NAME 已送 SIGTERM pid=$PID"
+            else
+                echo "$NAME 不是 services.sh 起的，沒有動"
+            fi ;;
+    esac
+done
+exit "$RESULT"

@@ -1,0 +1,133 @@
+#!/usr/bin/env bash
+#: usage: ./tools/decider_turn.sh <agent> <event-file>
+#: role: cli
+# Run one headless decider turn; event selection and leases belong to the caller.
+# Tests replace CLAUDE_BIN and CODEX_BIN; Codex requires Stop hook evidence.
+# claude gets only the tools it uses and no MCP (issues/342); Agent stays for subagent review.
+set -euo pipefail
+
+[ "$#" -eq 2 ] || { printf '用法：%s <agent> <event-file>\n' "$0" >&2; exit 2; }
+AGENT="$1"
+[[ "$AGENT" = claude || "$AGENT" = codex ]] || { printf '尚未支援的 agent：%s\n' "$1" >&2; exit 2; }
+EVENT_FILE="$2"
+# Read before changing directory, so relative event paths refer to the caller.
+EVENT="$(cat -- "$EVENT_FILE" && printf '.')"
+EVENT="${EVENT%.}"
+SCRIPT_REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+COMMON="$(git -C "$SCRIPT_REPO" rev-parse --path-format=absolute --git-common-dir)"
+REPO="$(cd "$(dirname "$COMMON")" && pwd -P)"
+source "$REPO/tools/repo_lock_scope.sh"
+LEGS_FILE="${CLAUDE_PUSH_LEGS_FILE:-${XDG_STATE_HOME:-$HOME/.local/state}/claude-push-one-$(repo_scope_id "$REPO")/legs.tsv}"
+mkdir -p "$(dirname "$LEGS_FILE")"
+
+PROMPT="先讀 .scratch/QUEUE.md 的「冷啟動接手」段。狀態都在票裡，不需要對話紀錄。
+
+事件檔原文：
+$EVENT
+"
+cd "$REPO"
+START="$(date +%s)"
+RUN_ID="decider-turn-$(date +%Y%m%dT%H%M%S)-$$"
+RESULT=0
+SESSION_UUID=''
+OUTPUT=''
+if [ "$AGENT" = claude ]; then
+    SESSION_UUID="$(python3 -c 'import uuid; print(uuid.uuid4())')"
+    SESSION_ROLE=decider DECIDER_TURN=1 DECIDER_AGENT=claude \
+        timeout "${DECIDER_TURN_WALL_SECONDS:-900}" \
+        "${CLAUDE_BIN:-claude}" -p "$PROMPT" --session-id "$SESSION_UUID" \
+        --tools "${DECIDER_TURN_TOOLS:-Bash,Read,Edit,Write,Grep,Glob,Agent}" \
+        --strict-mcp-config --mcp-config '{"mcpServers":{}}' \
+        --max-budget-usd "${DECIDER_TURN_BUDGET_USD:-6}" < /dev/null || RESULT=$?
+else
+    source "$REPO/tools/codex_hooks.sh"
+    write_codex_hooks_json || exit 5
+    PROBE="$(mktemp)"
+    rm -f "$PROBE"
+    OUTPUT="$(mktemp)"
+    trap 'rm -f "$PROBE" "$OUTPUT"' EXIT
+    SESSION_ROLE=decider DECIDER_TURN=1 DECIDER_AGENT=codex DECIDER_TURN_PROBE="$PROBE" \
+        timeout "${DECIDER_TURN_WALL_SECONDS:-900}" \
+        "${CODEX_BIN:-codex}" exec --json -C "$REPO" \
+        --dangerously-bypass-approvals-and-sandbox \
+        --dangerously-bypass-hook-trust --disable plugins "$PROMPT" < /dev/null > "$OUTPUT" || RESULT=$?
+    cat -- "$OUTPUT"
+    if [ ! -e "$PROBE" ]; then
+        printf '%s\n' 'codex 的 Stop hook 沒有觸發，這一 turn 沒有閘門（issues/274）' >&2
+        [ "$RESULT" -ne 0 ] || RESULT=5
+    fi
+fi
+# Measurement is best-effort and must never replace the agent's exit status.
+MEASUREMENTS="$(python3 - "$REPO/tools" "$AGENT" "$SESSION_UUID" "$OUTPUT" <<'PYEOF'
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+names = ('input_tokens', 'cached_input_tokens', 'cache_write_input_tokens', 'output_tokens',
+         'prefix_first_turn', 'ctx_last_turn', 'cache_read_per_turn',
+         'tool_result_tokens_est', 'prefix_x_turns')
+fields = dict.fromkeys(names, '?')
+try:
+    tools, agent, session_id, output = sys.argv[1:]
+    if agent == 'claude':
+        transcript = next((Path.home() / '.claude/projects').glob(f'*/{session_id}.jsonl'), None)
+        if transcript is None:
+            raise ValueError(f'找不到 transcript（session_id={session_id}）')
+        summary = subprocess.run(
+            [sys.executable, str(Path(tools) / 'context_profile.py'), '--summary', str(transcript)],
+            capture_output=True, text=True)
+        if summary.returncode or not summary.stdout.strip():
+            raise ValueError('context_profile.py --summary 失敗或沒有輸出')
+        context_fields = dict(field.split('=', 1) for field in summary.stdout.strip().split('\t'))
+        sys.path.insert(0, tools)
+        from record_decider import sum_usage
+        usage = sum_usage(transcript)
+        fields.update({
+            'input_tokens': usage['input_tokens'],
+            'cached_input_tokens': usage['cache_read_input_tokens'],
+            'cache_write_input_tokens': usage['cache_creation_input_tokens'],
+            'output_tokens': usage['output_tokens'],
+        })
+        fields.update(context_fields)
+    else:
+        usage = None
+        with Path(output).open(encoding='utf-8', errors='replace') as handle:
+            for line in handle:
+                try:
+                    doc = json.loads(line)
+                except ValueError:
+                    continue
+                if (isinstance(doc, dict) and doc.get('type') == 'turn.completed'
+                        and isinstance(doc.get('usage'), dict)):
+                    usage = doc['usage']
+        if usage is None:
+            raise ValueError('找不到帶 usage 的 turn.completed')
+        for name in names[:4]:
+            fields[name] = usage.get(name, '?')
+except Exception as exc:
+    reason = ' '.join(str(exc).splitlines())
+    print(f'[decider-turn] 無法量測用量：{reason}', file=sys.stderr)
+print('\t'.join(f'{name}={fields[name]}' for name in names))
+PYEOF
+)" || {
+    printf '%s\n' '[decider-turn] 無法量測用量：python3 失敗' >&2
+    MEASUREMENTS=$'input_tokens=?\tcached_input_tokens=?\tcache_write_input_tokens=?\toutput_tokens=?\tprefix_first_turn=?\tctx_last_turn=?\tcache_read_per_turn=?\ttool_result_tokens_est=?\tprefix_x_turns=?'
+}
+TICKET="$(sed -n '/^票：/{s/^票：[[:space:]]*//p;q;}' <<< "$EVENT")"  # no pipe: nothing to SIGPIPE under pipefail (issues/336)
+OUTCOME=''
+if [ -n "$TICKET" ] && [ -r "$TICKET" ]; then
+    IFS= read -r FIRST_LINE < "$TICKET" || true
+    [[ "$FIRST_LINE" != Status:* ]] || OUTCOME="${FIRST_LINE#Status:}"
+    OUTCOME="${OUTCOME# }"
+fi
+TICKET="${TICKET//$'\t'/ }"
+TICKET="${TICKET//$'\r'/ }"
+WALL=$(( $(date +%s) - START ))
+# Keep each record on one TSV line even when the filename contains whitespace.
+REASON="${EVENT_FILE//$'\t'/ }"
+REASON="${REASON//$'\n'/ }"
+REASON="${REASON//$'\r'/ }"
+printf '%s\t-\tdecider-turn\tfinished\trun=%s\texit=%s\twall=%s\tverify_wait=0\tagent=%s\t\treason=%s\tticket=%s\toutcome=%s\t%s\n' \
+    "$(date -Is)" "$RUN_ID" "$RESULT" "$WALL" "$AGENT" "$REASON" "$TICKET" "$OUTCOME" "$MEASUREMENTS" >> "$LEGS_FILE"
+exit "$RESULT"

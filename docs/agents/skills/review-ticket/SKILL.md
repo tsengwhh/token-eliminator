@@ -1,0 +1,38 @@
+---
+name: review-ticket
+description: 審票——審一張 needs-review 的票（自己審或當審票棒）：重新量、決定放行／退回／升級、寫 Review 段與 Rule: 行。
+---
+
+# 審票
+
+**完成的判準：Review 段有你自己重跑的實際輸出（不是讀報告），每一發突變一行 `重現：`，結論是放行、退回或升級三者之一，票頭已照結論路由。**
+
+## 最低動作：重新量，不是讀一遍
+
+照 `docs/agents/cross-session-decisions.md`〈② 審票的最低動作：重新量，不是讀一遍〉：自己跑覆蓋測試、自己重算報告裡的數字、自己重跑突變（skill `reverse-mutation`）。
+每一發突變寫一行 `重現：./tools/mutate.sh …`（**不要包反引號**，`close_reproduced.py` 會照這行重跑），下面貼紅綠輸出。
+這一行用 `shlex.split` 解析、**不經 shell**：不能用 `$(…)`、變數或多行字串；多行突變改挑一段單行、只命中一次的子字串（issues/342 的第 4 發因此重現失敗）。
+
+## 退回（bounce）的判準是列舉的，其餘一律「只列不擋」
+
+**退回只有三種理由：**
+
+1. 改動沒做到票要求的事。
+2. 它新加的守衛擋不住它該擋的東西（突變沒被殺）。
+3. 它弄壞了既有的東西。
+
+**其餘一律寫進 Review 的「只列不擋」一節，然後照結論路由**——散文、命名、判準比需要的寬但那件事已經有覆蓋、票沒有要求的檔案裡的發現。
+**`Bounces` 到 `1` 之後，只有第 1 種可以再退回。**
+「只列不擋」不是放水：那一節仍然要貼實際輸出，而它會變成下一張票的驗收條件。
+
+## `Rule:` 行
+
+退回或升級時，Review 段多加一行 `Rule: <CLAUDE.md 或 docs/agents/skills/*/SKILL.md 的標題逐字>`（`issues/214`、`324`）；沒有任何一節涵蓋就寫 `Rule: none`——那本身是「規則書有缺口」的訊號。`./tools/rule_anchor_scan.py` 會列出沒寫或指錯的票。
+
+## 路由
+
+照 `docs/agents/cross-session-decisions.md`〈③ 分流：Resolution 裡有沒有「只列不裁」〉：
+
+- 通過 → `needs-close / decider / close`。
+- 退回 → `Bounces` +1，回 implement。
+- 有沒人裁過的事 → `needs-triage / decider`。

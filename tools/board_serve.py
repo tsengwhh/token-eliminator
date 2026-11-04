@@ -1,0 +1,748 @@
+#!/usr/bin/env python3
+#: role: cli
+"""issues/240: a read-only local web dashboard over `board.snapshot()`.
+
+    ./tools/board_serve.py [--port 8765] [--for 28800]
+
+Binds 127.0.0.1 only, writes no state, decides nothing: `/api/snapshot` calls
+`board.snapshot()` fresh on every request and `/` is one self-contained page
+(inline CSS/JS, no external resources) that polls it every 5 seconds.
+`--port 0` picks an ephemeral port; `--for` bounds the process lifetime.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import agy_quota  # noqa: E402
+import board_model  # noqa: E402
+import claude_quota  # noqa: E402
+import codex_quota  # noqa: E402
+
+HOST = '127.0.0.1'
+# issues/272: the page polls /api/codex_quota once a minute; the app-server
+# query (~2 s, one subprocess) runs at most once per QUOTA_TTL seconds.
+QUOTA_TTL = 60
+_quota_lock = threading.Lock()
+_quota_cache = None  # (monotonic time of the query, payload)
+
+
+def codex_quota_payload() -> dict:
+    global _quota_cache
+    with _quota_lock:
+        if _quota_cache is not None and time.monotonic() - _quota_cache[0] < QUOTA_TTL:
+            return _quota_cache[1]
+        try:
+            payload = dict(codex_quota.fetch_quota())
+        except Exception as exc:  # the server must outlive a failed query
+            payload = {'error': f'{type(exc).__name__}: {exc}'}
+        payload['fetched_at'] = time.time()
+        _quota_cache = (time.monotonic(), payload)
+        return payload
+
+# `issues/327`: one snapshot serves every request for SNAPSHOT_TTL seconds;
+# requests that arrive while one is being computed wait for it instead of
+# each computing their own (several tabs polling used to pile up).
+SNAPSHOT_TTL = 2
+_snapshot_lock = threading.Lock()
+_snapshot_cache = None  # (monotonic time it was computed, JSON bytes)
+
+
+def snapshot_body() -> bytes:
+    global _snapshot_cache
+    with _snapshot_lock:
+        if _snapshot_cache is not None and time.monotonic() - _snapshot_cache[0] < SNAPSHOT_TTL:
+            return _snapshot_cache[1]
+        # Same single `git log` scan `board.main()` does: `snapshot()`'s own
+        # default re-runs `last_touched()` once per ticket (see issues/240).
+        now = board_model._board_now()
+        ages = board_model.last_touched()
+        tickets = [board_model.Ticket(path, ages, now) for path in _ticket_paths()]
+        snap = board_model.snapshot(now=now, tickets=tickets)
+        _snapshot_cache = (time.monotonic(), json.dumps(snap, ensure_ascii=False).encode())
+        return _snapshot_cache[1]
+
+
+_agy_lock = threading.Lock()
+_agy_cache = None  # (monotonic time of the query, payload)
+_claude_lock = threading.Lock()
+_claude_cache = None  # (monotonic time of the query, payload)
+
+
+def agy_quota_payload() -> dict:
+    global _agy_cache
+    with _agy_lock:
+        if _agy_cache is not None and time.monotonic() - _agy_cache[0] < QUOTA_TTL:
+            return _agy_cache[1]
+        try:
+            payload = dict(agy_quota.fetch_quota())
+        except Exception as exc:
+            payload = {'error': f'{type(exc).__name__}: {exc}'}
+        payload['fetched_at'] = time.time()
+        _agy_cache = (time.monotonic(), payload)
+        return payload
+
+
+def claude_quota_payload() -> dict:
+    global _claude_cache
+    with _claude_lock:
+        if _claude_cache is not None and time.monotonic() - _claude_cache[0] < QUOTA_TTL:
+            return _claude_cache[1]
+        try:
+            payload = dict(claude_quota.fetch_quota())
+        except Exception as exc:
+            payload = {'error': f'{type(exc).__name__}: {exc}'}
+        payload['fetched_at'] = time.time()
+        _claude_cache = (time.monotonic(), payload)
+        return payload
+
+
+PAGE = r"""<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>board</title>
+<style>
+:root {
+  --bg: #f6f7f9; --fg: #1d2330; --muted: #667085; --card: #ffffff; --line: #dde1e8;
+  --green: #1a7f4b; --red: #c0342b; --amber: #b7791f; --blue: #2b6cb0; --on-color: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #12151b; --fg: #e6e9ef; --muted: #98a2b3; --card: #1b2029; --line: #2c3340;
+    --green: #3fb27f; --red: #e5584d; --amber: #e0a43a; --blue: #63a4e8; --on-color: #0e1116;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg);
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", "Noto Sans CJK TC", sans-serif; }
+main { margin: 0 auto; padding: 0 24px 32px; }
+#bar { padding: 12px 24px; border-bottom: 1px solid var(--line); background: var(--card); }
+#bar.red { background: var(--red); color: var(--on-color); border-color: var(--red); }
+#bar .inner { display: flex; flex-wrap: wrap; gap: 8px; }
+.pill { padding: 4px 12px; border-radius: 999px; font-weight: 600; border: 1px solid var(--line);
+  background: var(--card); color: var(--fg); }
+.pill.green { background: var(--green); color: var(--on-color); border-color: var(--green); }
+.pill.red { background: var(--on-color); color: var(--red); border-color: var(--on-color); }
+.pill.amber { background: var(--amber); color: var(--on-color); border-color: var(--amber); }
+#sessions .sess { display: grid; grid-template-columns: minmax(0, 200px) 1fr auto; align-items: center;
+  gap: 12px; padding: 4px 0 4px 10px; border-left: 3px solid transparent; }
+#sessions .sess.over { border-left-color: var(--amber); }
+#sessions .sess-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sessions .sess-name.decider { font-weight: 700; }
+#sessions .sess-meter { position: relative; height: 10px; border-radius: 5px; background: var(--line); }
+#sessions .sess-fill { height: 100%; border-radius: 5px; }
+#sessions .sess-marker { position: absolute; top: -4px; bottom: -4px; border-left: 1px dashed var(--amber); }
+#sessions .sess-label { position: absolute; bottom: 14px; transform: translateX(-50%); white-space: nowrap;
+  font-size: 12px; color: var(--muted); }
+#sessions .sess-head .sess-meter { background: none; }
+#sessions .sess-num { text-align: right; min-width: 6.5em; font-variant-numeric: tabular-nums; }
+#sessions .sess.over .sess-num { color: var(--amber); font-weight: 700; }
+#sessions .sess-hint { margin-left: 6px; color: var(--amber); font-weight: 600; }
+#culprit { margin: 8px 0 0; font-weight: 600; word-break: break-word; }
+#trunk-details, #verify-progress { margin: 8px 0 0; word-break: break-word; }
+#verify-progress progress { width: min(100%, 360px); margin-right: 8px; accent-color: var(--amber); }
+#trunk-compare, #quota { margin: 6px 0 0; font-size: 13px; word-break: break-word; }
+#bar.red #trunk-compare, #bar.red #quota { color: var(--on-color); opacity: 0.9; }
+#quota { font-size: 12px; line-height: 20px; }
+#bar .left { min-width: 0; }
+.qrow, .qhead { display: grid; grid-template-columns: 52px 194px 194px; align-items: center; }
+.qhead { color: var(--muted); font-weight: 600; font-size: 11px; line-height: 18px; }
+.qname { font-weight: 600; color: var(--fg); }
+.qcell { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.qbar { flex: none; width: 70px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.qfill { height: 100%; min-width: 2px; border-radius: 3px; }
+.qfill.green { background: var(--green); } .qfill.amber { background: var(--amber); } .qfill.red { background: var(--red); }
+.qpct { font-weight: 700; flex: none; }
+.qpct.green { color: var(--green); } .qpct.amber { color: var(--amber); } .qpct.red { color: var(--red); }
+.qreset, .qnote, .qlegend, .qerr, .qdash { font-size: 11px; color: var(--muted); }
+.qreset { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qerr { grid-column: 2 / span 2; font-size: 12px; }
+.qnote { line-height: 16px; }
+.qlegend { display: none; line-height: 16px; }
+#bar.red .qbar { background: rgba(255,255,255,0.3); }
+#bar.red .qfill, #bar.red .qpct { background: var(--on-color); color: var(--on-color); }
+#bar.red .qpct { background: none; }
+#bar.red .qreset, #bar.red .qnote, #bar.red .qlegend, #bar.red .qerr, #bar.red .qhead, #bar.red .qname { color: var(--on-color); }
+@media (min-width: 1101px) {
+  #bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; min-height: 112px; }
+  #bar .left { padding-right: 24px; border-right: 1px solid var(--line); }
+  #bar.red .left { border-right-color: color-mix(in srgb, var(--on-color) 35%, transparent); }
+  #bar #quota { margin: 0 0 0 24px; width: 440px; }
+}
+#banner { display: none; margin: 12px 0 0; padding: 6px 12px; border-radius: 8px; font-size: 13px;
+  background: var(--amber); color: var(--on-color); }
+h2 { font-size: 16px; margin: 24px 0 8px; }
+#kanban { display: flex; align-items: flex-start; gap: 10px; overflow-x: auto; padding-bottom: 8px; }
+.col { flex: 0 0 220px; min-width: 0; background: color-mix(in srgb, var(--line) 45%, var(--bg));
+  border: 1px solid var(--line); border-radius: 10px; padding: 8px; }
+.colhead { display: flex; justify-content: space-between; padding: 0 2px 8px; font-weight: 700; font-size: 14px; }
+.colhead .count { color: var(--muted); font-weight: 400; font-size: 13px; }
+.col.extra .colname { color: var(--red); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; }
+.card:last-child { margin-bottom: 0; }
+.cardnum { font-size: 12px; font-weight: 700; color: var(--muted); }
+.chip { float: right; font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; background: var(--bg); }
+.title { font-weight: 700; font-size: 13.5px; line-height: 1.4; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.running { margin-top: 6px; padding: 6px 8px; border-radius: 6px; font-size: 12px;
+  border: 1px solid var(--blue); background: color-mix(in srgb, var(--blue) 10%, var(--card)); }
+.running b { color: var(--blue); }
+.running .progress { color: var(--muted); overflow-wrap: anywhere; }
+.empty { text-align: center; color: var(--muted); font-size: 12px; padding: 12px 0; }
+.muted { color: var(--muted); }
+table { width: 100%; border-collapse: collapse; background: var(--card);
+  border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line);
+  vertical-align: top; word-break: break-word; }
+th { color: var(--muted); font-weight: 600; font-size: 13px; }
+tr:last-child td { border-bottom: 0; }
+.cmd { display: flex; gap: 8px; align-items: center; background: var(--card);
+  border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin: 4px 0; }
+.cmd code { flex: 1; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+button { font: inherit; border: 1px solid var(--line); background: var(--bg); color: var(--fg);
+  border-radius: 6px; padding: 2px 10px; cursor: pointer; }
+.dispatch-tag { display: inline-block; margin-top: 6px; padding: 0 6px; border: 1px solid; border-radius: 4px; font-size: 11px; }
+.dispatch-tag.amber, .decision-result.amber { color: var(--amber); }
+.dispatch-tag.blue, .decision-result.blue { color: var(--blue); }
+.decision-result.green { color: var(--green); }
+.decision-result.red, .decision-note.red { color: var(--red); }
+.decisions { font-size: 12px; }
+.decision-title { width: 60%; }
+.decision-result { font-weight: 600; }
+.decision-ticket, .decision-action, .decision-result, .decision-note, .decision-time { white-space: nowrap; }
+.decision-time { text-align: right; }
+footer { margin-top: 28px; font-size: 13px; color: var(--muted); }
+@media (max-width: 700px) {
+  main, #bar { padding-left: 16px; padding-right: 16px; }
+  .qrow, .qhead { grid-template-columns: 46px 140px 140px; }
+  .qbar { width: 40px; }
+  .qhead { display: none; }
+  .qlegend { display: block; }
+  .qreset { display: none; }
+  #sessions .sess { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  #sessions .sess-head { display: none; }
+  #sessions .sess-num { text-align: left; }
+  th, td { padding: 6px 6px; }
+  .decisions, .decisions tbody { display: block; }
+  .decisions tr { display: flex; flex-wrap: wrap; padding: 8px; border-bottom: 1px solid var(--line); gap: 4px; }
+  .decisions td { display: block; border: 0; padding: 0; }
+  .decisions .decision-title { flex: 1; width: auto; min-width: 0; }
+  .decisions .decision-action { flex-basis: auto; }
+  .decisions .decision-action::after { content: ' →'; }
+  .decisions .decision-result::after { content: ' ·'; }
+  .decisions tr::before { content: ''; flex-basis: 100%; order: 1; }
+  .decisions .decision-action, .decisions .decision-result, .decisions .decision-note, .decisions .decision-time { order: 2; }
+
+}
+</style>
+</head>
+<body>
+<div id="bar"><div class="left"><div class="inner" id="pills"></div><div id="culprit"></div><div id="trunk-details"></div><div id="verify-progress"></div><div id="trunk-compare" class="muted"></div></div><div id="quota" class="muted"></div></div>
+<main>
+<div id="banner">連不到 board_serve（資料可能已過期）</div>
+<h2>看板</h2><div id="kanban"></div>
+<h2>Session context</h2><div id="sessions"></div>
+<h2>最近裁決</h2><div id="recent-decisions"></div>
+<footer id="foot">載入中…</footer>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined && text !== null) node.textContent = text;
+  return node;
+}
+function shortTicket(rel) {
+  const base = String(rel).split('/').pop();
+  const found = base.match(/^(\d+)/);
+  return found ? found[1] : base;
+}
+function baseName(rel) { return String(rel).split('/').pop(); }
+function sha(value) { return value ? String(value).slice(0, 12) : '?'; }
+function pad2(n) { return String(n).padStart(2, '0'); }
+function sameDay(at, now) { return at.getFullYear() === now.getFullYear() && at.getMonth() === now.getMonth() && at.getDate() === now.getDate(); }
+// Reset times read HH:MM when they fall today and MM/DD otherwise.
+function resetFromEpoch(epoch, now) {
+  const at = new Date(epoch * 1000);
+  return sameDay(at, now) ? pad2(at.getHours()) + ':' + pad2(at.getMinutes()) : pad2(at.getMonth() + 1) + '/' + pad2(at.getDate());
+}
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// claude reports e.g. "Nov 1, 6:49pm (Asia/Taipei)"; anything else is shown as received.
+function resetFromClaudeText(text, now) {
+  const found = /^([A-Z][a-z]{2}) (\d{1,2}), (\d{1,2})(?::(\d{2}))?\s*([ap]m)\b/i.exec(text || '');
+  const month = found ? MONTHS.indexOf(found[1]) : -1;
+  if (month < 0) return text || '?';
+  const day = Number(found[2]);
+  if (month === now.getMonth() && day === now.getDate()) {
+    return pad2(Number(found[3]) % 12 + (found[5].toLowerCase() === 'pm' ? 12 : 0)) + ':' + pad2(Number(found[4] || 0));
+  }
+  return pad2(month + 1) + '/' + pad2(day);
+}
+function quotaCell(remaining, reset) {
+  const cls = remaining < 15 ? 'red' : remaining < 40 ? 'amber' : 'green';
+  const cell = el('div', 'qcell');
+  const bar = el('div', 'qbar');
+  const fill = el('div', 'qfill ' + cls);
+  fill.style.width = Math.max(0, Math.min(100, remaining)) + '%';
+  bar.appendChild(fill);
+  cell.appendChild(bar);
+  cell.appendChild(el('span', 'qpct ' + cls, remaining + '%'));
+  cell.appendChild(el('span', 'qreset', reset));
+  return cell;
+}
+function quotaRow(name, cells) {
+  const row = el('div', 'qrow');
+  row.appendChild(el('span', 'qname', name));
+  cells.forEach((cell) => row.appendChild(cell));
+  return row;
+}
+function quotaErrorRow(name, q) {
+  return quotaRow(name, [el('span', 'qerr', '查不到（' + q.error + '）')]);
+}
+function remainingOf(window_) { return window_ && typeof window_.used_percent === 'number' ? 100 - window_.used_percent : null; }
+function dashCell() { return el('span', 'qdash', '—'); }
+function codexRow(q, now) {
+  if (q.error) return quotaErrorRow('codex', q);
+  const cell = (w) => remainingOf(w) === null ? dashCell() : quotaCell(remainingOf(w), resetFromEpoch(w.resets_at, now));
+  return quotaRow('codex', [cell(q.five_hour), cell(q.weekly)]);
+}
+function claudeRow(q, now) {
+  if (q.error) return quotaErrorRow('claude', q);
+  const cell = (w) => remainingOf(w) === null ? dashCell() : quotaCell(remainingOf(w), resetFromClaudeText(w.resets_text, now));
+  return quotaRow('claude', [cell(q.five_hour), cell(q.weekly)]);
+}
+function agyGroupName(g) { return g.name.replace(' Models', '').replace('Claude and GPT', 'Claude/GPT'); }
+function agyRow(q, now) {
+  if (q.error) return quotaErrorRow('agy', q);
+  const groups = (q.groups || []).slice().sort((a, b) => a.remaining_percent - b.remaining_percent);
+  const tight = groups[0];
+  const week = tight ? quotaCell(tight.remaining_percent, agyGroupName(tight) + ' ' + resetFromEpoch(tight.resets_at, now)) : dashCell();
+  return quotaRow('agy', [dashCell(), week]);
+}
+function quotaNote(payloads, now) {
+  const parts = [];
+  const credits = payloads.codex && payloads.codex.reset_credits;
+  if (credits && credits.availableCount > 0) parts.push('codex 免費重置 ' + credits.availableCount + ' 次');
+  const groups = payloads.agy && !payloads.agy.error ? (payloads.agy.groups || []).slice().sort((a, b) => a.remaining_percent - b.remaining_percent) : [];
+  groups.slice(1).forEach((g) => parts.push('agy ' + agyGroupName(g) + ' 週 ' + g.remaining_percent + '%（' + resetFromEpoch(g.resets_at, now) + '）'));
+  return parts.join(' · ');
+}
+function renderQuotaPanel(payloads, now) {
+  const panel = $('quota');
+  panel.replaceChildren();
+  const head = el('div', 'qhead');
+  head.appendChild(el('span', '', ''));
+  head.appendChild(el('span', '', '5 小時'));
+  head.appendChild(el('span', '', '每週'));
+  panel.appendChild(head);
+  panel.appendChild(codexRow(payloads.codex, now));
+  panel.appendChild(claudeRow(payloads.claude, now));
+  panel.appendChild(agyRow(payloads.agy, now));
+  const note = quotaNote(payloads, now);
+  if (note) panel.appendChild(el('div', 'qnote', note));
+  panel.appendChild(el('div', 'qlegend', '左欄 5 小時 ｜ 右欄每週'));
+}
+async function quotaPayload(url) {
+  try {
+    const resp = await fetch(url, { cache: 'no-store' });
+    return await resp.json();
+  } catch (err) {
+    return { error: '連不到 board_serve' };
+  }
+}
+async function tickQuota() {
+  const [codex, claude, agy] = await Promise.all([
+    quotaPayload('/api/codex_quota'), quotaPayload('/api/claude_quota'), quotaPayload('/api/agy_quota'),
+  ]);
+  renderQuotaPanel({ codex, claude, agy }, new Date());
+}
+
+function copyText(text, button) {
+  const done = () => { button.textContent = '已複製'; setTimeout(() => { button.textContent = '複製'; }, 1200); };
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(text).then(done, () => fallbackCopy(text, done));
+  } else {
+    fallbackCopy(text, done);
+  }
+}
+function fallbackCopy(text, done) {
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.style.position = 'fixed';
+  area.style.opacity = '0';
+  document.body.appendChild(area);
+  area.select();
+  try { document.execCommand('copy'); done(); } catch (err) { /* nothing more to try */ }
+  document.body.removeChild(area);
+}
+
+function table(headers, rows) {
+  const tbl = el('table');
+  const head = el('tr');
+  headers.forEach((h) => head.appendChild(el('th', '', h)));
+  tbl.appendChild(head);
+  rows.forEach((row) => {
+    const tr = el('tr');
+    row.forEach((cell) => tr.appendChild(el('td', '', cell)));
+    tbl.appendChild(tr);
+  });
+  return tbl;
+}
+
+// Column order lives here and only here; a status outside it gets its own last column.
+const KANBAN_COLUMNS = ['待派', '開發中', '審核中', '待關票', '退回待裁', '等資訊', '等使用者', '草稿'];
+function columnOf(status) {
+  if (KANBAN_COLUMNS.includes(status)) return status;
+  return /^等 .* 落地$/.test(status) ? KANBAN_COLUMNS[0] : status;
+}
+function ticketKey(rel) { return String(rel).replace(/^\.scratch\//, ''); }
+function kanbanCard(t, leg, label, dispatchable) {
+  const card = el('div', 'card');
+  if (t.status !== label) card.appendChild(el('span', 'chip', t.status));
+  card.appendChild(el('div', 'cardnum', '#' + shortTicket(t.ticket)));
+  card.appendChild(el('div', 'title', t.title || baseName(t.ticket).replace(/\.md$/, '')));
+  card.appendChild(el('div', 'meta', (t.agent ? t.agent + ' · ' : '') + t.owner + ' · ' + t.stage + ' · 停 ' + t.age));
+  if (label === '待派') {
+    if (dispatchable.uncertain.some((rel) => ticketKey(rel) === ticketKey(t.ticket)))
+      card.appendChild(el('span', 'dispatch-tag amber', '缺 Touches'));
+    if ((dispatchable.fastlane_active || []).some((rel) => ticketKey(rel) === ticketKey(t.ticket)))
+      card.appendChild(el('span', 'dispatch-tag blue', '快車道進行中'));
+    if (dispatchable.fastlane.some((rel) => ticketKey(rel) === ticketKey(t.ticket)))
+      card.appendChild(el('span', 'dispatch-tag blue', '快車道沒人接'));
+  }
+  if (leg) {
+    const run = el('div', 'running');
+    run.appendChild(el('b', '', '● 在跑 · 已跑 ' + (leg.minutes === null ? '?' : leg.minutes) + ' 分'));
+    run.appendChild(el('div', '', (leg.agent || '—') + ' · ' + (leg.model || '—') + ' · ' + leg.stage));
+    if (leg.progress) run.appendChild(el('div', 'progress', leg.progress));
+    card.appendChild(run);
+  }
+  return card;
+}
+function renderKanban(snap) {
+  const names = KANBAN_COLUMNS.slice();
+  const placed = {};
+  snap.open.forEach((t) => {
+    const name = columnOf(t.status);
+    if (!names.includes(name)) names.push(name);
+    (placed[name] = placed[name] || []).push(t);
+  });
+  const running = {};
+  snap.in_flight.forEach((leg) => { running[ticketKey(leg.ticket)] = leg; });
+  const kanban = $('kanban');
+  kanban.replaceChildren();
+  names.forEach((name) => {
+    const tickets = placed[name] || [];
+    const col = el('div', 'col' + (KANBAN_COLUMNS.includes(name) ? '' : ' extra'));
+    const head = el('div', 'colhead');
+    head.appendChild(el('span', 'colname', name));
+    head.appendChild(el('span', 'count', String(tickets.length)));
+    col.appendChild(head);
+    if (!tickets.length) col.appendChild(el('div', 'empty', '（空）'));
+    tickets.forEach((t) => col.appendChild(kanbanCard(t, running[ticketKey(t.ticket)], name, snap.dispatchable)));
+    kanban.appendChild(col);
+  });
+}
+
+function ago(time) {
+  const minutes = Math.max(0, Math.floor((Date.now() - new Date(time).getTime()) / 60000));
+  if (!Number.isFinite(minutes)) return '—';
+  return minutes < 1 ? '剛剛' : minutes < 60 ? minutes + ' 分鐘前' : Math.floor(minutes / 60) + ' 小時前';
+}
+function renderDecisions(loop) {
+  const root = $('recent-decisions');
+  root.replaceChildren();
+  const outcomes = {resolved: ['已關', 'green'], 'needs-review': ['送審', 'blue'],
+    'needs-close': ['待關', 'amber'], 'ready-for-human': ['停給使用者', 'amber']};
+  const tbl = el('table', 'decisions');
+  loop.turns.forEach((t) => {
+    const failed = t.exit !== 0;
+    const result = failed ? ['失敗', 'red'] : (outcomes[t.outcome] || [t.outcome || '—', 'muted']);
+    const row = el('tr');
+    row.appendChild(el('td', 'decision-ticket muted', t.ticket ? '#' + shortTicket(t.ticket) : ''));
+    row.appendChild(el('td', 'decision-title', t.title || ''));
+    row.appendChild(el('td', 'decision-action muted', t.action || '裁決'));
+    row.appendChild(el('td', 'decision-result ' + result[1], result[0]));
+    row.appendChild(el('td', 'decision-note ' + (failed ? 'red' : 'muted'), failed ? 'exit ' + t.exit : ''));
+    row.appendChild(el('td', 'decision-time muted', ago(t.time)));
+    tbl.appendChild(row);
+  });
+  if (loop.turns.length) root.appendChild(tbl);
+  else root.appendChild(el('div', 'muted', '（沒有）'));
+}
+
+function tokensText(tokens) {
+  return tokens === null || tokens === undefined ? '—' : (tokens / 10000).toFixed(1) + ' 萬';
+}
+function renderSessions(snap) {
+  // `issues/340`: one bar per interactive session. Scale is 2.5x the clear
+  // threshold, or the largest session if that is bigger, so the dashed marker
+  // always sits inside the bar.
+  const box = $('sessions');
+  box.replaceChildren();
+  const rows = snap.sessions || [];
+  if (!rows.length) { box.appendChild(el('div', 'muted', '沒有互動 session 在跑')); return; }
+  const limit = snap.context_clear_tokens;
+  const ceiling = Math.max(limit * 2.5, ...rows.map(s => s.tokens || 0));
+  const at = (tokens) => (tokens / ceiling * 100) + '%';
+  const head = el('div', 'sess sess-head');
+  head.appendChild(el('span'));
+  const headMeter = el('div', 'sess-meter');
+  const label = el('span', 'sess-label', '門檻 ' + String(limit / 10000) + ' 萬');
+  label.style.left = at(limit);
+  headMeter.appendChild(label);
+  head.appendChild(headMeter);
+  head.appendChild(el('span', 'sess-num'));
+  box.appendChild(head);
+  for (const s of rows) {
+    const over = s.tokens !== null && s.tokens >= limit;
+    const line = el('div', 'sess' + (over ? ' over' : ''));
+    line.appendChild(el('span', 'sess-name' + (s.decider ? ' decider' : ''), (s.decider ? '裁決端 · ' : '') + s.name));
+    const meter = el('div', 'sess-meter');
+    const fill = el('div', 'sess-fill');
+    fill.style.width = s.tokens === null ? '0%' : at(s.tokens);
+    fill.style.background = over ? 'var(--amber)' : 'var(--blue)';
+    meter.appendChild(fill);
+    const marker = el('div', 'sess-marker');
+    marker.style.left = at(limit);
+    meter.appendChild(marker);
+    line.appendChild(meter);
+    const num = el('span', 'sess-num', tokensText(s.tokens));
+    if (over) num.appendChild(el('span', 'sess-hint', '該 /clear 了'));
+    line.appendChild(num);
+    box.appendChild(line);
+  }
+}
+
+function render(snap) {
+  const trunk = snap.trunk;
+  const bar = $('bar');
+  bar.className = trunk.state === 'red' || trunk.culprit ? 'red' : '';
+  const pills = $('pills');
+  pills.replaceChildren();
+  let trunkText = '● trunk 綠', trunkCls = 'green';
+  if (trunk.culprit) { trunkText = '✗ trunk 紅'; trunkCls = 'red'; }
+  else if (trunk.state === 'verifying') { trunkText = trunk.expected_seconds ? '◐ trunk 驗證中' : '◐ trunk 驗證中（' + (trunk.running_minutes ?? '?') + ' 分）'; trunkCls = 'amber'; }
+  else if (trunk.state === 'disabled') { trunkText = '· trunk 未啟用'; trunkCls = ''; }
+  pills.appendChild(el('span', 'pill ' + trunkCls, trunkText));
+  pills.appendChild(el('span', 'pill', '在跑 ' + snap.in_flight.length + '/' + snap.cap));
+  const maybe = snap.dispatchable.uncertain.length;
+  pills.appendChild(el('span', 'pill', '可派 ' + snap.dispatchable.ok.length + (maybe ? '（+' + maybe + ' 未宣告）' : '') + Object.entries(snap.paused_agents || {}).map(([a, t]) => '（' + (a === '*' ? '全部' : a) + ' 停派到 ' + new Date(t * 1000).toTimeString().slice(0, 5) + '：用量上限）').join('')));
+  pills.appendChild(el('span', 'pill' + (snap.decider_inbox.length ? ' amber' : ''), '等你裁 ' + snap.decider_inbox.length));
+  const latest = snap.decider_loop.turns[0];
+  const deciderText = snap.decider_loop.running
+    ? '裁決 ' + (latest ? latest.agent : (snap.decider_loop.agent || '—')) + (latest ? ' · ' + ago(latest.time) : '')
+    : '裁決 loop 停了';
+  pills.appendChild(el('span', 'pill' + (snap.decider_loop.running ? '' : ' red'), deciderText));
+  const overLimit = (snap.sessions || []).filter(s => s.tokens !== null && s.tokens >= snap.context_clear_tokens).length;
+  if (overLimit) pills.appendChild(el('span', 'pill amber', '該 /clear ' + overLimit));
+  renderSessions(snap);
+  $('culprit').textContent = trunk.culprit ? sha(trunk.culprit) + ' ' + (trunk.culprit_subject || '') : '';
+
+  const details = $('trunk-details');
+  details.replaceChildren();
+  if (trunk.culprit) {
+    const tests = trunk.red_tests || [];
+    const extra = tests.length ? tests[tests.length - 1].match(/^…另外 (\d+) 條$/) : null;
+    const count = extra ? tests.length - 1 + Number(extra[1]) : tests.length;
+    details.appendChild(el('div', '', tests.length
+      ? '紅的測試：' + tests[0] + '（共 ' + count + ' 條）' : '紅的測試：沒有 FAILED 紀錄'));
+    if (trunk.red_ahead > 0) details.appendChild(el('div', '',
+      '紅之後 master 又前進了 ' + trunk.red_ahead + ' 個 commit；'
+      + (trunk.running_sha ? '正在驗 ' + sha(trunk.running_sha) : '等下一輪驗證')));
+    details.appendChild(el('div', '', trunk.red_handler
+      ? '處理中：' + shortTicket(trunk.red_handler) + '（' + trunk.red_handler + '）'
+      : '沒有票指名這個 commit'));
+  }
+  const progress = $('verify-progress');
+  progress.replaceChildren();
+  progress.style.display = trunk.running_sha ? 'block' : 'none';
+  if (trunk.running_sha) {
+    const elapsed = Math.floor(trunk.running_seconds || 0);
+    const expected = trunk.expected_seconds;
+    const meter = el('progress');
+    meter.max = 100;
+    meter.setAttribute('aria-label', '驗證進度');
+    if (expected > 0) meter.value = Math.min(100, elapsed / expected * 100);
+    progress.appendChild(meter);
+    let label = '正在驗 ' + sha(trunk.running_sha) + '（已 ' + elapsed + ' 秒／'
+      + (expected > 0 ? '約 ' + expected + ' 秒' : '預估不足') + '）';
+    if (expected > 0 && elapsed > expected) label += ' 超過預估';
+    if (trunk.bisect_step > 0) label += ' · 二分中，第 ' + trunk.bisect_step + ' 個 commit';
+    progress.appendChild(el('span', '', label));
+  }
+
+  renderDecisions(snap.decider_loop);
+
+  renderKanban(snap);
+
+  const behind = trunk.behind === null || trunk.behind === undefined ? '?' : trunk.behind;
+  $('trunk-compare').textContent = 'verified ' + sha(trunk.verified)
+    + ' · master ' + sha(trunk.master) + ' · 落後 ' + behind + ' 個 commit · 未併回 ' + snap.unmerged_branches;
+  $('foot').textContent = '更新 ' + new Date().toLocaleTimeString();
+}
+
+async function tick() {
+  try {
+    const resp = await fetch('/api/snapshot', { cache: 'no-store' });
+    if (!resp.ok) throw new Error('status ' + resp.status);
+    render(await resp.json());
+    $('banner').style.display = 'none';
+  } catch (err) {
+    $('banner').style.display = 'block';
+  }
+}
+// `issues/327`: the next poll is scheduled only after this one returns, so a
+// slow snapshot slows the refresh instead of stacking requests up.
+async function pollSnapshot() { await tick(); setTimeout(pollSnapshot, 5000); }
+tick();
+setTimeout(pollSnapshot, 5000);
+tickQuota();
+setInterval(tickQuota, 60000);
+</script>
+</body>
+</html>
+"""
+
+
+def _ticket_paths() -> list[Path]:
+    """`issues/275`: globbed per request. `board_model.ISSUES` is computed once at
+    import, which is fine for the one-shot `board.py` but froze this long-running
+    server on the tickets that existed when it started."""
+    return sorted((board_model.REPO / '.scratch').glob('*/issues/*.md'))
+
+
+class Handler(BaseHTTPRequestHandler):
+    def _send(self, code: int, body: bytes, content_type: str) -> None:
+        self.send_response(code)
+        self.send_header('Content-Type', content_type)
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self) -> None:  # noqa: N802 (http.server naming)
+        path = self.path.split('?', 1)[0]
+        if path == '/api/snapshot':
+            # Same single `git log` scan `board.main()` does: `snapshot()`'s own
+            # default re-runs `last_touched()` once per ticket (see issues/240).
+            self._send(200, snapshot_body(), 'application/json; charset=utf-8')
+        elif path == '/api/agy_quota':
+            self._send(200, json.dumps(agy_quota_payload(), ensure_ascii=False).encode(),
+                       'application/json; charset=utf-8')
+        elif path == '/api/claude_quota':
+            self._send(200, json.dumps(claude_quota_payload(), ensure_ascii=False).encode(),
+                       'application/json; charset=utf-8')
+        elif path == '/api/codex_quota':
+            self._send(200, json.dumps(codex_quota_payload(), ensure_ascii=False).encode(),
+                       'application/json; charset=utf-8')
+        elif path == '/':
+            self._send(200, PAGE.encode(), 'text/html; charset=utf-8')
+        else:
+            self._send(404, b'not found', 'text/plain; charset=utf-8')
+
+    def log_message(self, format: str, *args) -> None:  # noqa: A002
+        return
+
+
+def _source_fingerprints() -> dict[Path, str]:
+    """Snapshot loaded tools; transient read failures never request a restart."""
+    tools = Path(__file__).resolve().parent
+    paths = {Path(__file__).resolve()}
+    for module in list(sys.modules.values()):
+        filename = getattr(module, '__file__', None)
+        if filename:
+            path = Path(filename).resolve()
+            if path.is_relative_to(tools):
+                paths.add(path)
+    result = {}
+    for path in paths:
+        try:
+            result[path] = hashlib.sha256(path.read_bytes()).hexdigest()
+        except OSError:
+            pass
+    return result
+
+
+def _changed_sources(original: dict[Path, str]) -> list[str]:
+    changed = []
+    for path, digest in original.items():
+        try:
+            if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+                changed.append(path.name)
+        except OSError:
+            pass
+    return sorted(changed)
+
+
+def _reexec(remaining: float) -> None:
+    # Preserve every option, replacing any spelling of the lifetime option.
+    args = []
+    skip = False
+    for arg in sys.argv[1:]:
+        if skip:
+            skip = False
+        elif arg == '--for':
+            skip = True
+        elif not arg.startswith('--for='):
+            args.append(arg)
+    args.extend(['--for', str(remaining)])
+    os.execv(sys.executable, [sys.executable, str(Path(__file__).resolve()), *args])
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description='board.snapshot() 的本機網頁 dashboard（唯讀）。')
+    parser.add_argument('--port', type=int, default=8765, help='0 = 讓系統挑（測試用）')
+    parser.add_argument('--for', dest='seconds', type=float, default=28800,
+                        help='跑這麼多秒後自己結束（預設 28800 = 8 小時）')
+    args = parser.parse_args()
+    fingerprints = _source_fingerprints()
+    deadline = time.monotonic() + args.seconds
+    server = ThreadingHTTPServer((HOST, args.port), Handler)
+    server.daemon_threads = True
+    print(f'dashboard: http://{HOST}:{server.server_address[1]}/', flush=True)
+    stopper = threading.Timer(args.seconds, server.shutdown)
+    stopper.daemon = True
+    stopper.start()
+    stopped = threading.Event()
+    changed = []
+    def check_sources():
+        while not stopped.wait(5):
+            changed.extend(_changed_sources(fingerprints))
+            if changed:
+                server.shutdown()
+                return
+    checker = threading.Thread(target=check_sources, daemon=True)
+    checker.start()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        stopped.set()
+        checker.join()
+        stopper.cancel()
+        server.server_close()
+    remaining = deadline - time.monotonic()
+    if changed and remaining > 0:
+        print(f'board_serve: 原始檔變了，重新載入（{", ".join(changed)}）', flush=True)
+        _reexec(remaining)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

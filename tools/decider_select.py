@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+#: usage: ./tools/decider_select.py
+#: role: cli, lib
+"""Choose the first supported decider with enough known quota."""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import claude_quota
+import codex_quota
+import protocol_config
+
+SUPPORTED = ('claude', 'codex')
+
+
+def select(quotas: dict, allowed, min_quota: float) -> tuple[str | None, list[str]]:
+    reasons = []
+    for agent in allowed:
+        if agent not in SUPPORTED:
+            reason = '不支援的 agent'
+        else:
+            quota = quotas[agent]
+            if isinstance(quota, Exception):
+                reason = f'額度未知：{quota}'
+            elif agent == 'codex' and quota.get('reached') is not None:
+                reason = f"已到上限：{quota['reached']}"
+            else:
+                remaining = 100 - max(quota['five_hour']['used_percent'], quota['weekly']['used_percent'])
+                if remaining >= min_quota:
+                    return agent, reasons
+                reason = f'剩 {remaining:g}% < {min_quota:g}%'
+        reasons.append(f'{agent}：{reason}')
+    return None, reasons
+
+
+def choose() -> tuple[str | None, list[str]]:
+    allowed = protocol_config.configured('decider_agents', ('codex', 'claude'))
+    min_quota = protocol_config.configured('decider_min_quota_percent', 15)
+    reasons = []
+    for agent in allowed:
+        quotas = {}
+        if agent in SUPPORTED:
+            try:
+                quotas[agent] = {'claude': claude_quota, 'codex': codex_quota}[agent].fetch_quota()
+            except Exception as error:
+                quotas[agent] = error
+        selected, excluded = select(quotas, (agent,), min_quota)
+        reasons.extend(excluded)
+        if selected is not None:
+            return selected, reasons
+    return None, reasons
+
+
+def main() -> int:
+    agent, reasons = choose()
+    for reason in reasons:
+        print(reason)
+    print(f'選擇裁決端：{agent}' if agent is not None else '沒有有額度的裁決端')
+    return 0 if agent is not None else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

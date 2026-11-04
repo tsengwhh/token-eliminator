@@ -1,0 +1,142 @@
+# 這個檔案就是「協定是哪些檔案」的答案。
+#
+# `install.sh` 讀它。**它不是文件，是投放清單**——一個檔案不在這裡，
+# 消費者就永遠拿不到它，而那個失敗是靜默的（下游不會知道有這支工具存在）。
+#
+# 格式：一行一個相對路徑，`#` 開頭是註解，空行忽略。
+# 目錄要寫成 `dir/`（結尾斜線），整個目錄會被投放。
+# `!` 開頭表示「從上面某個目錄項裡排除這個子路徑」，只對目錄項有意義。
+#
+# --- 清單上的東西不能拒收，這是刻意的 ---
+# `install.sh` 沒有拒收某一項的機制，也不打算加
+# （session-workflow/issues/108 Q1，2026-08-17 使用者裁決）。
+# 消費者就算本地把清單上的檔案換成別的版本（例如自己精簡過的指標檔），
+# 下一次投放照樣覆寫回來——那不是疏忽，是決定。
+# 判準是「工作流還在引用這份文件嗎」，不是「消費者想不想要」：
+# 答案若是否，就從這份清單拿掉（上游的決定），不是在下游砍掉它
+# （下游砍掉的話，下一次投放會把它還原）。
+
+# --- 工具（協定的可執行部分）---
+# 這份清單的來歷不是推導：2026-08-15 真的裝進一個 Godot 專案
+# （`/home/tsengwh/20260227-poopgame`）之後剩下來的就是它。
+tools/agent_scorecard.py
+tools/agy_hook_adapter.py
+tools/agy_quota.py
+tools/auto_reinstall.sh
+tools/board.py
+tools/board_model.py
+tools/board_serve.py
+tools/check_queue.py
+tools/claude_quota.py
+tools/close_reproduced.py
+tools/close_ticket.py
+tools/close_ticket.sh
+tools/codex_catalog.py
+tools/codex_quota.py
+tools/codex_stop_dispatch.sh
+tools/context_profile.py
+tools/dead_tool_scan.py
+tools/deadref.py
+tools/decider_loop.py
+tools/decider_select.py
+tools/decider_turn.sh
+tools/inbox_scan.py
+tools/inbox_wait.py
+tools/integrate.sh
+tools/integrate_batch.sh
+tools/queue_merge.py
+tools/quota_state.py
+tools/related_tests.py
+tools/kill_guard.py
+tools/kill_guard.sh
+tools/link_skills.sh
+tools/list_claude_sessions.py
+tools/main_tree_guard.sh
+tools/mutate.sh
+tools/needs_reinstall.sh
+tools/needs_reverify.sh
+tools/new_issue.sh
+tools/new_worktree.sh
+tools/notify.sh
+tools/pipeline_guard.py
+tools/pipeline_guard.sh
+tools/premise_backfill.sh
+tools/protocol_config.py
+tools/protocol_ref.py
+tools/prune_push_sessions.py
+tools/prune_push_sessions.sh
+tools/push_driver.py
+tools/push_one.sh
+tools/codex_hooks.sh
+tools/push_prompt_marker.txt
+tools/push_stop_gate.sh
+tools/push_write_guard.sh
+tools/record_decider.py
+tools/record_kill.py
+tools/repo_lock_scope.sh
+tools/repo_scope.py
+tools/roster.py
+tools/rule_anchor_scan.py
+tools/rule_hit.py
+tools/rulebook_churn.py
+tools/rulebook_drift.py
+tools/seize.sh
+tools/services.sh
+tools/session_role.py
+tools/session_start_brief.sh
+tools/statusline.py
+tools/stop_gate.sh
+tools/stop_gate_turn.py
+tools/subagent_brief.sh
+tools/sweep_worktrees.sh
+tools/telegram_parse.py
+tools/telegram_watch.sh
+tools/ticket_preflight.py
+tools/touches.py
+tools/trunk_red_report.py
+tools/trunk_verify.sh
+tools/unmerged_work.py
+tools/verify_head_guard.sh
+tools/verify_lock.sh
+tools/watcher_standdown.py
+
+# --- subagent 定義（模型分派用）---
+.claude/agents/
+
+# --- 消費者要自己填的設定，範本投放、值不投放 ---
+# `notify.sh` 與 `telegram_watch.sh` 讀 `.env.notify`，而那個檔案裝的是活的憑證，
+# 所以投放的是範本。**沒填也不會壞**：兩支工具讀不到就跳過或拒絕啟動，
+# `stop_gate.sh` 的提醒也只在樹裡有 `.env.notify` 時才出現。
+.env.notify.sample
+
+# --- 散文（協定的另一半，而它不是附屬品）---
+# 工具擋得住「做不到」，擋不住「做得差」。這些文件是後者唯一的載體。
+docs/agents/
+# `legacy/` 是上游自己的封存歷史（PULL 時代的文件），不是給消費者的規格——
+# 消費者從來沒有跑過那個機制。**已裁決（使用者，2026-08-17）：一定沒有推送必要**
+# （session-workflow/issues/108 Q2、issues/109）。留在這裡當歷史，不投放。
+!docs/agents/legacy/
+# 下面五份是協定自己的開發稽核軌跡與拆 repo 殘留，不是消費者操作協定需要的東西
+# ——判準是「消費者要操作協定需不需要它」，不是「文件大不大」或「消費者想不想要」
+# （使用者，2026-08-17，session-workflow/issues/110）。留在這裡當這個 repo 的歷史，不投放。
+!docs/agents/cross-session-decisions.md
+!docs/agents/ARCHITECTURE.md
+!docs/agents/decider-role.md
+!docs/agents/README.md
+
+# --- 刻意不在清單上的 ---
+#
+# .protocol.json      消費者自己的設定。投放它就是把上游的名字寫進下游。
+# CLAUDE.md           消費者自己的規則書。`docs/agents/` 是它引用的東西，不是它本身。
+# .scratch/           消費者自己的票。
+# .claude/settings.json
+#                     hook 的註冊。投放它會蓋掉消費者的權限設定與它自己的 hook，
+#                     而那個覆寫是靜默的。`install.sh` 改成印出要貼的片段。
+# tests/              協定的測試測的是協定，而協定在上游被驗證過才投放；
+#                     消費者要驗的是它自己對協定的耦合（例如豁免清單是否跟自己
+#                     的 CLAUDE.md 一致、kill_guard 守不守得住自己的資料庫），
+#                     那幾條是消費者自己的、不隨投放來
+#                     （2026-08-15 使用者的判斷；理由於 2026-08-17 改寫，
+#                     見 session-workflow/issues/108 Q3——舊理由「消費者跑的是
+#                     一份不會變的程式」與 install.sh 的目的矛盾）。
+# Makefile            消費者只需要提供一個叫 `verify` 的目標，內容是它自己的事。

@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+#: usage: ./tools/decider_loop.py --once | --watch [--interval N] [--for SECONDS]
+#: role: cli
+"""Handle D0/D1 events while no interactive decider holds the lease.
+
+Remember whole inbox lines until they disappear. Failed reproduction starts one
+decider turn with the captured evidence; D1 handbacks and unhandled red trunks
+start turns directly; neither closing nor the turn is retried
+while the line remains present. State is deliberately local to this process.
+"""
+from __future__ import annotations
+
+import argparse
+from datetime import datetime
+import fcntl
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import decider_select
+from board_model import _trunk_facts, legs_tsv_path
+from inbox_wait import hits
+from repo_scope import repo_scope_id
+from session_role import _decider_holder
+
+REPO = Path(__file__).resolve().parent.parent
+
+
+def runtime_dir() -> Path:
+    return Path(os.environ.get('XDG_RUNTIME_DIR') or '/tmp') / f'claude-decider-loop-{repo_scope_id(REPO)}'
+
+
+HANDBACK_BOUNDARY = (
+    '只做查表的路由（CLAUDE.md 與 docs/agents/ 已寫明的規則）。'
+    '任何需要設計、取捨或使用者決定的事，不要自己裁：'
+    '把票改成 Status: ready-for-human / Owner: decider / Stage: parked，'
+    '在票尾寫一行為什麼，commit，然後用 ./tools/notify.sh 通知使用者。'
+)
+
+
+def start_turn(prefix: str, content: str) -> None:
+    events = runtime_dir() / 'events'
+    events.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=events,
+                                     prefix=prefix, suffix='.txt', delete=False) as event:
+        event.write(content)
+        event_path = event.name
+    turn_bin = os.environ.get('DECIDER_LOOP_TURN_BIN') or str(REPO / 'tools/decider_turn.sh')
+    if 'DECIDER_LOOP_AGENT' in os.environ:
+        agent = os.environ['DECIDER_LOOP_AGENT']
+    else:
+        agent, reasons = decider_select.choose()
+        for reason in reasons:
+            print(f'裁決端選擇：{reason}', flush=True)
+        if agent is None:
+            message = f'沒有有額度的裁決端：{event_path}：' + '；'.join(reasons)
+            print(message, flush=True)
+            notify_bin = os.environ.get('DECIDER_LOOP_NOTIFY_BIN') or str(REPO / 'tools/notify.sh')
+            try:
+                subprocess.run([notify_bin, message], cwd=REPO)
+            except OSError as error:
+                print(f'通知失敗：{error}', flush=True)
+            return
+    print(f'起 turn（{agent}）：事件 {event_path}', flush=True)
+    turn = subprocess.run([turn_bin, agent, event_path], cwd=REPO)
+    print(f'turn 結束：事件 {event_path}，exit {turn.returncode}', flush=True)
+
+
+
+TELEGRAM_BOUNDARY = (
+    '回覆一律用 ./tools/notify.sh（從 Telegram 進來就回 Telegram）。'
+    '狀態查詢、D0／D1 的查表路由可以直接做；要求新工作、設計或取捨的，不要自己裁：'
+    '用 notify.sh 回覆「已記下，等互動 session」，'
+    '並把訊息原文 append 到 .scratch/QUEUE.md 的「冷啟動接手」段下面一行再 commit。'
+)
+
+
+def take_telegram() -> None:
+    pending = Path(os.environ.get('XDG_RUNTIME_DIR') or '/tmp') / 'claude-telegram-pending'
+    if not pending.exists() or pending.stat().st_size == 0:
+        return
+    events = runtime_dir() / 'events'
+    events.mkdir(parents=True, exist_ok=True)
+    captured = events / f'telegram-{time.time_ns()}.txt'
+    os.replace(pending, captured)
+    start_turn('telegram-', '事件：使用者從 Telegram 傳來訊息\n'
+               + captured.read_text(encoding='utf-8') + '\n' + TELEGRAM_BOUNDARY + '\n')
+
+
+def record_close(ticket: str, rc: int) -> None:
+    try:
+        first = (REPO / ticket).read_text(encoding='utf-8').splitlines()[0]
+        outcome = first.removeprefix('Status:').strip() if first.startswith('Status:') else ''
+    except (OSError, IndexError):
+        outcome = ''
+    fields = [datetime.now().astimezone().isoformat(), '-', 'decider-close', 'finished',
+              f'exit={rc}', 'agent=script', f'ticket={ticket}', f'outcome={outcome}']
+    try:
+        log = legs_tsv_path()
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with log.open('a', encoding='utf-8') as handle:
+            handle.write('\t'.join(value.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ') for value in fields) + '\n')
+    except OSError as error:
+        print(f'裁決記錄無法寫入：{error}', file=sys.stderr, flush=True)
+
+
+def run_round(processed: set[str], red_processed: set[str]) -> None:
+    holder = _decider_holder()
+    if holder is not None:
+        print(f'租約在 pid {holder} 手上，交給它的閘門', flush=True)
+        return
+    take_telegram()
+    trunk = _trunk_facts(REPO, now=time.time(), runtime=None, state=None)
+    if trunk['state'] == 'red':
+        culprit = trunk['culprit']
+        if trunk['red_handler'] is None and culprit not in red_processed:
+            red_processed.add(culprit)
+            start_turn('red-',
+                       '事件：trunk 紅，沒有票指名 culprit\n'
+                       f"culprit: {culprit} {trunk['culprit_subject']}\n"
+                       + '\n'.join(trunk['red_tests']) + '\n'
+                       '依 docs/agents/INTEGRATION.md〈master 紅了〉開票指名 culprit 前 7 碼；\n'
+                       '開完跑 ./tools/services.sh start 讓驗證者重新驗。\n')
+        print('trunk 紅，這一輪跳過', flush=True)
+        return
+    red_processed.clear()
+    current = hits()
+    processed.intersection_update(current)
+    for line in current:
+        if line in processed:
+            continue
+        ticket = line.split(' | ', 1)[0]
+        if '| Status: needs-triage |' in line:
+            prefix, status = 'triage-', 'needs-triage'
+        elif '| Status: needs-review |' in line:
+            prefix, status = 'review-', 'needs-review'
+        elif '| Status: needs-close |' in line:
+            processed.add(line)
+            close_bin = os.environ.get('DECIDER_LOOP_CLOSE_BIN') or str(REPO / 'tools/close_reproduced.py')
+            result = subprocess.run([close_bin, ticket], cwd=REPO, capture_output=True, text=True)
+            record_close(ticket, result.returncode)
+            if result.returncode == 3:
+                print(f'關票 {ticket}：主樹不乾淨，下一輪再試', flush=True)
+                processed.discard(line)
+                continue
+            print(f'關票 {ticket}：exit {result.returncode}', flush=True)
+            if result.returncode != 0:
+                start_turn('close-', f'票：{ticket}\nclose_reproduced.py exit: {result.returncode}\n'
+                           f'stdout:\n{result.stdout}\nstderr:\n{result.stderr}\n')
+            continue
+        else:
+            continue
+        processed.add(line)
+        start_turn(prefix, f'事件：{status} 交回\n票：{ticket}\n{HANDBACK_BOUNDARY}\n')
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--once', action='store_true')
+    mode.add_argument('--watch', action='store_true')
+    parser.add_argument('--interval', type=float, default=30)
+    parser.add_argument('--for', type=float, dest='duration', default=28800)
+    args = parser.parse_args()
+    if args.interval <= 0 or args.duration < 0:
+        parser.error('--interval 必須大於 0，--for 必須至少 0')
+    if 'DECIDER_LOOP_AGENT' in os.environ and os.environ['DECIDER_LOOP_AGENT'] not in ('claude', 'codex'):
+        print('DECIDER_LOOP_AGENT 只接受 claude 或 codex', flush=True)
+        return 2
+    directory = runtime_dir()
+    directory.mkdir(parents=True, exist_ok=True)
+    with (directory / 'loop.lock').open('a') as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            print('已有另一個 decider_loop.py 在跑', flush=True)
+            return 4
+        deadline = time.monotonic() + args.duration
+        processed: set[str] = set()
+        red_processed: set[str] = set()
+        while True:
+            run_round(processed, red_processed)
+            if args.once or time.monotonic() >= deadline:
+                return 0
+            time.sleep(max(0, min(args.interval, deadline - time.monotonic())))
+
+
+if __name__ == '__main__':
+    sys.exit(main())

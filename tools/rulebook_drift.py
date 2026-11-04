@@ -1,0 +1,140 @@
+#!/usr/bin/env python3
+#: role: internal
+"""Compare each tool's own `#: usage:` header against what CLAUDE.md says.
+
+`session-workflow/issues/138`: a consumer's `CLAUDE.md` is the one file
+`install.sh` never touches, and it is the one file Claude Code auto-loads --
+so the daily-command table a consumer pastes into it forks the day it lands
+and nothing brings the two back together. `docs/agents/TOOLS.md` stays
+correct because deployment overwrites it every time; `CLAUDE.md` does not,
+and it is the copy that actually gets read.
+
+The Decision (2026-08-19) picked two halves of the fix, both landing on a
+path deployment *does* overwrite:
+
+* each already-documented tool grows one `#: usage:` line in its own
+  source, so the canonical form cannot drift from the tool the way a
+  separate registry would -- that drift is the exact disease this ticket
+  describes (option 1 in the ticket, an independent registry, was rejected
+  for exactly this reason).
+* this scanner reads that header, straight out of the tool, and checks
+  whether the exact string is present anywhere in `CLAUDE.md`. No
+  registry file sits between the two, so there is nothing here that can go
+  stale on its own.
+
+Two independent findings, both purely mechanical:
+
+* the tool is not mentioned in `CLAUDE.md` at all ("installed but the
+  rulebook never introduced it" -- `roster.py`/`telegram_watch.sh` in the
+  ticket's motivating `poopgame` measurement).
+* the tool is mentioned, but not in the exact form its own header
+  declares (`tools/check_queue.py` missing `[--fix]` is the incident that
+  opened this ticket -- the rulebook's copy of a tool's own usage line had
+  gone stale relative to the tool).
+
+The bar is "the canonical form is present somewhere in CLAUDE.md", not
+"every mention of this tool matches it": `CLAUDE.md` legitimately shows a
+few tools (`push_one.sh`, `new_issue.sh`) more than once, in different
+abbreviated forms, and that is a documentation choice, not the drift this
+ticket is about. Requiring every mention to agree would make this
+scanner red on lines nobody asked it to referee.
+
+Scope is deliberately narrow: only tools that already carry a `#: usage:`
+header are compared. Adding that header to every file under `tools/`
+(including the hooks nothing ever invokes directly, per
+`docs/agents/TOOLS.md`'s own "被上面那些呼叫...單獨執行沒有意義" list) is
+explicitly out of scope for this ticket -- see its "明確不要做的" section.
+For the same reason this file carries no `#: usage:` header of its own: it
+did not exist before this ticket, so it was never "already named by the
+rulebook", and giving itself a header would make this scan flag itself on
+a clean tree the moment it ships.
+
+Read-only: it never edits `CLAUDE.md`. That file is the consumer's, the
+same stance `install.sh` already takes (`CLAUDE.md`'s own printed refusal
+to merge prose into it).
+
+Exit 0 when every headered tool's usage string is present in CLAUDE.md,
+1 when at least one is not (each is named on its own line), 3 when
+CLAUDE.md itself cannot be read.
+"""
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+#: `#: usage: <form>` -- the `#:` prefix (not a bare `#`) is deliberate, so
+#: an ordinary comment that happens to contain the word "usage" is never
+#: mistaken for the declaration. One tool, one line; a second line would be
+#: ambiguous about which form is canonical, so only the first hit counts.
+_USAGE_RE = re.compile(r'^#:\s*usage:\s*(\S.*?)\s*$', re.MULTILINE)
+
+
+def tool_usages(repo_root: Path = REPO_ROOT) -> dict[str, str]:
+    """`{'tools/<name>': '<usage string>'}` for every tool that declares one.
+
+    Scope is exactly what the tools themselves carry -- there is no
+    separate list to fall out of sync with them. Only `tools/*.py` and
+    `tools/*.sh` are read; a tool's own file never counts as evidence about
+    another tool's usage.
+    """
+    tools_dir = repo_root / 'tools'
+    if not tools_dir.is_dir():
+        return {}
+    out: dict[str, str] = {}
+    for path in sorted(tools_dir.glob('*.py')) + sorted(tools_dir.glob('*.sh')):
+        try:
+            text = path.read_text(encoding='utf-8', errors='replace')
+        except OSError:
+            continue
+        m = _USAGE_RE.search(text)
+        if m:
+            out[f'tools/{path.name}'] = m.group(1)
+    return out
+
+
+def find_drift(repo_root: Path = REPO_ROOT) -> list[str]:
+    """Every headered tool whose usage string is not verbatim in CLAUDE.md.
+
+    Read-only, and the comparison is intentionally literal: is this exact
+    string a substring of CLAUDE.md's text. Not normalised, not matched
+    per-flag -- the motivating bug was a canonical form that had simply
+    gone missing, and "present somewhere" is the weakest check that still
+    catches that.
+
+    Returns `[]` when `CLAUDE.md` cannot be read; `main()` is the one that
+    turns that into exit 3, so a caller that wants "no findings" and "could
+    not check" told apart should check `(repo_root / 'CLAUDE.md').is_file()`
+    itself first.
+    """
+    claude_md = repo_root / 'CLAUDE.md'
+    try:
+        text = claude_md.read_text(encoding='utf-8')
+    except OSError:
+        return []
+    out: list[str] = []
+    for name, usage in sorted(tool_usages(repo_root).items()):
+        if usage in text:
+            continue
+        if name in text:
+            out.append(f'{name}: 規則書提到它，但沒有這個確切用法：{usage}')
+        else:
+            out.append(f'{name}: 已安裝但規則書從沒提過（用法：{usage}）')
+    return out
+
+
+def main() -> int:
+    claude_md = REPO_ROOT / 'CLAUDE.md'
+    if not claude_md.is_file():
+        print(f'答不出來：{claude_md} 不存在。', file=sys.stderr)
+        return 3
+    drift = find_drift(REPO_ROOT)
+    for line in drift:
+        print(line)
+    return 1 if drift else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

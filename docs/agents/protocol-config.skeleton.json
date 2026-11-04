@@ -1,0 +1,11 @@
+{
+  "product_features": [],
+  "protocol_features": ["session-workflow"],
+
+  "verify_prefilter_words": [],
+  "exit_code_commands": {},
+
+  "worktree_links": [],
+
+  "domain_doc_note": ""
+}

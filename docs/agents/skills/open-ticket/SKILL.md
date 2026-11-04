@@ -1,0 +1,29 @@
+---
+name: open-ticket
+description: 開票——把一件要做的事寫成實作端不必問就能做完的票（前提查證、Decision、突變驗收、明確不要做的）。裁決端要開新票、或把一個發現拆成票時用。
+---
+
+# 開票
+
+**完成的判準：實作端只讀這張票的 header、Decision、驗收條件，不必問任何人就能做完，而且做完會被突變驗收擋住或放行。**
+
+## 先問要不要開
+
+照 CLAUDE.md〈開票的節制〉：這是不是某個已知不變式的推論？是 → 去補那條不變式的守衛；
+不是 → 它有沒有造成過可指名的代價？沒有 → 寫進文件，不開票。能一張收多項就不要開多張。
+
+## 步驟
+
+1. `./tools/new_issue.sh <feature> <slug> [decider|push]` 配號建檔（原子的）。
+   - 要派 PUSH 棒、或不是這個 turn 當場做 → `push`；這個 turn 當場派 subagent 做完（CLAUDE.md〈規格完整的票走快車道〉）→ `decider`。
+2. header（第 1–3 行機器讀）：`Status: ready-for-agent`、`Owner:`、`Stage: implement`；接著 `Priority:`（一句：為什麼現在、代價是什麼）、`Touches:`、`Agent:`（使用者指定的，不要自己決定）、`Level:`、`Risk:`。
+3. **前提查證**：你親手查過的事實——檔名與行號、現在的行為、實際輸出。實作端不會再查一次，這裡錯了整張票錯。
+4. **Decision**：每一個設計選擇都在這裡裁掉。實作端還要選的東西，就是會變成 `escalate` 的東西。
+5. **驗收條件**：
+   - 測試寫在哪個檔、每一條斷言什麼（a、b、c…）。
+   - **反向突變表**：每一發改什麼、哪一條會紅（見 skill `reverse-mutation`）。純文件可以不要突變，但要寫明。
+   - 要跑哪些既有測試（`./tools/ticket_preflight.py <票檔>` 列出的那些）。
+6. **前端視覺的票**：版面或元素開始複雜時，先照 skill `svg-mockup` 畫設計稿、給使用者確認，把路徑寫進 Decision。
+7. **明確不要做的**：實作端會順手做的事，具名寫出來。沒有這一節就還不是 `ready-for-agent`。
+8. `./tools/ticket_preflight.py <票檔>`：照它列的守衛（usage 字串、TOOLS.md、MANIFEST、+x）補進 Decision。
+9. 提交：`.venv/bin/python tools/check_queue.py && git add <票> && git commit ...`（用 `&&`，不要 `;`）。

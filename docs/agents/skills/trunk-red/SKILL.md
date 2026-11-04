@@ -1,0 +1,27 @@
+---
+name: trunk-red
+description: trunk 紅（trunk_verify 報紅、看板「✗ trunk 紅」、使用者貼來紅燈報告、Stop 閘門說 trunk red）時，判定 flake 或真紅、開票指名 culprit、重掛驗證者。
+---
+
+# trunk 紅：判定與開票
+
+`trunk_verify.sh --watch` 報紅之後，裁決端照這份做。規則（只有驗證者報、只有裁決端開票、各棒不修別人的紅）
+在 [`INTEGRATION.md`](../../INTEGRATION.md)〈master 紅了〉；這份是**怎麼做**。
+各 agent 的 skill 目錄用相對 symlink 指到這個目錄（`issues/320`）。
+
+**完成的判準：看板的紅已有人接（一張未結票的內文含 culprit 前 7 碼），而且 `./tools/services.sh status` 的 `trunk_verify` 是「活著」。**
+
+## 步驟
+
+1. **查表**：`./tools/trunk_red_report.py`——印出 culprit、紅的測試、失敗輸出的區段、culprit 動了哪些檔，以及紅的測試單跑 3 次的 exit code（`--reruns N` 改次數）。
+2. **判定**：
+   - culprit 只動文件與票 → 先懷疑 flake（bisect 只停在第一個紅的 commit，不代表那個 commit 弄壞了什麼）。
+   - 單跑 3 次都綠 → **負載下的 flake**，從失敗輸出找根因。常見形狀：測試裡的短逾時在平行負載下被吃掉；起子行程後還沒 exec 就去讀它的狀態。
+   - 單跑也紅 → 真的紅：culprit 就是它，票的 Decision 是修或 revert。
+3. **開票**：`./tools/new_issue.sh <feature> <slug> push`，填：
+   - `Priority: 高——trunk 紅（culprit <前 7 碼>）`；`Agent:` 依使用者當時的指定。
+   - 前提查證：紅的測試、失敗輸出裡的斷言幾行、單跑 3 次的結果、根因。**內文一定要有 culprit 前 7 碼**——看板「有人接」的判準就是它。
+   - flake 票的驗收：有界負載下修前／修後各 10 輪（負載與迴圈都包在 `timeout` 裡），重現不到就照實寫。
+   - 明確不要做的：retry／rerun 外掛、`flaky` 標記、調平行參數。
+4. **提交與重掛**：`check_queue.py && git add <票> && git commit ...`，然後 `./tools/services.sh start`——驗證者遇到新紅會退出（exit 7），不重掛就不會再驗。
+5. 派工器在紅的期間不派。flake 的情況下，下一個 tip 驗綠就恢復，修 flake 的票隨之派出。

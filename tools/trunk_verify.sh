@@ -1,0 +1,295 @@
+#!/usr/bin/env bash
+#: usage: ./tools/trunk_verify.sh [--once | --watch [--interval N] [--for SECONDS]]
+#: role: cli
+# The single background verifier behind the `verified` ref (`issues/223`,
+# Scion-style post-merge verification).
+#
+#   master    = optimistic trunk, may be briefly red.
+#   verified  = the last master commit that passed the full suite. Moved only by
+#               this script, and only by compare-and-swap
+#               (`git update-ref refs/heads/verified <new> <old>`).
+#
+# One round: pin master, verify it in a dedicated detached tree
+# (<repo>/.worktrees/trunk-verify), then either advance `verified` (green) or
+# bisect the first-parent range VER..TIP to name the first red commit (red).
+# It reports the culprit and never reverts anything, never touches master, never
+# commits and never opens a ticket.
+#
+# The command is `make verify-steps` by default, deliberately not `make verify`:
+# that target wraps `verify_lock.sh`, which exists for the pre-merge path. This
+# script is already single-flight (its own flock), so the lock would only add a
+# queue behind PUSH legs.
+#
+# exit: 0 caught up (or another verifier holds the lock)   1 trunk is red
+#       2 usage                                            6 lost the CAS on `verified`
+#       7 --watch only: a NEW red was found (`issues/237`). The background task
+#         ending is what wakes an idle decider session; the red file and the
+#         notification are already written when it exits.
+#
+# A red file whose tip (column 2) is the current master is a red already
+# reported: `--once` answers 1 without running anything, `--watch` waits for
+# master to move. Otherwise re-attaching the watcher would re-verify, find the
+# same red, and exit 7 again -- forever.
+#
+# No `cd` for git: every git call is `git -C <absolute path>`; only the verify
+# command itself runs from inside the verify tree (in a subshell).
+set -uo pipefail
+
+TOOLS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=repo_lock_scope.sh
+source "$TOOLS_DIR/repo_lock_scope.sh"
+
+die() { printf '%s\n' "$1" >&2; exit 2; }
+
+ORIGINAL_ARGS=("$@")
+MODE=once
+INTERVAL=30
+FOR=28800
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --once) MODE=once ;;
+        --watch) MODE=watch ;;
+        --interval) [ -n "${2:-}" ] || die "--interval 要給秒數"; INTERVAL="$2"; shift ;;
+        --for) [ -n "${2:-}" ] || die "--for 要給秒數"; FOR="$2"; shift ;;
+        -h|--help) sed -n 2,3p "$0" | sed "s/^# //"; exit 0 ;;
+        *) die "不認得的參數：$1（用法：trunk_verify.sh [--once | --watch [--interval N] [--for SECONDS]]）" ;;
+    esac
+    shift
+done
+
+COMMON="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" \
+    || die "目前所在目錄不是 git repo——這支工具用 cwd 判斷要操作哪個 repo。"
+REPO="$(dirname "$COMMON")"
+SCOPE="$(repo_scope_id "$REPO")"
+LOCK_DIR="${XDG_RUNTIME_DIR:-/tmp}/claude-trunk-verify-$SCOPE"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/claude-trunk-verify-$SCOPE"
+RED_FILE="$STATE_DIR/red"
+TREE="$REPO/.worktrees/trunk-verify"
+CMD="${TRUNK_VERIFY_CMD:-make verify-steps}"
+LIMIT="${TRUNK_VERIFY_TIMEOUT:-1800}"
+ZERO=0000000000000000000000000000000000000000
+
+mkdir -p "$LOCK_DIR" || die "建不出鎖目錄 $LOCK_DIR"
+exec 9>"$LOCK_DIR/trunk.lock"
+if ! flock -n 9; then
+    printf '已有驗證者在跑（pid %s）——這一支什麼都不做。\n' \
+        "$(cat "$LOCK_DIR/trunk.pid" 2>/dev/null || echo '?')"
+    exit 0
+fi
+printf '%s\n' "$$" > "$LOCK_DIR/trunk.pid"
+
+# `issues/228`: the paths a tree borrows from the main tree are the same list
+# `new_worktree.sh` reads -- `worktree_links` in `.protocol.json`, default
+# `.venv` + `frontend/node_modules`. Hard-coding `.venv` here made every new
+# consumer's first round a fake trunk red (its verify lints the frontend).
+link_list() {
+    local configured=''
+    if [ -f "$REPO/tools/protocol_config.py" ]; then
+        configured="$(python3 "$REPO/tools/protocol_config.py" get worktree_links)" || return 1
+    fi
+    if [ -n "$configured" ]; then
+        printf '%s\n' "$configured" | cut -f1
+    else
+        printf '%s\n' .venv frontend/node_modules
+    fi
+}
+
+# Checked every round, not only when the tree is built: a tree left by an
+# older version of this script (or built by hand) must not stay half-built.
+# A source the main tree does not have is not a refusal -- this repo has no
+# `frontend/` at all -- it is remembered in MISSING_LINKS, and a red round
+# says so (`round` below).
+MISSING_LINKS=''
+ensure_links() {
+    local list rel
+    list="$(link_list)" || { printf 'protocol 設定檔無法讀取（worktree_links）。\n' >&2; return 1; }
+    MISSING_LINKS=''
+    while IFS= read -r rel; do
+        [ -n "$rel" ] || continue
+        if [ ! -e "$REPO/$rel" ]; then
+            # `issues/235`: only a gap when the repo has the place it would
+            # live -- no `frontend/` at all means `frontend/node_modules` is
+            # not this repo's dependency, and saying "可能不是 trunk 紅" on
+            # every red there was noise. `.venv`'s parent is the root: always counts.
+            [ -d "$REPO/$(dirname "$rel")" ] && MISSING_LINKS="${MISSING_LINKS:+$MISSING_LINKS }$rel"
+            continue
+        fi
+        if [ ! -e "$TREE/$rel" ] && [ ! -L "$TREE/$rel" ]; then
+            mkdir -p "$(dirname "$TREE/$rel")"
+            ln -sT "$REPO/$rel" "$TREE/$rel" 2>/dev/null || true
+        fi
+    done <<< "$list"
+    # `.env` is copied, not linked -- same as `new_worktree.sh`.
+    if [ -f "$REPO/.env" ] && [ ! -e "$TREE/.env" ]; then
+        cp "$REPO/.env" "$TREE/.env" 2>/dev/null || true
+    fi
+}
+
+ensure_tree() {  # ensure_tree <sha>
+    if [ ! -e "$TREE/.git" ]; then
+        mkdir -p "$REPO/.worktrees"
+        git -C "$REPO" worktree add -q --detach "$TREE" "$1" || return 1
+    fi
+    ensure_links
+}
+
+# green_at <sha>: exit 0 iff the verify command passes with <sha> checked out.
+# `-f`: the tree is this script's own throwaway; a leftover build artefact must
+# not make the next checkout fail and look like a red trunk.
+green_at() {
+    ensure_tree "$1" || { printf '建不出驗證用的樹：%s\n' "$TREE" >&2; return 2; }
+    git -C "$TREE" checkout -q -f --detach "$1" || return 2
+    # `issues/227`: what is being verified right now, for `board.py`. Runtime
+    # dir, beside the lock: it means nothing once the lock is gone.
+    local started rc output="${2:-$LOCK_DIR/verify-output}"
+    started="$(date +%s)"
+    printf '%s\t%s\t%s\n' "$1" "$started" "${BISECT_STEP:-0}" > "$LOCK_DIR/current"
+    ( cd "$TREE" && timeout "$LIMIT" bash -c "$CMD" ) > "$output" 2>&1
+    rc=$?
+    cat "$output" >&2
+    rm -f "$LOCK_DIR/current"
+    mkdir -p "$STATE_DIR"
+    printf '%s\n' "$(( $(date +%s) - started ))" >> "$STATE_DIR/durations"
+    tail -n 20 "$STATE_DIR/durations" > "$STATE_DIR/durations.tmp"
+    mv "$STATE_DIR/durations.tmp" "$STATE_DIR/durations"
+    return "$rc"
+}
+
+# Bisect over the first-parent candidates (oldest first). The newest one is
+# known red; find the first red. Prints the culprit sha.
+bisect_first_red() {  # bisect_first_red <sha>...
+    local -a C=("$@")
+    local lo=0 hi=$(( ${#C[@]} - 1 )) mid BISECT_STEP=0
+    while [ "$lo" -lt "$hi" ]; do
+        mid=$(( (lo + hi) / 2 ))
+        BISECT_STEP=$(( BISECT_STEP + 1 ))
+        if green_at "${C[$mid]}"; then
+            lo=$(( mid + 1 ))
+        else
+            hi=$mid
+        fi
+    done
+    printf '%s\n' "${C[$lo]}"
+}
+
+LAST_RED_TIP=''
+NEW_RED=0
+SAID_STALE=0
+if [ -f "$RED_FILE" ]; then
+    LAST_RED_TIP="$(cut -f2 "$RED_FILE" | head -n1)"
+fi
+
+# One round. Returns 0 caught up/green, 1 red, 6 CAS lost.
+round() {
+    local TIP VER OLD NEW
+    while true; do
+        TIP="$(git -C "$REPO" rev-parse master)" || return 2
+        VER="$(git -C "$REPO" rev-parse -q --verify refs/heads/verified 2>/dev/null || true)"
+        if [ "$TIP" = "$VER" ]; then
+            printf 'verified 已追上 master（%s）。\n' "${TIP:0:12}"
+            return 0
+        fi
+        if [ "$TIP" = "$LAST_RED_TIP" ]; then
+            if [ "$SAID_STALE" -eq 0 ]; then
+                printf 'master 仍停在已報過的紅（%s）——不重驗，等 master 前進。\n' "${TIP:0:12}"
+                SAID_STALE=1
+            fi
+            return 1   # same red tip: do not rerun it
+        fi
+        printf '驗證 %s（verified=%s）…\n' "${TIP:0:12}" "${VER:0:12}"
+
+        if green_at "$TIP" "$LOCK_DIR/tip-output"; then
+            OLD="${VER:-$ZERO}"
+            if ! git -C "$REPO" update-ref refs/heads/verified "$TIP" "$OLD"; then
+                printf 'verified 被別人動過，CAS 失敗，不覆寫（期望舊值 %s）。\n' "$OLD" >&2
+                return 6
+            fi
+            rm -f "$RED_FILE" "$STATE_DIR/red-tests"
+            printf 'verified -> %s\n' "$TIP"
+            NEW="$(git -C "$REPO" rev-parse master)"
+            [ "$NEW" = "$TIP" ] && return 0
+            continue    # master moved while we were verifying: catch up
+        fi
+
+        # Only the pinned tip's FAILED lines describe what is red now.
+        # Bisection writes a different output file, so it cannot replace them.
+        awk '/^FAILED / { n++; name = substr($0, 8); sub(/ - .*/, "", name);
+                          if (n <= 20) print name }
+             END { if (n > 20) printf "…另外 %d 條\n", n - 20 }' \
+            "$LOCK_DIR/tip-output" > "$STATE_DIR/red-tests.tmp"
+
+        local -a CANDS
+        if [ -n "$VER" ]; then
+            mapfile -t CANDS < <(git -C "$REPO" rev-list --first-parent --reverse "$VER..$TIP")
+        else
+            CANDS=("$TIP")
+        fi
+        [ "${#CANDS[@]}" -gt 0 ] || CANDS=("$TIP")
+        local CULPRIT SUBJECT
+        CULPRIT="$(bisect_first_red "${CANDS[@]}")"
+        SUBJECT="$(git -C "$REPO" log -1 --format=%s "$CULPRIT")"
+        local ENV_NOTE=''
+        [ -n "$MISSING_LINKS" ] && ENV_NOTE="（驗證環境缺 $MISSING_LINKS，可能不是 trunk 紅）"
+        printf 'trunk red: %s %s%s\n' "$CULPRIT" "$SUBJECT" "$ENV_NOTE"
+        mkdir -p "$STATE_DIR"
+        printf '%s\t%s\t%s\t%s\n' "$CULPRIT" "$TIP" "$(date -Is)" "$ENV_NOTE" > "$RED_FILE"
+        mv "$STATE_DIR/red-tests.tmp" "$STATE_DIR/red-tests"
+        # `issues/286`: red/red-tests vanish on the next green; this one never does.
+        local FAILED
+        FAILED="$(awk '/^FAILED / { n++ } END { print n + 0 }' "$LOCK_DIR/tip-output")"
+        printf '%s\t%s\t%s\t%s\t%s\n' "$(date -Is)" "$CULPRIT" "$TIP" "$FAILED" "$SUBJECT" \
+            >> "$STATE_DIR/red-history.tsv"
+        bash "$TOOLS_DIR/notify.sh" "trunk red at ${CULPRIT:0:8}: $SUBJECT$ENV_NOTE" >/dev/null 2>&1 || true
+        LAST_RED_TIP="$TIP"
+        NEW_RED=1
+        return 1
+    done
+}
+
+if [ "$MODE" = once ]; then
+    round
+    exit $?
+fi
+
+# Watch only this script and its sourced helper, never freshly executed children.
+WATCHED=("$0" "$TOOLS_DIR/repo_lock_scope.sh")
+FINGERPRINTS=()
+for file in "${WATCHED[@]}"; do
+    digest=$(sha256sum -- "$file" 2>/dev/null) || digest=''
+    FINGERPRINTS+=("${digest%% *}")
+done
+START=$SECONDS
+while true; do
+    round
+    rc=$?
+    if [ "$rc" -eq 1 ] && [ "$NEW_RED" -eq 1 ]; then
+        printf '（watch 結束：發現新的紅燈，退出碼 7——叫醒裁決端）\n'
+        exit 7
+    fi
+    [ "$rc" -eq 6 ] && printf '（watch 繼續：下一輪會重讀 verified）\n'
+    [ $(( SECONDS - START + INTERVAL )) -ge "$FOR" ] && break
+    changed=()
+    for i in "${!WATCHED[@]}"; do
+        digest=$(sha256sum -- "${WATCHED[$i]}" 2>/dev/null) || continue
+        digest=${digest%% *}
+        if [ -n "${FINGERPRINTS[$i]}" ] && [ "$digest" != "${FINGERPRINTS[$i]}" ]; then
+            changed+=("$(basename "${WATCHED[$i]}")")
+        fi
+    done
+    if [ "${#changed[@]}" -gt 0 ]; then
+        remaining=$(( FOR - SECONDS + START ))
+        args=()
+        skip=0
+        for arg in "${ORIGINAL_ARGS[@]}"; do
+            if [ "$skip" -eq 1 ]; then skip=0
+            elif [ "$arg" = --for ]; then skip=1
+            else args+=("$arg")
+            fi
+        done
+        printf 'trunk_verify: 原始檔變了，重新載入（%s）\n' "${changed[*]}"
+        exec 9>&-  # Release the old open-file lock before the new process acquires it.
+        exec "$0" "${args[@]}" --for "$remaining"
+    fi
+    sleep "$INTERVAL"
+done
+exit 0
