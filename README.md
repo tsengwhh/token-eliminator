@@ -1,54 +1,52 @@
 # session-workflow（發佈版）
 
-讓多個 AI coding session（Claude Code、codex、agy）在同一個 repo 上一起工作的協定工具：
-票是 `.scratch/` 底下的檔案，傳輸是 git，送達靠 hook，派工、驗證、裁決都是腳本。
+一套讓多個 AI coding session（Claude Code、codex、agy）在同一個 repo 裡分工合作的工具。
+工作用「票」來追蹤，票就是 `.scratch/` 底下的 Markdown 檔；交接靠 git commit，
+規則靠 hook 強制執行，派工、驗證、裁決都由腳本處理。
 
-這個 repo 是**只放工具的發佈版**：每個 commit 是協定一個測試全綠的版本，
-沒有開發歷史與票。協定本身在另一台主力機上開發，**這裡只拉不推**。
+這個 repo 只放工具本身。每個 commit 都是一個通過完整測試的版本，不含開發歷史和票。
+工具在另一台主力機上開發，**這裡只拉不推**。
 
 ## 需求
 
-- Linux 或 WSL2（工具讀 `/proc`、用 `flock`／`setsid`；macOS 與原生 Windows 不支援）
-- `python3` ≥ 3.9、`git`、`flock`、`timeout`、`rsync`
-  （Debian／Ubuntu：`apt install util-linux coreutils rsync python3`）
-- 已登入的 Claude Code；要派 codex／agy 棒的話，那兩個 CLI 也要各自登入
+- Linux 或 WSL2。工具會讀 `/proc`，也用到 `flock`、`setsid`，所以 macOS 和原生 Windows 跑不起來。
+- `python3`（3.9 以上）、`git`、`flock`、`timeout`、`rsync`。
+  Debian／Ubuntu 可以直接裝：`apt install util-linux coreutils rsync python3`
+- Claude Code 要先登入。要派工給 codex 或 agy 的話，它們的 CLI 也要各自登入。
 
-## 取得
+## 下載
 
-這是私有 repo，用 **Deploy key**（唯讀）拉：
+這是私有 repo。建議用唯讀的 **Deploy key** 取得存取權（不要開寫入權限），再 clone 到本機，例如 `~/session-workflow`。
 
-```bash
-ssh-keygen -t ed25519 -C "<這台電腦的名字>"
-cat ~/.ssh/id_ed25519.pub        # 貼到 GitHub repo → Settings → Deploy keys，不要勾 Allow write access
-git clone git@github.com:tsengwhh/token-eliminator.git ~/session-workflow
-```
-
-clone 下來的位置就是「協定 repo」；之後裝進的每個 repo 都會記住這個路徑，**不要再搬它**
-（搬了的話見 `docs/agents/INSTALL.md` §2 的覆寫方式）。
+clone 下來的這個資料夾就是「協定 repo」。之後每個裝了工具的 repo 都會記住它的路徑，
+所以**放好之後就別再搬**。真的要搬，參考 `docs/agents/INSTALL.md` §2 改路徑的方法。
 
 ## 安裝到你的 repo
 
 ```bash
 cd ~/session-workflow
-./install.sh /path/to/your-repo --dry-run   # 先看會改什麼
-./install.sh /path/to/your-repo             # 安裝（更新也是同一條）
+./install.sh /path/to/your-repo --dry-run   # 先看會動到哪些檔案，不會寫入
+./install.sh /path/to/your-repo             # 正式安裝；之後要更新也是跑這一行
 ```
 
-目標 repo 在會被覆寫的路徑上不能有未提交的變更。裝完後在目標 repo 裡：
+如果目標 repo 裡「會被覆蓋的檔案」還有沒 commit 的修改，安裝會直接停下來。
 
-1. **貼兩段 CLAUDE.md**：`install.sh` 會印出來——一段給使用者層級的 `~/.claude/CLAUDE.md`
-   （讓這台機器上還沒裝的 repo 找得到協定，貼一次就好），一段給這個 repo 的 `CLAUDE.md`。
-2. **填 `.protocol.json`**：安裝時產生骨架；要保護的檔案（`protected_paths`）自己填。
-   設定鍵見 [`docs/agents/protocol-config.md`](docs/agents/protocol-config.md)。
-3. **提供 `make verify`**：協定唯一要求消費者提供的指令，跑什麼由你決定。
-4. **建 `.scratch/QUEUE.md`**：全新的 repo 沒有它，`check_queue.py` 會報 `missing .scratch/QUEUE.md`。
-5. **commit** 投放進來的檔案，再跑冒煙測試，三條都要 exit 0：
+裝完後，到目標 repo 做這幾件事：
+
+1. **貼兩段設定到 CLAUDE.md。** `install.sh` 跑完會把內容印出來：
+   - 一段貼到使用者層級的 `~/.claude/CLAUDE.md`。這樣這台電腦上其他還沒裝的 repo 也找得到工具，每台電腦只要貼一次。
+   - 一段貼到這個 repo 的 `CLAUDE.md`。
+2. **填寫 `.protocol.json`。** 安裝時會產生一份骨架。有不能被刪的檔案（例如資料庫），就自己填進 `protected_paths`。
+   所有設定項的說明在 [`docs/agents/protocol-config.md`](docs/agents/protocol-config.md)。
+3. **準備好 `make verify`。** 這是工具唯一要求你的 repo 提供的指令，內容自己決定，通常就是跑完整測試。
+4. **建立 `.scratch/QUEUE.md`。** 安裝不會幫你建，少了它 `check_queue.py` 會報錯（`missing .scratch/QUEUE.md`）。
+5. **把裝進來的檔案 commit**，然後跑下面三個指令做檢查，三個都要回傳 0：
 
    ```bash
    ./tools/board.py && python3 tools/check_queue.py && ./tools/roster.py
    ```
 
-完整步驟（含 `core.fileMode=false` 的情況）：[`docs/agents/INSTALL.md`](docs/agents/INSTALL.md)。
+更完整的說明（包括 `core.fileMode=false` 的 repo 要多做什麼）在 [`docs/agents/INSTALL.md`](docs/agents/INSTALL.md)。
 
 ## 更新
 
@@ -56,30 +54,31 @@ cd ~/session-workflow
 cd ~/session-workflow && git pull
 ```
 
-之後在已安裝的 repo 開 session 時，開場的 `auto_reinstall.sh` 會在安全時自己裝到最新；
-也可以在該 repo 跑 `./tools/needs_reinstall.sh` 問「是不是舊了」（`exit 1` 會印出要跑的那一行）。
+拉完之後，已安裝的 repo 下次開 session 時，`auto_reinstall.sh` 會在確認安全後自動裝到最新版。
+想手動確認，就在那個 repo 跑 `./tools/needs_reinstall.sh`：回傳 0 代表已經最新，
+回傳 1 代表版本舊了，它會印出要執行的更新指令。
 
 ## 日常使用
 
 在已安裝的 repo 裡：
 
 ```bash
-./tools/board.py                       # 看板：未結的票、在飛的棒、trunk 狀態
-./tools/services.sh start|stop|status  # 常駐服務（派工器、trunk 驗證、網頁看板、裁決 loop、Telegram）
-./tools/new_issue.sh <feature> <slug>  # 開票
-./tools/push_one.sh <票> implement|review --agent claude|codex   # 手動跑一棒
-./tools/close_ticket.sh <票>           # 關票（唯一的關票方式）
+./tools/board.py                       # 看板：還沒結的票、正在跑的工作、測試狀態
+./tools/services.sh start|stop|status  # 背景服務：派工、自動測試、網頁看板、裁決、Telegram
+./tools/new_issue.sh <feature> <slug>  # 開一張新票
+./tools/push_one.sh <票> implement|review --agent claude|codex   # 手動派一個 session 去實作或審查
+./tools/close_ticket.sh <票>           # 關票，只能用這個指令關
 ```
 
-全部工具：[`docs/agents/TOOLS.md`](docs/agents/TOOLS.md)。流程與角色：
-[`docs/agents/ARCHITECTURE.md`](docs/agents/ARCHITECTURE.md)、
+所有工具的清單在 [`docs/agents/TOOLS.md`](docs/agents/TOOLS.md)。整體流程和各角色的分工，看
+[`docs/agents/ARCHITECTURE.md`](docs/agents/ARCHITECTURE.md) 和
 [`docs/agents/decider-role.md`](docs/agents/decider-role.md)。
 
 ## 使用須知
 
-- **`tools/` 底下不要改。** 下一次安裝會靜默覆蓋；需要不同行為就改 `.protocol.json`，設定表達不了的回報給協定的維護者。
-- **常駐服務是每個 repo 一組，不會自動啟動。** 要開發時在那個 repo 跑 `./tools/services.sh start`，只是看東西就不用；用完 `stop`。開機不會自動起（刻意不用 systemd）。
-- **一個 repo 同時只能有一台電腦在跑服務。** 裁決端的租約只在本機，兩台同時跑同一個 repo 會重複裁決、重複派棒。
-- **agent 額度是帳號共用的。** 每個 repo 的派工器（預設上限 3 棒）各算各的；多個 repo 同時開服務會一起消耗同一份 claude／codex 額度。
-- **Telegram 憑證**放在各 repo 的 `.env.notify`（範本 `.env.notify.sample`，已在 `.gitignore`），**永遠不要 commit**。同一個 bot 只能有一個地方在收訊息，多台電腦各用各的 bot。
-- **這個 clone 只拉不推。** Deploy key 是唯讀的；協定要改，回主力機改。
+- **不要改 `tools/` 裡的檔案。** 下次更新會直接覆蓋，而且不會提醒你。要調整行為就改 `.protocol.json`；設定做不到的，回報給工具的維護者。
+- **背景服務要自己啟動，每個 repo 各一組。** 要開發的時候在那個 repo 跑 `./tools/services.sh start`，只是看看東西就不用開，用完記得 `stop`。開機後不會自動啟動，這是刻意的。
+- **同一個 repo 一次只能有一台電腦開服務。** 「誰負責裁決」的鎖只存在本機；兩台電腦同時跑同一個 repo，同一張票會被裁決兩次、派工兩次。
+- **AI 的用量額度是整個帳號共用的。** 每個 repo 的派工上限（預設同時 3 個 session）是分開算的，同時在好幾個 repo 開服務，會一起消耗同一份 claude／codex 額度。
+- **Telegram 的憑證放在各 repo 的 `.env.notify`。** 範本是 `.env.notify.sample`，這個檔已經列在 `.gitignore`，**絕對不要 commit**。同一個 bot 只能有一個地方在收訊息，所以每台電腦要用不同的 bot。
+- **這個 clone 只拉不推。** Deploy key 是唯讀的。要改工具，回主力機改。
