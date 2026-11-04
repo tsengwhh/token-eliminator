@@ -91,6 +91,9 @@ git add --chmod=+x -- tools/<name>
 ./tools/board.py && python3 tools/check_queue.py && ./tools/roster.py
 ```
 
+**全新的 repo 要先建 `.scratch/QUEUE.md`**：`install.sh` 不建它，沒有它 `check_queue.py` 會 exit 1
+（`missing .scratch/QUEUE.md`；2026-11-05 在空 repo 上實測，從完整 repo 與發佈分支安裝都一樣）。
+
 ## 5. 讓工具被想起來：`install.sh` 會自己問這件事
 
 **投放只是把檔案放進樹裡，沒有任何東西會自動讀它們。** 在 Claude Code 底下
