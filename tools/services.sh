@@ -48,11 +48,10 @@ owned() {
     [ "$actual" = "$TICKS" ]
 }
 running() {
-    if [ -n "$LOCK" ]; then
-        [ -e "$LOCK" ] && ! flock -n "$LOCK" true 2>/dev/null
-    else
-        owned
+    if [ -n "$LOCK" ] && [ -e "$LOCK" ] && ! flock -n "$LOCK" true 2>/dev/null; then
+        return 0
     fi
+    owned
 }
 # `start` is the only way back, so it withdraws the standing stop marker first.
 [ "$ACTION" != start ] || rm -f "$STATE/stopped"
