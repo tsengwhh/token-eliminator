@@ -218,6 +218,7 @@ TICKET="$DIR/$(printf '%02d' "$NEXT")-$SLUG.md"
     echo "Stage: $STAGE"
     echo 'Priority:'
     echo 'Touches:'
+    echo 'Agent:'
     echo
     echo "# ${SLUG//-/ }"
 } > "$TICKET" || exit 1

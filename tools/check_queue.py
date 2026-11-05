@@ -492,6 +492,16 @@ def main() -> int:
                 f'`Owner: {owner}` is not an address ({", ".join(OWNER_VALUES)}) -> {rel}',
             )
 
+    # Newly dispatchable PUSH tickets must carry the user's agent choice (issues/366).
+    for path in ISSUES:
+        if (ticket_status(path) == 'ready-for-agent'
+                and ticket_owner(path) == 'push'
+                and not _header_field(path, 'Agent')):
+            rel = str(path.relative_to(REPO / '.scratch'))
+            problem('push-ticket-without-agent',
+                    f'`ready-for-agent / push` 但沒有 `Agent:`——派工器會預設成 claude，'
+                    f'而 agent 由使用者指定 -> {rel}')
+
     # (a4) `Stage:` must be present, legal, and agree with `Status:`
     #
     # `push-lifecycle/issues/02` (P1): two fields describing one ticket drift
