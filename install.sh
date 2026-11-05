@@ -362,6 +362,35 @@ elif [ -e "$TARGET/.protocol.json" ]; then
 fi
 
 
+# ---- QUEUE 骨架：只建立不存在的檔案（issues/364）---------------------------
+for queue_file in QUEUE.md QUEUE-archive.md; do
+    [ ! -e "$TARGET/.scratch/$queue_file" ] || continue
+    if [ "$DRY_RUN" -eq 1 ]; then
+        printf '[dry-run] 會建立：.scratch/%s\n' "$queue_file"
+        continue
+    fi
+    mkdir -p "$TARGET/.scratch" || die '無法建立 .scratch'
+    if [ "$queue_file" = 'QUEUE.md' ]; then
+        cat > "$TARGET/.scratch/$queue_file" <<'EOF'
+# 未結的票
+
+未結的票：`./tools/board.py`（從票 header 現算）。
+EOF
+    else
+        cat > "$TARGET/.scratch/$queue_file" <<'EOF'
+# 已結案的票
+
+由 `tools/close_ticket.sh` 維護，不要手動編輯這張表。
+
+| 票 | 結案日 | commit | 一句話（該票自己的標題） |
+|---|---|---|---|
+EOF
+    fi
+    [ $? -eq 0 ] || die "無法建立 .scratch/$queue_file"
+    printf '已建立：.scratch/%s\n' "$queue_file"
+done
+
+
 # ---- 消費者的 CLAUDE.md：**問它，不要改它** ---------------------------------
 # 投放把工具放進樹裡，而在 Claude Code 底下**只有消費者自己的 CLAUDE.md 會自動載入**
 # ——`docs/agents/` 的每一份都是要有人點才會被讀到的連結。所以工具到了、沒有任何東西

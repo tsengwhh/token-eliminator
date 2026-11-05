@@ -206,6 +206,11 @@ round() {
             fi
             rm -f "$RED_FILE" "$STATE_DIR/red-tests"
             printf 'verified -> %s\n' "$TIP"
+            # Publish only where the tool exists (protocol repo; downstream copies
+            # never ship it). Its exit code does not change this round's verdict.
+            if [ -x "$REPO/tools/publish_release.sh" ]; then
+                "$REPO/tools/publish_release.sh" --repo "$REPO" || true
+            fi
             NEW="$(git -C "$REPO" rev-parse master)"
             [ "$NEW" = "$TIP" ] && return 0
             continue    # master moved while we were verifying: catch up

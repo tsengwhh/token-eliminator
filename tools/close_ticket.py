@@ -72,6 +72,10 @@ REPO = Path(__file__).resolve().parent.parent
 #: ever fails to match, the fix is the generator, never this pattern.
 INDEX_ROW = re.compile(r'^\| `[^`]+` \| [^|]* \| [^|]* \| .+ \|$')
 
+#: Exact empty-table anchors, also checked against the archive guard.
+TABLE_HEADER = '| 票 | 結案日 | commit | 一句話（該票自己的標題） |'
+TABLE_SEPARATOR = '|---|---|---|---|'
+
 #: Same ceiling the `issues/67` rewrite used, so hand-written history and
 #: generated rows read alike.
 TITLE_MAX = 60
@@ -200,6 +204,10 @@ def append_archive_row(text: str, row: str) -> str:
     lines = text.splitlines()
     last = max((i for i, line in enumerate(lines) if INDEX_ROW.match(line)),
                default=None)
+    if last is None:
+        last = max((i + 1 for i in range(len(lines) - 1)
+                    if lines[i] == TABLE_HEADER and lines[i + 1] == TABLE_SEPARATOR),
+                   default=None)
     if last is None:
         raise Refused('.scratch/QUEUE-archive.md has no index row to append after')
     lines.insert(last + 1, row)

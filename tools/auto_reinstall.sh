@@ -10,7 +10,7 @@
 #   - `needs_reinstall.sh` 不是 exit 1（最新、或答不出來，含協定 repo 自己）
 #     → 什麼都不印、什麼都不做、exit 0。
 #   - exit 1 且三個條件全過（主樹乾淨、沒有在飛的棒、棒的狀態目錄讀得到）
-#     → 跑上游 `install.sh`，成功就 commit，印「已自動更新協定到 <短 SHA>」。
+#     → 跑上游 `install.sh`，成功就 commit，印「已自動更新協定到 <短 SHA>」及要人處理的提示。
 #   - 任一條件不過 → 印「協定落後上游」、那一行指令、再加一行哪個條件沒過；不裝。
 #   - `install.sh` 失敗 → 印它的輸出，不 commit，exit 非 0；不還原任何東西。
 #
@@ -71,3 +71,19 @@ git -C "$REPO" commit -q -m "chore: reinstall protocol $SHORT" || {
     exit 1
 }
 printf '已自動更新協定到 %s\n' "$SHORT"
+
+# 成功路徑只轉印要人處理的提示；一般同步輸出仍保持安靜。
+NOTICES="$(printf '%s\n' "$OUT" | awk '
+    /^$/ { in_paths = 0 }
+    in_paths { print; next }
+    /^目標端有、上游沒有：/ { print; next }
+    /^目標端的 CLAUDE.md 含舊文件路徑/ { print; in_paths = 1; next }
+    /目標端的 CLAUDE.md 沒有提到這套協定/ {
+        print
+        print "完整段落：手動跑一次 install.sh 看"
+    }
+')"
+if [ -n "$NOTICES" ]; then
+    printf 'install.sh 要你處理的事（自動更新時印出）：\n'
+    printf '%s\n' "$NOTICES"
+fi
