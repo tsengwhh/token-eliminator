@@ -725,7 +725,7 @@ if [ "$STAGE" = 'implement' ]; then
 `## Resolution` 或 `## Review` 這兩個標題（`issues/140`：票 `137` 那一棒寫了
 完整證據卻掛在 `## Implement（…）` 底下，閘門擋下，裁決端得手改別人寫的標題）。
 
-路由的寫法：照 `docs/agents/INTEGRATION.md` 併回 master，把票檔的 header 改成
+路由的寫法：照 `docs/agents/integration.md` 併回 master，把票檔的 header 改成
 
     Status: needs-review
     Owner: push
@@ -778,7 +778,7 @@ elif [ "$STAGE" = 'review' ]; then
 同一個判準（`issues/140`；`check_queue.py` 的 `handoffs_with_no_record` 只認
 `## Resolution` 或 `## Review`）。
 
-路由的寫法：照 `docs/agents/INTEGRATION.md` 併回 master，依審查結果把票檔的 header 路由到下一個階段：
+路由的寫法：照 `docs/agents/integration.md` 併回 master，依審查結果把票檔的 header 路由到下一個階段：
 
     審過通過：
     Status: needs-close
@@ -940,7 +940,7 @@ __PREVIOUS_BRANCH_NOTE__
 **整合留在你真的要交棒的那一刻，整棒只做一次**：
 `tools/integrate.sh --post-merge <你的 worktree> -- <覆蓋你那段碼的測試指令>`
 （merge master、跑那幾個測試、`--ff-only`，輸了自動重試）。**不要跑 `make verify`**——
-全套由背景的 `trunk_verify.sh` 在合併後對 master 跑（`docs/agents/INTEGRATION.md`）。
+全套由背景的 `trunk_verify.sh` 在合併後對 master 跑（`docs/agents/integration.md`）。
 不要為了搶在被砍之前而提前重複做它。
 理由是可量測的：這個 session 有預算上限，撞到就當場停，
 而「在自己的 branch 上連 commit 都沒有」正是這套協定要避免的半完成狀態

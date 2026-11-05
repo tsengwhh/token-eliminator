@@ -98,7 +98,7 @@ Rules for this leg:
   - Only run the test file(s) that cover the code you are changing. Do not
     run the full suite. DO NOT run make verify -- the full suite runs after
     merge, in the background, via tools/trunk_verify.sh
-    (docs/agents/INTEGRATION.md).
+    (docs/agents/integration.md).
   - Do reverse mutations with ./tools/mutate.sh, not by hand and not with
     \`git checkout --\` to restore -- mutate.sh diffs byte-for-byte against a
     backup instead of touching version control.

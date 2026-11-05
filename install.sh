@@ -60,7 +60,7 @@ if [ "${#MISSING_DEPS[@]}" -gt 0 ]; then
     printf '\n  Debian／Ubuntu：apt install util-linux coreutils rsync python3\n' >&2
     printf '  macOS：        brew install flock coreutils rsync python\n' >&2
     printf '                 （coreutils 的 timeout 叫 gtimeout，要自己 alias 或 link 成 timeout）\n' >&2
-    printf '\n見 docs/agents/INSTALL.md〈依賴與平台〉。\n' >&2
+    printf '\n見 docs/agents/install.md〈依賴與平台〉。\n' >&2
     exit 2
 fi
 
@@ -368,13 +368,29 @@ fi
 # 提到它們，而那個失敗是靜默的：2026-08-18 上游量到兩棒 PUSH 在 mutate.sh 交付七小時後
 # 仍然手打那套儀式，成因是它們不知道那支工具存在。
 #
-# 把這件事只寫進 INSTALL.md 是不夠的——**沒有人會自動讀 INSTALL.md**，那正是上面
+# 把這件事只寫進 install.md 是不夠的——**沒有人會自動讀 install.md**，那正是上面
 # hook 合併那段註解否決過的「印一段請你自己貼」的同一個形狀。所以在這裡問，
 # 趁還有人（或還有一個 session）在看著。
 #
 # **它不會去改 CLAUDE.md。** 合併散文與合併一份 JSON hook 清單不是同一個問題，
 # 而一支會改寫別人規則書的工具，是這個 repo 在其他每一條路徑上都拒絕的東西。
-if ! grep -q 'docs/agents/TOOLS.md' "$TARGET/CLAUDE.md" 2>/dev/null; then
+RENAMED_DOCS=()
+while IFS=' ' read -r old_doc new_doc; do
+    if grep -Fq "$old_doc" "$TARGET/CLAUDE.md" 2>/dev/null; then
+        RENAMED_DOCS+=("$old_doc → $new_doc")
+    fi
+done <<'EOF'
+docs/agents/TOOLS.md docs/agents/tools.md
+docs/agents/INSTALL.md docs/agents/install.md
+docs/agents/INTEGRATION.md docs/agents/integration.md
+docs/agents/ARCHITECTURE.md docs/agents/architecture.md
+EOF
+if [ "${#RENAMED_DOCS[@]}" -gt 0 ]; then
+    printf '\n目標端的 CLAUDE.md 含舊文件路徑，請依改名對照更新：\n'
+    printf '  %s\n' "${RENAMED_DOCS[@]}"
+    printf '舊檔會留在目標端（install 不刪），列在上面的「目標端有、上游沒有」清單。\n'
+    printf '這支工具不改寫目標端的 CLAUDE.md。\n'
+elif ! grep -Fq 'docs/agents/tools.md' "$TARGET/CLAUDE.md" 2>/dev/null; then
     cat <<EOF
 
 **目標端的 CLAUDE.md 沒有提到這套協定**（找不到那個檔案也算這一種）。
@@ -385,12 +401,12 @@ if ! grep -q 'docs/agents/TOOLS.md' "$TARGET/CLAUDE.md" 2>/dev/null; then
 
   ## 這個 repo 用的跨 session 協定
 
-  工具索引在 \`docs/agents/TOOLS.md\`——**要動手之前先看那一份，**
+  工具索引在 \`docs/agents/tools.md\`——**要動手之前先看那一份，**
   **不要自己手打它已經包起來的流程。** 票的規格在 \`docs/agents/issue-tracker.md\`。
 
   - **反向突變用 \`./tools/mutate.sh\`**，不要手打，也不要用 \`git checkout --\` 還原。
   - **整合 worktree 用 \`./tools/integrate.sh --post-merge <worktree> -- <覆蓋測試>\`**，
-    規則在 \`docs/agents/INTEGRATION.md\`；全套測試由背景的 \`./tools/trunk_verify.sh --watch\` 跑。
+    規則在 \`docs/agents/integration.md\`；全套測試由背景的 \`./tools/trunk_verify.sh --watch\` 跑。
   - **關票只有一種寫法**：\`./tools/close_ticket.sh <票檔>\`。
   - **手開第二個常駐 session 要給它 \`SESSION_ROLE=implementer\`**，
     否則角色解析的預設值會讓它也變成裁決端，而沒有任何東西會說。
@@ -401,16 +417,16 @@ fi
 
 
 # ---- 消費者 CLAUDE.md 裡的舊整合順序：**一樣是問它，不改它**（issues/226）----
-# 整合規則從 2026-10-17 起跟著工具投放（`docs/agents/INTEGRATION.md`），PUSH 提示詞
+# 整合規則從 2026-10-17 起跟著工具投放（`docs/agents/integration.md`），PUSH 提示詞
 # 與閘門指向的是那一份。消費者 CLAUDE.md 若還留著上游舊版的「先併入、再驗證、最後
 # `--ff-only`」，那段散文會跟投放進去的提示詞互相矛盾——而這支工具不改它，所以說出來。
 if grep -q '先併入、再驗證' "$TARGET/CLAUDE.md" 2>/dev/null; then
     cat <<EOF
 
 **目標端的 CLAUDE.md 還留著舊的整合順序**（「先併入、再驗證、最後 \`--ff-only\`」那一節）。
-整合規則現在跟著工具投放：\`docs/agents/INTEGRATION.md\`（合併後驗證：\`integrate.sh --post-merge\`
+整合規則現在跟著工具投放：\`docs/agents/integration.md\`（合併後驗證：\`integrate.sh --post-merge\`
 + 背景的 \`trunk_verify.sh --watch\`），PUSH 提示詞指向的也是那一份。
-舊那一節會跟它互相矛盾——請把它換成一行指向 \`docs/agents/INTEGRATION.md\` 的說明。
+舊那一節會跟它互相矛盾——請把它換成一行指向 \`docs/agents/integration.md\` 的說明。
 （這支工具不改 CLAUDE.md；改好之後再跑一次投放，這段就不會再出現。）
 EOF
 fi
@@ -441,7 +457,7 @@ if ! grep -q '跨 session 工作流協定' "$GLOBAL_RULEBOOK" 2>/dev/null; then
   - **這個 repo 還沒裝過** → cd 到協定 repo，跑 \`./install.sh <這個 repo 的絕對路徑>\`
     （先 --dry-run 看會改什麼）。安裝與更新是同一條指令。
   - **已經裝過、想知道是不是舊的** → 在本 repo 跑 \`./tools/needs_reinstall.sh\`。
-  - 裝完之後怎麼用：\`docs/agents/TOOLS.md\`（工具索引）。
+  - 裝完之後怎麼用：\`docs/agents/tools.md\`（工具索引）。
 
 （投放不會替你寫這個檔案：它會套到你每一個 repo。）
 EOF

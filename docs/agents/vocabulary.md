@@ -30,9 +30,11 @@ header 各欄位的說明在 [`issue-tracker.md`](issue-tracker.md)。
 
 **為什麼要記這個欄位**：`issues/163` 量到連續 14 棒 review 全部判 `pass`、一次都沒退回，
 後來裁決端自己在其中 6 棒找到缺陷。**當時沒有任何欄位記錄審票棒判了什麼**，
-所以這個落差只能靠記憶發現。`./tools/board.py` 底部會印出這三個數的分佈。
+所以這個落差只能靠記憶發現。`./tools/board.py` 底部會印出 review 判決分佈：通過 pass、退回 bounce、升級 escalate，以及有其他結果時才列的「其他/讀不到」。
 
 ## `Status:` 八個值，一句話一個
+
+（`resolved`／`wontfix` 同一列，加上 `draft` 實際共 9 個值）
 
 | 值 | 白話 |
 |---|---|
@@ -62,11 +64,11 @@ resolved/wontfix → closed
 ```
 
 **沒有選擇的空間**：`check_queue.py` 會逐張比對，對不上就紅
-（`(a4)`，`check_queue.py:690`）。所以**改了 `Status:` 就要跟著改 `Stage:`**；
+（`check_queue.py` 的 `(a4)` 檢查）。所以**改了 `Status:` 就要跟著改 `Stage:`**；
 用 `close_ticket.sh` 關票時，它會自己一起改好。
 
 `Status:` 說的是「下一步在誰手上」，`Stage:` 說的是「那一步是什麼」。
-兩個欄位並存是刻意的（`session_role.py:80`）。
+兩個欄位並存是刻意的（`session_role.py` 開頭的 docstring）。
 
 ## `Owner:` 只有兩個值
 
@@ -77,7 +79,7 @@ resolved/wontfix → closed
 
 | 欄位 | 誰加 | 到幾就停 | 怎麼放行 |
 |---|---|---|---|
-| `Bounces:` | review 棒退回時 | `≥ 2` 就不再自動續棒（`push_driver.py:503`） | 裁決端自己判斷 |
+| `Bounces:` | review 棒退回時 | `≥ 2` 就不再自動續棒（`push_driver.py` 的 `_bounces()`） | 裁決端自己判斷 |
 | `Hits:` | 撞牆（預算／牆鐘）時 | 到 `max_leg_hits`（預設 `2`）就 `exit 4` | 改成 `Hits: 0`，或加 `--override-hits` |
 
 **不要刪掉 `Hits:` 那一行**：刪了之後會改讀 append-only 的歷史，算出來的答案還是一樣。

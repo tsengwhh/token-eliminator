@@ -6,7 +6,7 @@ description: trunk 紅（trunk_verify 報紅、看板「✗ trunk 紅」、使�
 # trunk 紅：判定與開票
 
 `trunk_verify.sh --watch` 報紅之後，裁決端照這份做。規則（只有驗證者報、只有裁決端開票、各棒不修別人的紅）
-在 [`INTEGRATION.md`](../../INTEGRATION.md)〈master 紅了〉；這份是**怎麼做**。
+在 [`integration.md`](../../integration.md)〈master 紅了〉；這份是**怎麼做**。
 各 agent 的 skill 目錄用相對 symlink 指到這個目錄（`issues/320`）。
 
 **完成的判準：看板的紅已有人接（一張未結票的內文含 culprit 前 7 碼），而且 `./tools/services.sh status` 的 `trunk_verify` 是「活著」。**

@@ -87,6 +87,12 @@ def _git(repo: Path, *args: str) -> str | None:
 NO_WORKTREE = Path('（無樹）')
 
 
+#: `session-workflow/issues/360`: `tools/cut_release.py` hardcodes
+#: `refs/heads/release`, an independent tools-only history that master never
+#: catches up with by design, so it is not unmerged work. Exact name only.
+RELEASE_BRANCH = 'release'
+
+
 def _worktrees(repo: Path) -> list[tuple[Path, str]]:
     listing = _git(repo, 'worktree', 'list', '--porcelain')
     branches = _git(repo, 'for-each-ref', '--format=%(refname:short)',
@@ -124,6 +130,8 @@ def unmerged_non_document_commits(repo: Path) -> list[UnmergedCommit]:
     master = master.strip()
     out: list[UnmergedCommit] = []
     for worktree, branch in _worktrees(repo):
+        if branch == RELEASE_BRANCH:
+            continue
         commits = _git(repo, 'rev-list', f'{master}..{branch}')
         if commits is None:
             continue

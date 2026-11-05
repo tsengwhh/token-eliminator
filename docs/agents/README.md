@@ -7,18 +7,22 @@
 
 | 檔案 | 是什麼 | 投放給消費者 |
 |---|---|---|
-| [`INSTALL.md`](INSTALL.md) | 安裝、更新，以及消費者端 session 的入口 | ✅ |
+| [`install.md`](install.md) | 安裝、更新，以及消費者端 session 的入口 | ✅ |
+| [`tools.md`](tools.md) | 工具索引 | ✅ |
+| [`integration.md`](integration.md) | 整合順序與合併後驗證 | ✅ |
+| [`skills/`](skills/) | 各 skill 的 SKILL.md | ✅ |
+| `2026-*.md` | 有日期的量測與決策紀錄，不隨現況改寫 | ✅ |
 | [`issue-tracker.md`](issue-tracker.md) | 票放在哪裡、header 有哪些欄位 | ✅ |
 | [`triage-labels.md`](triage-labels.md) | `Status:` 可以填哪些值、各代表什麼 | ✅ |
 | [`vocabulary.md`](vocabulary.md) | **白話對照**：`Status:`／`Stage:`／`verdict=`／各個計數器分別是什麼，以及「我做完了該寫什麼」。不新增規則 | ✅ |
 | [`protocol-config.md`](protocol-config.md) | `.protocol.json` 有哪些鍵、各由誰讀取 | ✅ |
 | [`2026-09-08-rule-step-size-loop.md`](2026-09-08-rule-step-size-loop.md) | 規則書的每一節都有自己的步長：`Rule:` 行、`:overridden`、`rulebook_churn.py` 怎麼串成一個迴圈，哪一段已經交給機器、哪一段還靠人 | ✅ |
 | `protocol-config.skeleton.json`／`settings-hooks.json` | `install.sh` 直接讀取的兩份檔案 | ✅ |
-| `ARCHITECTURE.md` | 流程圖、狀態機、一條 PUSH 鏈的時序圖 | ❌ |
+| `architecture.md` | 流程圖、狀態機、一條 PUSH 鏈的時序圖 | ❌ |
 | `decider-role.md` | 裁決端這個角色怎麼運作 | ❌ |
 | `cross-session-decisions.md` | 跨 session 協定：路由、審票、指派，也就是下一個 session 要怎麼操作（`session-workflow/issues/195` 拆出稽核版之後留下的那一半） | ❌ |
 | `cross-session-decisions-audit.md` | 每一條裁決的理由、事故經過、被否決的替代方案（`session-workflow/issues/195` 從上一份拆出來的稽核那一半） | ❌ |
-| ~~`domain.md`~~ | **2026-08-17 已從這棵樹刪除**（`session-workflow/issues/111`）。它整份都是上游訓練產品的領域文件慣例，而那份慣例在上游自己的 repo 裡有會持續更新的版本；留在這裡，等於替另一個產品保存它的領域規則。**上游那份不動**；消費者手上已經投放過的那一份也會留著（`install.sh` 沒有 `--delete`），這是對的：它從此變成消費者自己的檔案 | — |
+| ~~`domain.md`~~ | **2026-08-17 已從這棵樹刪除**（`session-workflow/issues/111`）。它整份都是上游產品的領域文件慣例，而那份慣例在上游自己的 repo 裡有會持續更新的版本；留在這裡，等於替另一個產品保存它的領域規則。**上游那份不動**；消費者手上已經投放過的那一份也會留著（`install.sh` 沒有 `--delete`），這是對的：它從此變成消費者自己的檔案 | — |
 | `legacy/` | PULL 時代的封存文件，**不要照著操作** | ❌ |
 
 **標 ❌ 不代表次要，而是「消費者操作協定時用不到」**，判準見

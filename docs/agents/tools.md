@@ -100,7 +100,7 @@ SESSION_ROLE=implementer claude
 `push_stop_gate.sh`、`codex_stop_dispatch.sh`、`main_tree_guard.sh`、`verify_lock.sh`、
 `verify_head_guard.sh`、`stop_gate_turn.py`、`rule_hit.py`、`session_role.py`、
 `inbox_scan.py`、`protocol_ref.py`、`unmerged_work.py`、`close_ticket.py`、
-`kill_guard.py`、`pipeline_guard.py`、`protocol_config.py`、`push_driver.py`、
+`kill_guard.py`、`pipeline_guard.py`、`protocol_config.py`、
 `list_claude_sessions.py`、`telegram_parse.py`、`watcher_standdown.py`
 這些是被上面那些呼叫，或由 `push_one.sh` 注入的。**單獨執行它們沒有意義。**
 
@@ -123,5 +123,5 @@ SESSION_ROLE=implementer claude
 
 - **hook：由 Claude Code／Codex 的 hook 直接呼叫，或本身就是 hook 的主體**（11）：`agy_hook_adapter.py`、`codex_stop_dispatch.sh`、`kill_guard.py`、`kill_guard.sh`、`pipeline_guard.py`、`pipeline_guard.sh`、`push_stop_gate.sh`、`push_write_guard.sh`、`session_start_brief.sh`、`statusline.py`、`stop_gate.sh`
 - **cli：人或 session 手動執行的指令**（42）：`agent_scorecard.py`、`agy_quota.py`、`auto_reinstall.sh`、`board.py`、`board_serve.py`、`check_queue.py`、`claude_quota.py`、`close_reproduced.py`、`close_ticket.sh`、`codex_quota.py`、`context_profile.py`、`cut_release.py`、`dead_tool_scan.py`、`deadref.py`、`decider_loop.py`、`decider_select.py`、`decider_turn.sh`、`inbox_wait.py`、`integrate.sh`、`integrate_batch.sh`、`link_skills.sh`、`mutate.sh`、`needs_reinstall.sh`、`needs_reverify.sh`、`new_issue.sh`、`new_worktree.sh`、`notify.sh`、`premise_backfill.sh`、`prune_push_sessions.sh`、`push_driver.py`、`push_one.sh`、`record_kill.py`、`roster.py`、`rule_anchor_scan.py`、`rulebook_churn.py`、`seize.sh`、`services.sh`、`subagent_brief.sh`、`telegram_watch.sh`、`ticket_preflight.py`、`trunk_red_report.py`、`trunk_verify.sh`
-- **lib：被其他工具 import 或 source**（25）：`codex_hooks.sh`、`agy_quota.py`、`board.py`、`check_queue.py`、`claude_quota.py`、`close_ticket.py`、`codex_quota.py`、`decider_select.py`、`inbox_wait.py`、`list_claude_sessions.py`、`main_tree_guard.sh`、`protocol_config.py`、`protocol_ref.py`、`push_driver.py`、`quota_state.py`、`record_decider.py`、`related_tests.py`、`repo_lock_scope.sh`、`repo_scope.py`、`roster.py`、`rule_anchor_scan.py`、`rule_hit.py`、`session_role.py`、`touches.py`、`unmerged_work.py`
+- **lib：被其他工具 import 或 source**（26）：`agy_quota.py`、`board.py`、`board_model.py`、`check_queue.py`、`claude_quota.py`、`close_ticket.py`、`codex_hooks.sh`、`codex_quota.py`、`decider_select.py`、`inbox_wait.py`、`list_claude_sessions.py`、`main_tree_guard.sh`、`protocol_config.py`、`protocol_ref.py`、`push_driver.py`、`quota_state.py`、`record_decider.py`、`related_tests.py`、`repo_lock_scope.sh`、`repo_scope.py`、`roster.py`、`rule_anchor_scan.py`、`rule_hit.py`、`session_role.py`、`touches.py`、`unmerged_work.py`
 - **internal：掃描用、一次性，或只被測試及其他工具以子行程呼叫**（15）：`codex_catalog.py`、`inbox_scan.py`、`manifest_scan.py`、`prune_push_sessions.py`、`queue_merge.py`、`quota_state.py`、`related_tests.py`、`rulebook_drift.py`、`stop_gate_turn.py`、`sweep_worktrees.sh`、`telegram_parse.py`、`unshippable_literal_scan.py`、`verify_head_guard.sh`、`verify_lock.sh`、`watcher_standdown.py`

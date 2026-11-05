@@ -40,7 +40,7 @@ git -C "$WT" commit ...                                          # 先提交
 
 - **派工條件**：`Owner: push`、`ready-for-agent`、有宣告 `Touches:`，而且跟目前在飛（in-flight）的棒沒有重疊。`Owner: decider` 的快車道票不派。
 - **trunk 紅的時候不派**：它會檢查 `$XDG_STATE_HOME/claude-trunk-verify-<scope>/red`，這個檔案存在就停止派工。
-- **票頭的 `Agent:` 欄位**：票的第 1-3 行若寫了 `Agent: codex`，就用它取代預設的 `claude`。這算是事先授權（CLAUDE.md 規則）。
+- **票頭的 `Agent:` 欄位**：票的第 4 行起到第一個空行之間（header 區）若寫了 `Agent: codex`，就用它取代預設的 `claude`。這算是事先授權（CLAUDE.md 規則）。
 - **同時只有一個實例**：靠一把 `flock`（範圍是整個 repo），同一時間只會有一個 `--watch` 實例在跑；要停用可以用 `watcher_standdown.py` 宣告。
 
 使用方式：

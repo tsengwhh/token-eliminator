@@ -19,7 +19,7 @@
 這是私有 repo。建議用唯讀的 **Deploy key** 取得存取權（不要開寫入權限），再 clone 到本機，例如 `~/session-workflow`。
 
 clone 下來的這個資料夾就是「協定 repo」。之後每個裝了工具的 repo 都會記住它的路徑，
-所以**放好之後就別再搬**。真的要搬，參考 `docs/agents/INSTALL.md` §2 改路徑的方法。
+所以**放好之後就別再搬**。真的要搬，參考 `docs/agents/install.md` §2 改路徑的方法。
 
 ## 安裝到你的 repo
 
@@ -46,7 +46,7 @@ cd ~/session-workflow
    ./tools/board.py && python3 tools/check_queue.py && ./tools/roster.py
    ```
 
-更完整的說明（包括 `core.fileMode=false` 的 repo 要多做什麼）在 [`docs/agents/INSTALL.md`](docs/agents/INSTALL.md)。
+更完整的說明（包括 `core.fileMode=false` 的 repo 要多做什麼）在 [`docs/agents/install.md`](docs/agents/install.md)。
 
 ## 更新
 
@@ -70,8 +70,8 @@ cd ~/session-workflow && git pull
 ./tools/close_ticket.sh <票>           # 關票，只能用這個指令關
 ```
 
-所有工具的清單在 [`docs/agents/TOOLS.md`](docs/agents/TOOLS.md)。整體流程和各角色的分工，看
-[`docs/agents/ARCHITECTURE.md`](docs/agents/ARCHITECTURE.md) 和
+所有工具的清單在 [`docs/agents/tools.md`](docs/agents/tools.md)。整體流程和各角色的分工，看
+[`docs/agents/architecture.md`](docs/agents/architecture.md) 和
 [`docs/agents/decider-role.md`](docs/agents/decider-role.md)。
 
 ## 使用須知

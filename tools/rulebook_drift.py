@@ -5,7 +5,7 @@
 `session-workflow/issues/138`: a consumer's `CLAUDE.md` is the one file
 `install.sh` never touches, and it is the one file Claude Code auto-loads --
 so the daily-command table a consumer pastes into it forks the day it lands
-and nothing brings the two back together. `docs/agents/TOOLS.md` stays
+and nothing brings the two back together. `docs/agents/tools.md` stays
 correct because deployment overwrites it every time; `CLAUDE.md` does not,
 and it is the copy that actually gets read.
 
@@ -42,7 +42,7 @@ scanner red on lines nobody asked it to referee.
 Scope is deliberately narrow: only tools that already carry a `#: usage:`
 header are compared. Adding that header to every file under `tools/`
 (including the hooks nothing ever invokes directly, per
-`docs/agents/TOOLS.md`'s own "被上面那些呼叫...單獨執行沒有意義" list) is
+`docs/agents/tools.md`'s own "被上面那些呼叫...單獨執行沒有意義" list) is
 explicitly out of scope for this ticket -- see its "明確不要做的" section.
 For the same reason this file carries no `#: usage:` header of its own: it
 did not exist before this ticket, so it was never "already named by the

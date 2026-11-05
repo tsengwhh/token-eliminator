@@ -25,5 +25,5 @@ description: 開票——把一件要做的事寫成實作端不必問就能做�
    - 要跑哪些既有測試（`./tools/ticket_preflight.py <票檔>` 列出的那些）。
 6. **前端視覺的票**：版面或元素開始複雜時，先照 skill `svg-mockup` 畫設計稿、給使用者確認，把路徑寫進 Decision。
 7. **明確不要做的**：實作端會順手做的事，具名寫出來。沒有這一節就還不是 `ready-for-agent`。
-8. `./tools/ticket_preflight.py <票檔>`：照它列的守衛（usage 字串、TOOLS.md、MANIFEST、+x）補進 Decision。
+8. `./tools/ticket_preflight.py <票檔>`：照它列的守衛（usage 字串、tools.md、MANIFEST、+x）補進 Decision。
 9. 提交：`.venv/bin/python tools/check_queue.py && git add <票> && git commit ...`（用 `&&`，不要 `;`）。

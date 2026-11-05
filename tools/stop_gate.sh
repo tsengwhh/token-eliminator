@@ -415,7 +415,7 @@ if [ -n "$TRUNK_RED" ]; then
     REASON="$REASON
 **trunk 紅了**（\`trunk_verify.sh\` 二分出的第一個紅 commit）：
 $TRUNK_RED
-先開票指名它、修好或 revert（docs/agents/INTEGRATION.md〈master 紅了〉）。
+先開票指名它、修好或 revert（docs/agents/integration.md〈master 紅了〉）。
 **綠之前不要關票、不要派棒**——那些都建立在一個沒驗過的 master 上。"
 fi
 if [ -n "$MISSING" ]; then

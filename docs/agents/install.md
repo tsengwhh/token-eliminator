@@ -7,6 +7,7 @@
 記錄上游路徑的 `tools/.protocol-version` 要投放**之後**才會出現。
 所以第一次接觸時，需要在**使用者層級**、每個 repo 都會載入的地方（`~/.claude/CLAUDE.md`）放一段指引。
 那段文字在協定 repo `README.md` 的〈第 0 步〉，貼一次就好。
+`install.sh` 每次執行都會檢查 `~/.claude/CLAUDE.md` 有沒有提到協定，沒有就印出要貼的那段（含這台電腦上的實際路徑）。
 
 **投放不會幫你寫這一段。** 使用者層級的檔案會套用到你所有的 repo，
 而這套協定不碰它自己以外的東西。**這段指引只在第一次安裝、以及上游被搬走時派得上用場**，
@@ -20,7 +21,8 @@
 它**不會**幫你安裝任何東西。
 
 - Debian／Ubuntu：`apt install util-linux coreutils rsync python3`
-- macOS：`brew install flock coreutils rsync python`。coreutils 提供的 `timeout` 叫 `gtimeout`，
+- macOS：**目前不支援**。依賴檢查會過，但 `tools/roster.py`、`tools/session_role.py` 直接讀 `/proc`，macOS 沒有。
+  安裝依賴可參考 `brew install flock coreutils rsync python`；coreutils 提供的 `timeout` 叫 `gtimeout`，
   要自己用 alias 或 link 接成 `timeout`；協定沒有相容層。
 - Windows：只支援 WSL。
 

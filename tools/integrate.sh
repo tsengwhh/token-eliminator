@@ -58,7 +58,7 @@ usage: integrate.sh <worktree path | run id>
        integrate.sh --prune [--dry-run] [--yes]
        integrate.sh --post-merge <worktree> [-- <測試指令...>]   （樂觀路徑，issues/223）
 
-一行做完 舊路徑（docs/agents/INTEGRATION.md〈舊路徑〉）的中後兩段：merge master、（需要時）make verify、
+一行做完 舊路徑（docs/agents/integration.md〈舊路徑〉）的中後兩段：merge master、（需要時）make verify、
 --ff-only、worktree remove、branch -d。中段是 needs_reverify.sh --integrate，
 不是第二份實作。
 

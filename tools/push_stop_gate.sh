@@ -23,7 +23,7 @@
 # session `push_one.sh` created, and it recognises one by an environment marker
 # that script exports. **No marker, `exit 0`, before anything else is read.**
 #
-# That is a declaration, and `ARCHITECTURE.md` §2.5 says identity is derived,
+# That is a declaration, and `architecture.md` §2.5 says identity is derived,
 # never declared. The rule still holds, because §2.5 is about **which slot am
 # I** -- a claim that outlives the thing it describes and then makes a gate
 # block the wrong session. This declares **what was I created to do**, and the
@@ -389,7 +389,7 @@ REASON="$(cat <<EOF
 master 上這張票的 Status: 仍然是 $HANDED——與你接手時一樣，所以它沒有被路由過。
 
 協定裡沒有「在這個狀態下結束回合」這個動作。做完最後一筆改動之後：
-  1. commit（在你自己的 worktree／branch 上），照 docs/agents/INTEGRATION.md 併回 master
+  1. commit（在你自己的 worktree／branch 上），照 docs/agents/integration.md 併回 master
   2. 把票檔第 1–3 行路由到下一棒，一起 commit：
        implement 做完   → Status: needs-review    / Owner: push     / Stage: review
        review 通過      → Status: needs-close     / Owner: decider  / Stage: close
