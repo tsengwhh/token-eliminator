@@ -27,11 +27,15 @@ Three properties this file is shaped by:
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import repo_scope  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
 DECLARATION_PATH = REPO / '.scratch' / 'WATCHER-STANDDOWN.md'
@@ -137,6 +141,31 @@ def describe(watcher: str, *, now: datetime, path: Path | None = None) -> str | 
     )
 
 
+#: The watchers `services.sh` starts and `stop_gate.sh` checks (issues/367).
+SERVICES_MANAGED = ('telegram_watch.sh', 'trunk_verify.sh', 'push_driver.py')
+
+
+def services_stop_marker() -> Path:
+    """`$STATE/stopped` exactly as `services.sh` computes it, worktree-safe."""
+    result = subprocess.run(
+        ['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'],
+        cwd=Path(__file__).resolve().parent, capture_output=True, text=True, timeout=10,
+    )
+    main_repo = Path(result.stdout.strip()).parent if result.returncode == 0 and result.stdout.strip() else REPO
+    base = os.environ.get('XDG_STATE_HOME') or str(Path.home() / '.local' / 'state')
+    return Path(base) / f'claude-services-{repo_scope.repo_scope_id(main_repo)}' / 'stopped'
+
+
+def services_stopped(watcher: str) -> str | None:
+    """`services.sh stop` is standing: no expiry, `start` withdraws it."""
+    if watcher not in SERVICES_MANAGED:
+        return None
+    try:
+        return services_stop_marker().read_text().strip()
+    except OSError:
+        return None
+
+
 def main() -> int:
     if '--is-down' not in sys.argv:
         for entry in load(now=datetime.now()).values():
@@ -147,7 +176,11 @@ def main() -> int:
         return 2
     entry = load(now=datetime.now()).get(sys.argv[index + 1])
     if entry is None:
-        return 1
+        stopped = services_stopped(sys.argv[index + 1])
+        if stopped is None:
+            return 1
+        print(f'services.sh stop | {stopped}')
+        return 0
     print(f'{entry.until.isoformat()} | {entry.reason}')
     return 0
 

@@ -54,6 +54,8 @@ running() {
         owned
     fi
 }
+# `start` is the only way back, so it withdraws the standing stop marker first.
+[ "$ACTION" != start ] || rm -f "$STATE/stopped"
 RESULT=0
 for NAME in push_driver trunk_verify board_serve telegram decider_loop; do
     LOCK='' ENABLED=1
@@ -106,4 +108,6 @@ for NAME in push_driver trunk_verify board_serve telegram decider_loop; do
             fi ;;
     esac
 done
+# `stop` stays stopped until the next `start`; watcher_standdown.py --is-down reads this.
+[ "$ACTION" != stop ] || date -Is > "$STATE/stopped"
 exit "$RESULT"
