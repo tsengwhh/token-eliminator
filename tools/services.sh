@@ -101,7 +101,11 @@ for NAME in push_driver trunk_verify board_serve telegram decider_loop; do
             elif running; then LABEL=活著
             else LABEL=沒在跑; RESULT=1
             fi
-            echo "$NAME $LABEL pid=$PID log=$LAST" ;;
+            URL=''
+            if [ "$NAME" = board_serve ]; then
+                URL="$(awk '/^== services\.sh start /{url=""; next} /^dashboard: /{url=$2} END{print url}' "$STATE/$NAME.log" 2>/dev/null || true)"
+            fi
+            echo "$NAME $LABEL pid=$PID${URL:+ $URL} log=$LAST" ;;
         stop)
             if owned; then
                 kill -TERM "$PID" 2>/dev/null || true

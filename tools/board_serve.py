@@ -12,12 +12,14 @@ Binds 127.0.0.1 only, writes no state, decides nothing: `/api/snapshot` calls
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import json
 import os
 import sys
 import threading
 import time
+from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -29,6 +31,7 @@ import claude_quota  # noqa: E402
 import codex_quota  # noqa: E402
 
 HOST = '127.0.0.1'
+PORT_ATTEMPTS = 10
 # issues/272: the page polls /api/codex_quota once a minute; the app-server
 # query (~2 s, one subprocess) runs at most once per QUOTA_TTL seconds.
 QUOTA_TTL = 60
@@ -111,7 +114,7 @@ PAGE = r"""<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>board</title>
+<title>board · {{repo_name}}</title>
 <style>
 :root {
   --bg: #f6f7f9; --fg: #1d2330; --muted: #667085; --card: #ffffff; --line: #dde1e8;
@@ -252,7 +255,7 @@ footer { margin-top: 28px; font-size: 13px; color: var(--muted); }
 <div id="bar"><div class="left"><div class="inner" id="pills"></div><div id="culprit"></div><div id="trunk-details"></div><div id="verify-progress"></div><div id="trunk-compare" class="muted"></div></div><div id="quota" class="muted"></div></div>
 <main>
 <div id="banner">連不到 board_serve（資料可能已過期）</div>
-<h2>看板</h2><div id="kanban"></div>
+<h2>看板 · {{repo_name}}</h2><div id="kanban"></div>
 <h2>Session context</h2><div id="sessions"></div>
 <h2>最近裁決</h2><div id="recent-decisions"></div>
 <footer id="foot">載入中…</footer>
@@ -616,7 +619,7 @@ setInterval(tickQuota, 60000);
 </script>
 </body>
 </html>
-"""
+""".replace('{{repo_name}}', escape(board_model.REPO.name))
 
 
 def _ticket_paths() -> list[Path]:
@@ -689,18 +692,18 @@ def _changed_sources(original: dict[Path, str]) -> list[str]:
     return sorted(changed)
 
 
-def _reexec(remaining: float) -> None:
-    # Preserve every option, replacing any spelling of the lifetime option.
+def _reexec(remaining: float, port: int) -> None:
+    # Preserve other options, replacing lifetime and the actual bound port.
     args = []
     skip = False
     for arg in sys.argv[1:]:
         if skip:
             skip = False
-        elif arg == '--for':
+        elif arg in ('--for', '--port'):
             skip = True
-        elif not arg.startswith('--for='):
+        elif not arg.startswith(('--for=', '--port=')):
             args.append(arg)
-    args.extend(['--for', str(remaining)])
+    args.extend(['--port', str(port), '--for', str(remaining)])
     os.execv(sys.executable, [sys.executable, str(Path(__file__).resolve()), *args])
 
 
@@ -712,7 +715,17 @@ def main() -> int:
     args = parser.parse_args()
     fingerprints = _source_fingerprints()
     deadline = time.monotonic() + args.seconds
-    server = ThreadingHTTPServer((HOST, args.port), Handler)
+    ports = range(args.port, min(args.port + PORT_ATTEMPTS, 65536)) if args.port else [0]
+    for port in ports:
+        try:
+            server = ThreadingHTTPServer((HOST, port), Handler)
+            break
+        except OSError as exc:
+            if args.port == 0 or exc.errno != errno.EADDRINUSE:
+                raise
+    else:
+        print(f'board_serve: ports {ports.start}..{ports.stop - 1} are all in use', file=sys.stderr)
+        return 1
     server.daemon_threads = True
     print(f'dashboard: http://{HOST}:{server.server_address[1]}/', flush=True)
     stopper = threading.Timer(args.seconds, server.shutdown)
@@ -740,7 +753,7 @@ def main() -> int:
     remaining = deadline - time.monotonic()
     if changed and remaining > 0:
         print(f'board_serve: 原始檔變了，重新載入（{", ".join(changed)}）', flush=True)
-        _reexec(remaining)
+        _reexec(remaining, server.server_address[1])
     return 0
 
 
