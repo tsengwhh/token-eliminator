@@ -19,6 +19,7 @@ SCOPE="$(repo_scope_id "$REPO")"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/claude-services-$SCOPE"
 RUNTIME="${XDG_RUNTIME_DIR:-/tmp}"
 DURATION="${SERVICES_FOR:-86400}"
+LOOP_LOCK="$RUNTIME/claude-decider-loop-$SCOPE/loop.lock"
 if ! [[ "$DURATION" =~ ^[0-9]+$ ]] || [ "$DURATION" -le 0 ]; then
     echo 'SERVICES_FOR 必須是正整數秒數。' >&2; exit 2
 fi
@@ -70,7 +71,7 @@ for NAME in push_driver trunk_verify board_serve telegram decider_loop; do
             CMD=("$TOOLS/telegram_watch.sh" --follow)
             [ -f "$REPO/.env.notify" ] || ENABLED=0 ;;
         decider_loop)
-            LOCK="$RUNTIME/claude-decider-loop-$SCOPE/loop.lock"
+            LOCK="$LOOP_LOCK"
             CMD=("$PY" "$TOOLS/decider_loop.py" --watch --for "$DURATION") ;;
     esac
     case "$ACTION" in
@@ -113,6 +114,12 @@ done
 # An undeclared session that claimed the lease before decider_loop ran gives it
 # back now, not at its next Stop (issues/341 invariant; the same call stop_gate.sh makes).
 if [ "$ACTION" = start ] && [ -f "$TOOLS/session_role.py" ]; then
+    # The pid file already counts as running; the lock is what session_role probes,
+    # and asking before the loop holds it would claim the lease instead (5s bound).
+    for ((i=0; i<250; i++)); do
+        [ -e "$LOOP_LOCK" ] && ! flock -n "$LOOP_LOCK" true 2>/dev/null && break
+        sleep .02
+    done
     "$PY" "$TOOLS/session_role.py" --claim-decider 9>&- || true
 fi
 # `stop` stays stopped until the next `start`; watcher_standdown.py --is-down reads this.
