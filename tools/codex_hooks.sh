@@ -13,6 +13,22 @@ write_codex_hooks_json() {
         prefix='[push]'
         stop_gate='push_stop_gate.sh'
     fi
+    if git -C "$REPO" ls-files --error-unmatch .codex/hooks.json >/dev/null 2>&1; then
+        local hook missing_stop=0
+        for hook in kill_guard.sh pipeline_guard.sh codex_stop_dispatch.sh; do
+            if ! grep -qF "$hook" "$file" 2>/dev/null; then
+                if [ "$hook" = codex_stop_dispatch.sh ]; then
+                    printf '%s codex 閘門：%s 缺少 %s，拒絕啟動 agent\n' "$prefix" "$file" "$hook" >&2
+                    missing_stop=1
+                else
+                    printf '%s codex 閘門警告：%s 缺少 %s\n' "$prefix" "$file" "$hook" >&2
+                fi
+            fi
+        done
+        [ "$missing_stop" -eq 0 ] || return 2
+        printf '%s codex 閘門：使用消費者追蹤的 hooks.json：%s\n' "$prefix" "$file" >&2
+        return 0
+    fi
     tmp="$file.tmp.$$"
     if mkdir -p "$dir" 2>/dev/null &&
        printf '%s\n' "$CODEX_HOOKS_JSON" > "$tmp" 2>/dev/null &&
@@ -24,9 +40,9 @@ write_codex_hooks_json() {
         local exclude
         exclude="$(git -C "$REPO" rev-parse --git-path info/exclude 2>/dev/null)"
         case "$exclude" in /*) ;; ?*) exclude="$REPO/$exclude" ;; esac
-        if [ -n "$exclude" ] && ! grep -qxF '.codex/' "$exclude" 2>/dev/null; then
+        if [ -n "$exclude" ] && ! grep -qxF '.codex/hooks.json' "$exclude" 2>/dev/null; then
             mkdir -p "$(dirname "$exclude")" 2>/dev/null &&
-                printf '.codex/\n' >> "$exclude" 2>/dev/null || true
+                printf '.codex/hooks.json\n' >> "$exclude" 2>/dev/null || true
         fi
         printf '%s codex 閘門：已寫入 %s（PreToolUse: kill_guard.sh, pipeline_guard.sh；Stop: codex_stop_dispatch.sh → %s）\n' \
             "$prefix" "$file" "$stop_gate" >&2

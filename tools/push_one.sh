@@ -1422,7 +1422,11 @@ record_started
 printf '[push] %s / %s，預算上限 $%s，base %s\n' "$TICKET" "$STAGE" "$BUDGET" "${BASE:0:7}" >&2
 STARTED=$(date +%s)
 cd "$REPO" || die "cd 不進 $REPO"
-[ "$AGENT" = 'codex' ] && write_codex_hooks_json
+if [ "$AGENT" = 'codex' ]; then
+    write_codex_hooks_json
+    HOOKS_RC=$?
+    [ "$HOOKS_RC" -ne 2 ] || die '消費者追蹤的 hooks.json 缺少 codex_stop_dispatch.sh，拒跑 codex 棒'
+fi
 [ "$AGENT" = 'agy' ] && write_agy_hooks_json
 # `9<&-`: the lock fd must not be inherited. `fuser` on the P0 run printed
 # **three** pids holding it, and `inbox_watch.sh:233` already carries the same
