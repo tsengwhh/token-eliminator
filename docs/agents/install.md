@@ -123,7 +123,7 @@ git add --chmod=+x -- tools/<name>
 協定 repo 的 trunk 綠燈時，`trunk_verify.sh` 會自動切版並推上去（`origin` 的 push refspec 已經限定為 `release:main`）。手動時跑：
 
 ```bash
-./tools/publish_release.sh
+<協定 repo>/tools/publish_release.sh
 ```
 
 其他電腦先用唯讀的 Deploy key 取得發佈 repo 的存取權（不要開寫入權限），再用發佈 repo 的 SSH 網址 clone：
