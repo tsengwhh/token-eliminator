@@ -65,7 +65,7 @@ for NAME in push_driver trunk_verify board_serve telegram decider_loop; do
             LOCK="$RUNTIME/claude-trunk-verify-$SCOPE/trunk.lock"
             CMD=("$TOOLS/trunk_verify.sh" --watch --for "$DURATION")
             git rev-parse -q --verify refs/heads/verified >/dev/null || ENABLED=0 ;;
-        board_serve) CMD=("$PY" "$TOOLS/board_serve.py" --for "$DURATION") ;;
+        board_serve) CMD=("$PY" "$TOOLS/board_serve.py" --state-dir "$STATE" --for "$DURATION") ;;
         telegram)
             LOCK="$RUNTIME/claude-telegram-watch.lock"
             CMD=("$TOOLS/telegram_watch.sh" --follow)

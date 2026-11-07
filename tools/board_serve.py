@@ -4,7 +4,7 @@
 
     ./tools/board_serve.py [--port 8765] [--for 28800]
 
-Binds 127.0.0.1 only, writes no state, decides nothing: `/api/snapshot` calls
+Binds 127.0.0.1 only, optionally registers its address, decides nothing: `/api/snapshot` calls
 `board.snapshot()` fresh on every request and `/` is one self-contained page
 (inline CSS/JS, no external resources) that polls it every 5 seconds.
 `--port 0` picks an ephemeral port; `--for` bounds the process lifetime.
@@ -18,6 +18,7 @@ import json
 import os
 import sys
 import threading
+import tempfile
 import time
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -130,6 +131,11 @@ PAGE = r"""<!doctype html>
 body { margin: 0; background: var(--bg); color: var(--fg);
   font: 15px/1.5 system-ui, -apple-system, "Segoe UI", "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", "Noto Sans CJK TC", sans-serif; }
 main { margin: 0 auto; padding: 0 24px 32px; }
+#boards { display: flex; gap: 8px; overflow-x: auto; padding: 8px 24px;
+  border-bottom: 1px solid var(--line); background: var(--card); }
+#boards a { flex: none; color: var(--fg); text-decoration: none; padding: 4px 12px;
+  border-radius: 6px; border: 1px solid var(--line); }
+#boards a[aria-current="page"] { color: var(--on-color); background: var(--blue); border-color: var(--blue); }
 #bar { padding: 12px 24px; border-bottom: 1px solid var(--line); background: var(--card); }
 #bar.red { background: var(--red); color: var(--on-color); border-color: var(--red); }
 #bar .inner { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -252,6 +258,7 @@ footer { margin-top: 28px; font-size: 13px; color: var(--muted); }
 </style>
 </head>
 <body>
+<nav id="boards" aria-label="Repo 看板"></nav>
 <div id="bar"><div class="left"><div class="inner" id="pills"></div><div id="culprit"></div><div id="trunk-details"></div><div id="verify-progress"></div><div id="trunk-compare" class="muted"></div></div><div id="quota" class="muted"></div></div>
 <main>
 <div id="banner">連不到 board_serve（資料可能已過期）</div>
@@ -268,6 +275,22 @@ function el(tag, cls, text) {
   if (cls) node.className = cls;
   if (text !== undefined && text !== null) node.textContent = text;
   return node;
+}
+function renderBoards(boards) {
+  const links = boards.map((board) => {
+    const link = el('a', '', board.name);
+    link.href = board.url;
+    if (board.current) link.setAttribute('aria-current', 'page');
+    return link;
+  });
+  $('boards').replaceChildren(...links);
+}
+async function pollBoards() {
+  try {
+    const response = await fetch('/boards.json', {cache: 'no-store'});
+    if (response.ok) renderBoards(await response.json());
+  } catch (_) { /* Keep existing links during a transient failure. */ }
+  setTimeout(pollBoards, 5000);
 }
 function shortTicket(rel) {
   const base = String(rel).split('/').pop();
@@ -613,6 +636,7 @@ async function tick() {
 // slow snapshot slows the refresh instead of stacking requests up.
 async function pollSnapshot() { await tick(); setTimeout(pollSnapshot, 5000); }
 tick();
+pollBoards();
 setTimeout(pollSnapshot, 5000);
 tickQuota();
 setInterval(tickQuota, 60000);
@@ -627,6 +651,49 @@ def _ticket_paths() -> list[Path]:
     import, which is fine for the one-shot `board.py` but froze this long-running
     server on the tickets that existed when it started."""
     return sorted((board_model.REPO / '.scratch').glob('*/issues/*.md'))
+
+
+def register_board(state_dir: Path, record: dict) -> None:
+    """Publish only a complete record; readers never see a partial JSON file."""
+    state_dir.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode='w', dir=state_dir, delete=False) as out:
+            temporary = Path(out.name)
+            json.dump(record, out)
+        temporary.replace(state_dir / 'board.json')
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+def unregister_board(state_dir: Path) -> None:
+    try:
+        path = state_dir / 'board.json'
+        if json.loads(path.read_text()).get('pid') == os.getpid():
+            path.unlink()
+    except (OSError, ValueError, AttributeError):
+        pass
+
+
+def discover_boards(state_dir: Path) -> list[dict]:
+    boards = []
+    for path in state_dir.parent.glob('claude-services-*/board.json'):
+        try:
+            record = json.loads(path.read_text())
+            if not isinstance(record, dict) or not all(isinstance(record.get(k), str) for k in ('repo', 'name', 'url')):
+                continue
+            pid = record.get('pid')
+            if type(pid) is not int or pid <= 0:
+                continue
+            try:
+                os.kill(pid, 0)
+            except PermissionError:
+                pass  # The process exists, but belongs to another user.
+            boards.append(record)
+        except (OSError, ValueError):
+            continue
+    return sorted(boards, key=lambda b: b['name'])
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -652,6 +719,13 @@ class Handler(BaseHTTPRequestHandler):
                        'application/json; charset=utf-8')
         elif path == '/api/codex_quota':
             self._send(200, json.dumps(codex_quota_payload(), ensure_ascii=False).encode(),
+                       'application/json; charset=utf-8')
+        elif path == '/boards.json':
+            own = self.server.board_record
+            state_dir = self.server.board_state_dir
+            boards = discover_boards(state_dir) if state_dir is not None else [own]
+            payload = [{**b, 'current': b['repo'] == own['repo']} for b in boards]
+            self._send(200, json.dumps(payload, ensure_ascii=False).encode(),
                        'application/json; charset=utf-8')
         elif path == '/':
             self._send(200, PAGE.encode(), 'text/html; charset=utf-8')
@@ -712,6 +786,7 @@ def main() -> int:
     parser.add_argument('--port', type=int, default=8765, help='0 = 讓系統挑（測試用）')
     parser.add_argument('--for', dest='seconds', type=float, default=28800,
                         help='跑這麼多秒後自己結束（預設 28800 = 8 小時）')
+    parser.add_argument('--state-dir', type=Path, help='服務登記目錄；省略則只顯示自己')
     args = parser.parse_args()
     fingerprints = _source_fingerprints()
     deadline = time.monotonic() + args.seconds
@@ -726,6 +801,11 @@ def main() -> int:
     else:
         print(f'board_serve: ports {ports.start}..{ports.stop - 1} are all in use', file=sys.stderr)
         return 1
+    server.board_state_dir = args.state_dir
+    server.board_record = {'repo': str(board_model.REPO), 'name': board_model.REPO.name,
+                           'url': f'http://{HOST}:{server.server_address[1]}/', 'pid': os.getpid()}
+    if args.state_dir is not None:
+        register_board(args.state_dir, server.board_record)
     server.daemon_threads = True
     print(f'dashboard: http://{HOST}:{server.server_address[1]}/', flush=True)
     stopper = threading.Timer(args.seconds, server.shutdown)
@@ -750,6 +830,8 @@ def main() -> int:
         checker.join()
         stopper.cancel()
         server.server_close()
+        if args.state_dir is not None:
+            unregister_board(args.state_dir)
     remaining = deadline - time.monotonic()
     if changed and remaining > 0:
         print(f'board_serve: 原始檔變了，重新載入（{", ".join(changed)}）', flush=True)
