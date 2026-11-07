@@ -108,11 +108,21 @@ def record_close(ticket: str, rc: int) -> None:
         print(f'裁決記錄無法寫入：{error}', file=sys.stderr, flush=True)
 
 
+# Whether the previous round yielded to a holder: without a line when the lease
+# comes back, `services.sh status` keeps showing the stale holder indefinitely.
+_lease_held = False
+
+
 def run_round(processed: set[str], red_processed: set[str]) -> None:
+    global _lease_held
     holder = _decider_holder()
     if holder is not None:
+        _lease_held = True
         print(f'租約在 pid {holder} 手上，交給它的閘門', flush=True)
         return
+    if _lease_held:
+        _lease_held = False
+        print('租約回到 decider_loop，由 loop 裁決', flush=True)
     take_telegram()
     trunk = _trunk_facts(REPO, now=time.time(), runtime=None, state=None)
     if trunk['state'] == 'red':

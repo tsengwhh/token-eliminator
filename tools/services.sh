@@ -77,6 +77,8 @@ for NAME in push_driver trunk_verify board_serve telegram decider_loop; do
         start)
             if [ "$ENABLED" = 0 ]; then echo "$NAME 停用"; continue; fi
             if running; then echo "$NAME 已在跑"; continue; fi
+            # A marker per start lets `status` skip lines left by an earlier run.
+            echo "== services.sh start $(date -Is) ==" >> "$STATE/$NAME.log"
             # timeout also bounds Telegram, whose own CLI has no --for flag.
             setsid timeout --signal=TERM --kill-after=5 "$DURATION" "${CMD[@]}" \
                 </dev/null >>"$STATE/$NAME.log" 2>&1 9>&- &
@@ -91,7 +93,8 @@ for NAME in push_driver trunk_verify board_serve telegram decider_loop; do
             done
             echo "$NAME 已啟動 pid=$PID" ;;
         status)
-            LAST="$(tail -n 1 "$STATE/$NAME.log" 2>/dev/null || true)"
+            LAST="$(awk '/^== services\.sh start /{last=""; next} {last=$0} END{print last}' "$STATE/$NAME.log" 2>/dev/null || true)"
+            [ -n "$LAST" ] || ! grep -q '^== services\.sh start ' "$STATE/$NAME.log" 2>/dev/null || LAST='（這次啟動後還沒有輸出）'
             PID='-'; owned || PID='-'
             if [ "$ENABLED" = 0 ]; then LABEL=停用
             elif running; then LABEL=活著
@@ -107,6 +110,11 @@ for NAME in push_driver trunk_verify board_serve telegram decider_loop; do
             fi ;;
     esac
 done
+# An undeclared session that claimed the lease before decider_loop ran gives it
+# back now, not at its next Stop (issues/341 invariant; the same call stop_gate.sh makes).
+if [ "$ACTION" = start ] && [ -f "$TOOLS/session_role.py" ]; then
+    "$PY" "$TOOLS/session_role.py" --claim-decider 9>&- || true
+fi
 # `stop` stays stopped until the next `start`; watcher_standdown.py --is-down reads this.
 [ "$ACTION" != stop ] || date -Is > "$STATE/stopped"
 exit "$RESULT"
