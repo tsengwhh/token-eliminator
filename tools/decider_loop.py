@@ -26,6 +26,7 @@ from board_model import _trunk_facts, legs_tsv_path
 from inbox_wait import hits
 from repo_scope import repo_scope_id
 from session_role import _decider_holder
+from touches import declared as touches_declared
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -150,6 +151,8 @@ def run_round(processed: set[str], red_processed: set[str]) -> None:
             prefix, status = 'review-', 'needs-review'
         elif '| Status: needs-close |' in line:
             processed.add(line)
+            process_change = any(t == 'CLAUDE.md' or t.startswith('docs/agents/')
+                                 for t in touches_declared(REPO, ticket))
             close_bin = os.environ.get('DECIDER_LOOP_CLOSE_BIN') or str(REPO / 'tools/close_reproduced.py')
             result = subprocess.run([close_bin, ticket], cwd=REPO, capture_output=True, text=True)
             record_close(ticket, result.returncode)
@@ -161,6 +164,10 @@ def run_round(processed: set[str], red_processed: set[str]) -> None:
             if result.returncode != 0:
                 start_turn('close-', f'票：{ticket}\nclose_reproduced.py exit: {result.returncode}\n'
                            f'stdout:\n{result.stdout}\nstderr:\n{result.stderr}\n')
+            elif process_change:
+                start_turn('skills-', f'事件：流程變更的票已關，做一次技能維護\n票：{ticket}\n'
+                           '照 skill `skill-upkeep`（docs/agents/skills/skill-upkeep/SKILL.md）。\n')
+                print(f'技能維護 {ticket}：已排一個回合', flush=True)
             continue
         else:
             continue

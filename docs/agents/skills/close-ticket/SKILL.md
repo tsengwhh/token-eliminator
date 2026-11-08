@@ -21,4 +21,5 @@ description: 關票——裁決端收到 needs-close 的票時，確認可以關
    - **快車道（subagent 做、沒有獨立審票棒）**：自己重跑一發突變（skill `reverse-mutation`），票頭改 `needs-close / decider / close`，追加 `## 關票` 段寫明「審的人不是獨立棒」與你重跑的那一發，然後 `./tools/close_ticket.sh <票檔>`。
    - **使用者批准、純文件**：同上，關票段寫明是使用者批准、無行為變更所以沒有突變。
 4. **提交**：`close_ticket.sh` 不 commit；`git add <票檔> .scratch/QUEUE.md .scratch/QUEUE-archive.md && git commit ...`。前面接檢查時用 `&&`，不要用 `;`。
-5. `close_ticket.sh` 回報 `check_queue.py` 不乾淨時，看是不是**別張票**的問題（例如別的棒還沒併回的 commit）；是的話照實寫進 commit 訊息，不要為了讓它綠而改別張票。
+5. **流程有沒有變**：票的 `Touches:` 含 `CLAUDE.md` 或 `docs/agents/` 底下的檔案 → 關完照 skill `skill-upkeep` 維護一次。
+6. `close_ticket.sh` 回報 `check_queue.py` 不乾淨時，看是不是**別張票**的問題（例如別的棒還沒併回的 commit）；是的話照實寫進 commit 訊息，不要為了讓它綠而改別張票。
