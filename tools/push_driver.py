@@ -36,6 +36,7 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / 'tools'))
 
 import board_model  # noqa: E402
+import agent_pick  # noqa: E402
 import codex_quota  # noqa: E402
 from quota_state import parse_resets_at  # noqa: E402,F401  (issues/246: one parser, shared)
 
@@ -200,17 +201,19 @@ def _driver_env(*, previous_branch: str = '') -> dict[str, str]:
 
 
 def _agent_for(ticket: str, records: dict[str, board_model.PushRecord],
-               header: dict[str, str]) -> str:
-    """Prefer the ticket's persistent choice (`issues/333`), then inherit its
-    latest leg's agent (`issues/162`), falling back to `'claude'`. The caller
-    supplies the header it reads; agent selection does not read the ticket."""
+               header: dict[str, str]) -> str | None:
+    """Prefer the ticket header, then its latest leg, then weighted quota."""
     if header.get('Agent'):
         return header['Agent']
     matches = [record for record in records.values() if record.ticket == ticket]
-    if not matches:
-        return 'claude'
-    latest = max(matches, key=lambda record: record.started_at or 0)
-    return latest.agent or 'claude'
+    if matches:
+        latest = max(matches, key=lambda record: record.started_at or 0)
+        if latest.agent:
+            return latest.agent
+    agent, reasons = agent_pick.choose()
+    if agent is None:
+        print(f"push_driver: {ticket} 沒有可用的 agent：{'；'.join(reasons)}")
+    return agent
 
 
 def _set_header(text: str, updates: dict[str, str]) -> str:
@@ -541,6 +544,8 @@ def run_one(records: list[board_model.PushRecord],
         return 0
     ticket, stage = dispatchable[0]
     agent = _agent_for(ticket, push_records(), header_reader(ticket))
+    if agent is None:
+        return 0
     command = ['bash', str(REPO / 'tools' / 'push_one.sh'), ticket, stage, '--agent', agent]
     completed = subprocess.run(command, cwd=REPO, env=_driver_env())
     return completed.returncode
@@ -679,19 +684,13 @@ def needs_watcher(repo: Path = REPO) -> bool:
     return True
 
 
-def _agent(repo: Path, rel: str, text: str | None = None) -> str:
+def _agent(repo: Path, rel: str, text: str | None = None, *, records=None) -> str | None:
     if text is None:
         from protocol_ref import ticket_text, transport_branch
         text = ticket_text(repo, transport_branch(repo), rel)
-    if text is None:
-        return 'claude'
-    lines = text.splitlines()
-    for line in lines[3:]:
-        if not line.strip():
-            break
-        if line.startswith('Agent:'):
-            return line[len('Agent:'):].strip() or 'claude'
-    return 'claude'
+    if records is None:
+        records = board_model._push_records(board_model.push_state_dir())
+    return _agent_for(rel, records, _parse_header((text or '').split('\n\n', 1)[0]))
 
 
 _UNSET = object()
@@ -761,8 +760,8 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
         rel = row.ticket.full_path
         if row.kind != 'ok' or row.ticket.owner != 'push':
             continue
-        agent = _agent(repo, rel, row.ticket.text)
-        if paused(agent):
+        agent = _agent(repo, rel, row.ticket.text, records=push_records)
+        if agent is None or paused(agent):
             continue
         mine = touches.declared(repo, rel)
         if any(touches.overlaps(a, b) for a in mine for b in taken):
@@ -795,7 +794,7 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
         if _recently_finished(rel, now):
             continue
         agent = _agent_for(rel, push_records, header_of(rel))
-        if paused(agent):
+        if agent is None or paused(agent):
             continue
         mine = touches.declared(repo, rel)
         if any(touches.overlaps(a, b) for a in mine for b in taken):

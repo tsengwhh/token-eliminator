@@ -28,6 +28,7 @@
 
 | 鍵 | 誰讀它 | 意思 | 本 repo 的預設 |
 |---|---|---|---|
+| `push_agent_weights` | `agent_pick.py` | PUSH 預設 agent 權重；只支援 codex、claude，值為正整數；無效設定整份退回預設。票頭指定與同票繼承優先，否則按最近 20 棒的權重缺額及額度選；額度未知仍可派 | `{"codex": 8, "claude": 2}` |
 | `decider_agents` | `decider_select.py` | 裁決端的候選順序（只支援 codex、claude）。查不到額度的會被排除；找到第一個符合條件的就不再往下查 | `["codex", "claude"]` |
 | `decider_min_quota_percent` | `decider_select.py` | 裁決端的 5h 與週額度，剩餘百分比至少要有多少 | `15` |
 | `protected_paths` | `kill_guard.py` | 在 Bash 層絕對不能被寫入或移除的檔名。**比對的是 basename，不是路徑**：`["saves"]` 擋得住 `rm -rf saves`，**卻擋不住 `rm -f saves/world.dat`**。想保護某個目錄底下的個別檔案，這個鍵做不到 | `["app.db"]` |

@@ -130,6 +130,13 @@ def configured(key: str, default: Any) -> Any:
         if not isinstance(value, list):
             return default
         return type(default)(value)
+    if isinstance(default, dict):
+        if not isinstance(value, dict):
+            return default
+        if key == 'push_agent_weights' and (not value or any(
+                k not in ('claude', 'codex') or type(v) is not int or v <= 0
+                for k, v in value.items())):
+            return default
     return value
 
 

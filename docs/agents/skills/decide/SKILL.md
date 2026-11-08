@@ -16,6 +16,8 @@ description: 裁決——收件匣有 needs-triage／ready-for-human 以外要�
 **只有兩種情況可以延後**：① 需要使用者本人決定（生活選擇、優先序取捨）；
 ② 需要還不存在的資料。**兩種都要寫進待決表並附觸發條件**，否則跟遺忘沒有差別。
 
+**等價差異**：審票發現實作寫法與 Decision 指定不同，但目的相同、驗收與突變都綠，裁決端直接接受。這不是使用者的事；在 Review／Decision 記一行「等價差異：<差在哪>，接受，理由：<目的相同之處>」，照通過路由（`needs-close / decider`）。
+
 **機械後盾**：`tools/stop_gate.sh` 掛在 `Stop` hook 上，收件匣裡只要有
 `needs-triage`／`needs-review`／`needs-close` 指名給你，**它會擋住這個回合結束**。
 一回合只擋一次，`ready-for-human` 不擋——**那就是「這題該使用者決定」的正式出口**。

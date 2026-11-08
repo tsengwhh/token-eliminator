@@ -15,6 +15,16 @@ import protocol_config
 SUPPORTED = ('claude', 'codex')
 
 
+def quota_reason(agent: str, quota, min_quota: float, *, unknown_allowed=False) -> str | None:
+    """Shared quota exclusion; PUSH alone permits unavailable quota."""
+    if isinstance(quota, Exception):
+        return None if unknown_allowed else f'額度未知：{quota}'
+    if agent == 'codex' and quota.get('reached') is not None:
+        return f"已到上限：{quota['reached']}"
+    remaining = 100 - max(quota['five_hour']['used_percent'], quota['weekly']['used_percent'])
+    return None if remaining >= min_quota else f'剩 {remaining:g}% < {min_quota:g}%'
+
+
 def select(quotas: dict, allowed, min_quota: float) -> tuple[str | None, list[str]]:
     reasons = []
     for agent in allowed:
@@ -22,15 +32,9 @@ def select(quotas: dict, allowed, min_quota: float) -> tuple[str | None, list[st
             reason = '不支援的 agent'
         else:
             quota = quotas[agent]
-            if isinstance(quota, Exception):
-                reason = f'額度未知：{quota}'
-            elif agent == 'codex' and quota.get('reached') is not None:
-                reason = f"已到上限：{quota['reached']}"
-            else:
-                remaining = 100 - max(quota['five_hour']['used_percent'], quota['weekly']['used_percent'])
-                if remaining >= min_quota:
-                    return agent, reasons
-                reason = f'剩 {remaining:g}% < {min_quota:g}%'
+            reason = quota_reason(agent, quota, min_quota)
+            if reason is None:
+                return agent, reasons
         reasons.append(f'{agent}：{reason}')
     return None, reasons
 

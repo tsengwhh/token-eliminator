@@ -19,6 +19,7 @@
 # --- 工具（協定的可執行部分）---
 # 這份清單的來歷不是推導：2026-08-15 真的裝進一個 Godot 專案
 # （`/home/tsengwh/20260227-poopgame`）之後剩下來的就是它。
+tools/agent_pick.py
 tools/agent_scorecard.py
 tools/agy_hook_adapter.py
 tools/agy_quota.py
