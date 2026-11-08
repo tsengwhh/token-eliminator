@@ -395,13 +395,14 @@ def close(spec: str, *, commit: str | None = None, wontfix: bool = False,
 ARCHIVE_GUARD = Path('tests') / 'test_queue_archive_stays_an_index.py'
 
 
-def run_checks(repo: Path = REPO) -> int:
+def run_checks(repo: Path = REPO, ticket: str | None = None) -> int:
     """The two things that would have caught a bad close, run now instead of later."""
     python = repo / '.venv' / 'bin' / 'python'
     python = str(python) if python.exists() else sys.executable
     failures = 0
     checks: list[tuple[str, list[str]]] = [
-        ('check_queue.py', [python, 'tools/check_queue.py']),
+        ('check_queue.py', [python, 'tools/check_queue.py',
+                            *(['--ticket', ticket] if ticket else [])]),
     ]
     archive_guard = repo / ARCHIVE_GUARD
     if archive_guard.is_file():
@@ -483,7 +484,7 @@ def main(argv: list[str] | None = None) -> int:
         for commit in result['unattributed']:
             print(f'  [{commit.branch}] {commit.sha}')
     print()
-    failures = run_checks()
+    failures = run_checks(ticket=result['ticket'])
     print()
     print('Not committed and not staged on purpose: write the `## 關票` section into')
     print('the ticket first -- it belongs in this commit. Then:')

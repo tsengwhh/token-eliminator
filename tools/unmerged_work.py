@@ -3,6 +3,7 @@
 """Find non-document commits on local branches not merged into master."""
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 import sys
@@ -361,6 +362,18 @@ def branch_slug(branch: str) -> str | None:
     return parts[1]
 
 
+#: The fast lane's worktree/branch is named `fix-<N>` after the ticket number
+#: (`board_model.py` already reads `.worktrees/fix-N` as ticket N's fast lane).
+#: Whole-name match only: `fix-39` is not 390's, `fix-390-extra` is nobody's
+#: (`session-workflow/issues/391`).
+_FIX_BRANCH = re.compile(r'fix-(\d+)')
+
+
+def fix_branch_number(branch: str) -> str | None:
+    match = _FIX_BRANCH.fullmatch(branch)
+    return match.group(1) if match else None
+
+
 def commits_for_ticket(commits: list[UnmergedCommit], ticket: str) -> list[UnmergedCommit]:
     """Filter an already-scanned list down to one ticket's own branches.
 
@@ -374,7 +387,15 @@ def commits_for_ticket(commits: list[UnmergedCommit], ticket: str) -> list[Unmer
     `CLAUDE_PUSH_TICKET` and `board.py`'s `Ticket.full_path` carries.
     """
     wanted = {ticket_stage_slug(ticket, stage) for stage in _LEG_STAGES}
-    return [commit for commit in commits if branch_slug(commit.branch) in wanted]
+    prefix = Path(ticket).name.split('-', 1)[0]
+
+    def owns(branch: str) -> bool:
+        number = fix_branch_number(branch)
+        if number is not None:
+            return prefix.isdigit() and number == prefix
+        return branch_slug(branch) in wanted
+
+    return [commit for commit in commits if owns(commit.branch)]
 
 
 def unattributed_commits(commits: list[UnmergedCommit]) -> list[UnmergedCommit]:
@@ -384,7 +405,9 @@ def unattributed_commits(commits: list[UnmergedCommit]) -> list[UnmergedCommit]:
     make it visible" over teaching this module to guess an owner from
     `legs.tsv`).
     """
-    return [commit for commit in commits if branch_slug(commit.branch) is None]
+    return [commit for commit in commits
+            if branch_slug(commit.branch) is None
+            and fix_branch_number(commit.branch) is None]
 
 
 def unmerged_commits_for_ticket(repo: Path, ticket: str) -> list[UnmergedCommit]:

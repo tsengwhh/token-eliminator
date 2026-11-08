@@ -750,14 +750,16 @@ _UNSET = object()
 
 
 def _dead_leg_branch(repo: Path, rel: str,
-                     push_records: dict[str, board_model.PushRecord]) -> str:
+                     push_records: dict[str, board_model.PushRecord],
+                     stage: str = 'implement') -> str:
     """`issues/280`: a ready ticket whose last implement leg died before it
     handed back (`issues/276`) still has that leg's commits on its branch.
     Returns that branch when it exists and has commits master does not, so the
     new leg starts from them; `''` otherwise. The same handover `run_one` gives a
-    rescue (`issues/146`). Only `implement` records count: a bounce is a new
-    question, not a continuation of the last leg's work."""
-    records = [r for r in push_records.values() if r.ticket == rel and r.stage == 'implement']
+    rescue (`issues/146`). Only records of `stage` count (default `implement`: a
+    bounce is a new question, not a continuation of the last leg's work; the
+    unclaimed circle asks for `review`, `issues/390`)."""
+    records = [r for r in push_records.values() if r.ticket == rel and r.stage == stage]
     if not records:
         return ''
     branch = max(records, key=lambda r: r.started_at or 0.0).branch
@@ -874,7 +876,8 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
             command.append('--override-agent')  # issues/383 unclaimed
         began = time.time()
         try:
-            proc = subprocess.Popen(command, cwd=repo, env=_driver_env(),
+            proc = subprocess.Popen(command, cwd=repo, env=_driver_env(
+                previous_branch=_dead_leg_branch(repo, rel, push_records, stage=stage)),
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except (OSError, subprocess.SubprocessError) as exc:
             print(f'push_driver: {rel} 起不來：{exc}')

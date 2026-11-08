@@ -1621,6 +1621,24 @@ committed_bounces() {
 NEXT_OWNER="$(committed_field Owner)"
 NEXT_STAGE="$(committed_field Stage)"
 
+# `session-workflow/issues/390`: the header above is master's. If this leg's own
+# branch has commits master lacks and the header still names this same stage,
+# the work never landed (integration was blocked) and re-running the stage from
+# master would throw it away. Stop; the driver continues from the branch.
+if [ "$NEXT_OWNER" = 'push' ] && [ "$NEXT_STAGE" = "$STAGE" ]; then
+    UNMERGED="$(git -C "$REPO" rev-list --count "master..$CLAUDE_PUSH_BRANCH" 2>/dev/null || true)"
+    case "$UNMERGED" in ''|*[!0-9]*) UNMERGED=0 ;; esac
+    if [ "$UNMERGED" -gt 0 ]; then
+        printf '[push] 這一棒的改動沒有併回 master（%s 領先 %s 個 commit）——不從頭再跑，交給派工器帶著這個 branch 接續。\n' \
+            "$CLAUDE_PUSH_BRANCH" "$UNMERGED" >&2
+        if [ "${CLAUDE_PUSH_DRIVER_CHILD:-0}" != 1 ]; then
+            exec 9>&-
+            "$PY" "$REPO/tools/push_driver.py" --run-one || true
+        fi
+        exit "$RC"
+    fi
+fi
+
 # Only `push` is ours to continue. A ticket routed to a slot, to the decider, or
 # to `ready-for-human` has deliberately left PUSH, and picking it up anyway would
 # be the chain overruling a routing decision somebody made on purpose.

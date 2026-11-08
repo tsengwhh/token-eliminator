@@ -205,15 +205,20 @@ def tickets_routed_as_review_but_ending_on_a_decision() -> list[str]:
 HANDOFF_STATES = frozenset({'needs-review', 'needs-close'})
 
 
-def handoffs_with_unmerged_work() -> list[str]:
+def handoffs_with_unmerged_work(only: str | None = None) -> list[str]:
     """Find handoff tickets while a worktree still has unmerged code.
 
     Work in progress is intentionally allowed.  The invariant becomes
     required only when a ticket says its implementation was handed off or its
     review passed, because those are the lifecycle points at which the code
     must already be on master.
+
+    `only` (repo-relative ticket path, `--ticket`): check just that ticket,
+    whatever its status -- closing is exactly when its own work must be on
+    master, and other tickets' unmerged branches are not its problem
+    (`session-workflow/issues/391`).
     """
-    if not any(ticket_status(path) in HANDOFF_STATES for path in ISSUES):
+    if only is None and not any(ticket_status(path) in HANDOFF_STATES for path in ISSUES):
         return []
     commits = unmerged_non_document_commits(REPO)
     if not commits:
@@ -221,9 +226,12 @@ def handoffs_with_unmerged_work() -> list[str]:
     unattributed = unattributed_commits(commits)
     out: list[str] = []
     for path in ISSUES:
-        if ticket_status(path) not in HANDOFF_STATES:
-            continue
         ticket = str(path.relative_to(REPO))
+        if only is not None:
+            if ticket != only:
+                continue
+        elif ticket_status(path) not in HANDOFF_STATES:
+            continue
         relevant = commits_for_ticket(commits, ticket) + unattributed
         if relevant:
             out.append(f'{ticket}\n{format_report(relevant)}')
@@ -636,7 +644,9 @@ def main() -> int:
     # `--rows-only` (issues/243): mid-integration, the handoff being merged is
     # by definition not on master yet, so this check answers "yes" every time.
     # Existing integration callers still use this flag for the remaining checks.
-    unmerged = [] if '--rows-only' in sys.argv[1:] else handoffs_with_unmerged_work()
+    argv = sys.argv[1:]
+    only = argv[argv.index('--ticket') + 1] if '--ticket' in argv[:-1] else None
+    unmerged = [] if '--rows-only' in argv else handoffs_with_unmerged_work(only)
     for report in unmerged:
         problem(
             'handoff-with-unmerged-work',
