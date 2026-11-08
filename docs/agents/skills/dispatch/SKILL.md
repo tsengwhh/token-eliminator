@@ -16,6 +16,8 @@ description: 派工——派 PUSH 棒（push_one.sh 的 exit 碼、併發與預�
 ```
 
 - **併發上限預設 3**（`CLAUDE_PUSH_MAX_CONCURRENT` 可覆寫），超過 `exit 3`。
+- `exit 5`：implement 票沒有「## 前提查證」標題。
+- `exit 9`：明給的 `--agent` 與票頭 `Agent:` 不符；明說要覆寫用 `--override-agent`。沒給 `--agent` 時讀票頭，空值或未寫仍用 claude。
 - `exit 2`：同一票同一階段已經有人在跑。
 - `exit 4`：這一票這一階段撞牆 `max_leg_hits` 次——要放它走，把票的 `Hits:` 改成 `0`，或明說加 `--override-hits`。
 - 一棒 Claude 的預算上限 $6；Codex 是 900 秒牆鐘。**排隊等 verify 鎖的時間也算在裡面。**

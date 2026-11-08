@@ -8,6 +8,8 @@
 # watcher is armed, and the seven PULL tools are not imported, edited or called.
 # Backing it out is `rm tools/push_one.sh tools/push_stop_gate.sh`.
 #
+# Exit 5: missing premise heading; exit 9: explicit agent conflicts with ticket.
+#
 # Usage:
 #   ./tools/push_one.sh .scratch/<feature>/issues/<NN>-<slug>.md implement
 #   ./tools/push_one.sh <same> implement --budget 6.00 --model sonnet
@@ -150,7 +152,7 @@ PYEOF
     fi
 fi
 
-[ $# -ge 2 ] || die "用法：$0 <票檔> <階段> [--agent claude|codex|agy] [--budget N] [--model M] [--effort E] [--dry-run] [--override-hits] [--override-touches] [--premise-unchecked <理由>]
+[ $# -ge 2 ] || die "用法：$0 <票檔> <階段> [--agent claude|codex|agy] [--override-agent] [--budget N] [--model M] [--effort E] [--dry-run] [--override-hits] [--override-touches] [--premise-unchecked <理由>]
   階段：implement / review / close"
 
 TICKET="$1"; STAGE="$2"; shift 2
@@ -158,6 +160,8 @@ BUDGET="$DEFAULT_BUDGET"
 MODEL=''
 EFFORT=''
 AGENT='claude'
+AGENT_GIVEN=0
+OVERRIDE_AGENT=0
 DRY_RUN=0
 OVERRIDE_HITS=0
 OVERRIDE_TOUCHES=0
@@ -165,7 +169,8 @@ PREMISE_UNCHECKED_GIVEN=0
 PREMISE_UNCHECKED_REASON=''
 while [ $# -gt 0 ]; do
     case "$1" in
-        --agent)  AGENT="${2:-}"; shift 2 ;;
+        --agent)  AGENT="${2:-}"; AGENT_GIVEN=1; shift 2 ;;
+        --override-agent) OVERRIDE_AGENT=1; shift ;;
         --budget) BUDGET="${2:-}"; shift 2 ;;
         --model)  MODEL="${2:-}"; shift 2 ;;
         --effort) EFFORT="${2:-}"; shift 2 ;;
@@ -187,17 +192,26 @@ if [ "$PREMISE_UNCHECKED_GIVEN" -eq 1 ] && [ -z "$PREMISE_UNCHECKED_REASON" ]; t
     die '--premise-unchecked 需要一個理由；空字串等於沒查證卻假裝有。'
 fi
 
-case "$AGENT" in
-    claude|codex|agy) ;;
-    *) die "agent 只能是 claude、codex 或 agy，收到：$AGENT" ;;
-esac
-
 # Normalise to a repo-relative path so the lock name and the gate's `git show`
 # agree no matter how the caller spelled it.
 case "$TICKET" in
     "$REPO"/*) TICKET="${TICKET#"$REPO"/}" ;;
 esac
 [ -f "$REPO/$TICKET" ] || die "找不到票檔：$TICKET"
+# Match push_driver._agent: only line 4 onward in the header block.
+TICKET_AGENT="$(awk 'NR >= 4 { if ($0 ~ /^[[:space:]]*$/) exit; if ($0 ~ /^Agent:/) { sub(/^Agent:[[:space:]]*/, ""); sub(/[[:space:]]*$/, ""); print; exit } }' "$REPO/$TICKET")"
+if [ "$AGENT_GIVEN" -eq 0 ]; then
+    AGENT="${TICKET_AGENT:-claude}"
+elif [ -n "$TICKET_AGENT" ] && [ "$AGENT" != "$TICKET_AGENT" ] && [ "$OVERRIDE_AGENT" -eq 0 ]; then
+    printf 'refused: --agent %s 與票頭 Agent: %s 不符；明說要覆寫：--override-agent（退出碼 9）\n' "$AGENT" "$TICKET_AGENT" >&2
+    exit 9
+fi
+
+case "$AGENT" in
+    claude|codex|agy) ;;
+    *) die "agent 只能是 claude、codex 或 agy，收到：$AGENT" ;;
+esac
+
 case "$STAGE" in
     implement|review|close|triage) ;;
     *) die "階段只能是 implement、review、close 或 triage，收到：$STAGE" ;;
@@ -219,7 +233,7 @@ esac
 # or via `--premise-unchecked` here), every later leg -- including an
 # `implement` a review bounce routes back to -- finds the section already
 # there and passes silently. Nothing about this check is per-run state.
-if [ "$STAGE" = 'implement' ] && ! grep -qE '^## 前提查證' "$REPO/$TICKET"; then
+if [ "$STAGE" = 'implement' ] && ! "$PY" "$REPO/tools/premise_gate.py" "$REPO/$TICKET" 2>/dev/null; then
     if [ "$PREMISE_UNCHECKED_GIVEN" -eq 1 ]; then
         # `session-workflow/issues/198`〈① 附帶〉: a flag named dry-run must not
         # rewrite git history -- only a real run writes the section and commits it.
@@ -260,7 +274,7 @@ if [ "$STAGE" = 'implement' ] && ! grep -qE '^## 前提查證' "$REPO/$TICKET"; 
         else
             printf '  明說要跳過：--premise-unchecked <理由>（理由會逐字寫進票）\n' >&2
         fi
-        printf '  退出碼 5。4 是停損閘門、3 是併發上限、2 是同一票同一階段已經有人在跑，四件事不一樣。\n' >&2
+        printf '  退出碼 5。4 是停損閘門、3 是併發上限、2 是同一票同一階段已經有人在跑，9 是 --agent 與票頭不符，五件事不一樣。\n' >&2
         exit 5
     fi
 fi
@@ -1653,8 +1667,10 @@ fi
 # `exec` on purpose: this leg is finished and its lock must be gone before the
 # next one asks for it. Keeping this process alive as a parent would hold `9>`
 # open and the next leg would wait for a session that is doing nothing.
+AGENT_OVERRIDE_ARGS=()
+[ "$OVERRIDE_AGENT" -eq 1 ] && AGENT_OVERRIDE_ARGS=(--override-agent)
 exec env "CLAUDE_PUSH_CHAIN_LEG=$(( CHAIN_LEG + 1 ))" \
-    bash "$0" "$TICKET" "$NEXT_STAGE" --agent "$NEXT_AGENT" --budget "$BUDGET" ${MODEL:+--model "$MODEL"} ${EFFORT:+--effort "$EFFORT"}
+    bash "$0" "$TICKET" "$NEXT_STAGE" --agent "$NEXT_AGENT" "${AGENT_OVERRIDE_ARGS[@]}" --budget "$BUDGET" ${MODEL:+--model "$MODEL"} ${EFFORT:+--effort "$EFFORT"}
 }
 
 main "$@"

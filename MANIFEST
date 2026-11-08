@@ -61,6 +61,7 @@ tools/new_worktree.sh
 tools/notify.sh
 tools/pipeline_guard.py
 tools/pipeline_guard.sh
+tools/premise_gate.py
 tools/premise_backfill.sh
 tools/protocol_config.py
 tools/protocol_ref.py

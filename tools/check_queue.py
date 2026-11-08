@@ -18,6 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from premise_gate import has_premise  # noqa: E402
 from rule_hit import record  # noqa: E402
 from session_role import OWNER_VALUES, STAGES, STATUS_TO_STAGE  # noqa: E402
 from unmerged_work import (  # noqa: E402
@@ -537,6 +538,16 @@ def main() -> int:
                 'bad-owner',
                 f'`Owner: {owner}` is not an address ({", ".join(OWNER_VALUES)}) -> {rel}',
             )
+
+    for path in ISSUES:
+        if (ticket_status(path) == 'ready-for-agent'
+                and ticket_owner(path) == 'push'
+                and ticket_stage(path) == 'implement'
+                and not has_premise(path.read_text(encoding='utf-8'))):
+            rel = str(path.relative_to(REPO / '.scratch'))
+            problem('push-ticket-without-premise',
+                    f'push_one implement 會以 exit 5 拒絕；'
+                    f'把查證那節的標題改成「## 前提查證」 -> {rel}')
 
     # (a4) `Stage:` must be present, legal, and agree with `Status:`
     #

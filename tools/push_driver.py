@@ -482,6 +482,32 @@ def _route_to_decider(ticket: str, *, repo: Path = REPO) -> None:
     )
 
 
+def _route_refusal_to_decider(ticket: str, code: int, *, repo: Path = REPO) -> None:
+    """Make dispatch refusals visible to the decider without changing stage."""
+    path = repo / ticket
+    original = path.read_text(encoding='utf-8')
+    text = _set_header(original, {'Status': 'needs-triage', 'Owner': 'decider'})
+    if text == original:
+        return
+    reason = ('沒有「## 前提查證」那一節（tools/premise_gate.py）' if code == 5
+              else '--agent 與票頭 Agent: 不符')
+    from datetime import datetime
+    text = (text.rstrip('\n') + f'\n\n## 派工被拒（{datetime.now().astimezone().isoformat()}，'
+            f'push_one exit {code}）\n\n{reason}\n')
+    path.write_text(text, encoding='utf-8')
+    subprocess.run(['git', '-C', str(repo), 'add', '--', ticket], check=True)
+    staged_diff = subprocess.run(
+        ['git', '-C', str(repo), 'diff', '--cached', '--quiet', '--', ticket])
+    if staged_diff.returncode == 0:
+        return
+    if staged_diff.returncode != 1:
+        staged_diff.check_returncode()
+    subprocess.run(
+        ['git', '-C', str(repo), 'commit', '-m',
+         f'chore(session-workflow): route {ticket} to decider, push_one refused (exit {code})',
+         '--', ticket], check=True)
+
+
 def _leg_hit_limit_reached(ticket: str, stage: str, header: dict[str, str]) -> bool:
     """`issues/168`〈Decision 二〉①②: the judge reads the ticket's own
     `Hits:` header field once one exists, not a fresh recount of `.record`
@@ -865,6 +891,8 @@ def reap(children: list[tuple[str, subprocess.Popen]],
         else:
             if code != 0:
                 print(f'push_driver: {rel} push_one.sh exit {code}')
+            if code in {5, 9}:
+                _route_refusal_to_decider(rel, code, repo=repo)
             row = _finished_row(rel, _STARTED_AT.pop(proc.pid, 0.0))
             if row and row.get('reason') == 'rate_limit':
                 resets_at = row.get('resets_at', '')
