@@ -1,6 +1,6 @@
 ---
 name: trunk-red
-description: trunk 紅（trunk_verify 報紅、看板「✗ trunk 紅」、使用者貼來紅燈報告、Stop 閘門說 trunk red）時，判定 flake 或真紅、開票指名 culprit、重掛驗證者。
+description: trunk 紅（trunk_verify 報紅、看板「✗ trunk 紅」、使用者貼來紅燈報告、Stop 閘門說 trunk red）時，判定 flake 或真紅、開票指名 culprit、確認驗證者存活。
 ---
 
 # trunk 紅：判定與開票
@@ -23,5 +23,5 @@ description: trunk 紅（trunk_verify 報紅、看板「✗ trunk 紅」、使�
    - 前提查證：紅的測試、失敗輸出裡的斷言幾行、單跑 3 次的結果、根因。**內文一定要有 culprit 前 7 碼**——看板「有人接」的判準就是它。
    - flake 票的驗收：有界負載下修前／修後各 10 輪（負載與迴圈都包在 `timeout` 裡），重現不到就照實寫。
    - 明確不要做的：retry／rerun 外掛、`flaky` 標記、調平行參數。
-4. **提交與重掛**：`check_queue.py && git add <票> && git commit ...`，然後 `./tools/services.sh start`——驗證者遇到新紅會退出（exit 7），不重掛就不會再驗。
+4. **提交與確認存活**：`check_queue.py && git add <票> && git commit ...`，然後 `./tools/services.sh status` 確認 `trunk_verify` 活著；沒在跑才執行 `./tools/services.sh start`。watch 報紅後會繼續等 master 前進。
 5. 派工器在紅的期間不派。flake 的情況下，下一個 tip 驗綠就恢復，修 flake 的票隨之派出。

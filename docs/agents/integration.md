@@ -24,9 +24,8 @@ git -C "$WT" commit ...                                          # 先提交
   由 `integrate.sh --post-merge` 透過 `related_tests.py` 自動補上（可用 `premerge_related_tests: false` 關掉，`issues/278`）。
 - **秒級的靜態檢查（lint、typecheck）放在 `.protocol.json` 的 `premerge_fast_checks`**（預設是空的）。
   `--post-merge` 會在 `--ff-only` 之前跑它們，任何一條失敗就 exit 12，master 不動。全套測試不要放這裡（`issues/237`）。
-- **`trunk_verify.sh --watch` 遇到新的紅燈時，會以退出碼 7 結束。** `decider_loop` 看到紅燈，就會起一個回合開票、指名 culprit，
-  再跑 `./tools/services.sh start` 把它拉回來。
-  拉回來之後，如果 `red` 檔記錄的 tip 就是目前的 master，它不會重驗同一個紅燈，而是等 master 往前走。
+- **`trunk_verify.sh --watch` 遇到新的紅燈時，只報一次（紅檔＋通知），不退出。** `decider_loop` 從紅檔讀到紅燈就起回合開票、指名 culprit，不再需要重掛驗證者。
+  如果 `red` 檔記錄的 tip 就是目前的 master，它不會重驗同一個紅燈，而是等 master 往前走；新 tip 驗綠後推進 `verified` 並清紅檔。
 - **驗證者由 `services.sh` 管理，不必用 `run_in_background` 掛著。** 它跑滿 `SERVICES_FOR`（預設 24 小時）就會結束，
   到期後再執行一次 `./tools/services.sh start`。repo 有了 `verified` ref 之後，驗證者沒在跑時，裁決端的收尾閘門會提醒你。
   第一次使用時，用 `./tools/trunk_verify.sh --once` 建立 `verified`。

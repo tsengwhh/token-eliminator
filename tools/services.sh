@@ -98,7 +98,8 @@ for NAME in push_driver trunk_verify board_serve telegram decider_loop; do
             [ -n "$LAST" ] || ! grep -q '^== services\.sh start ' "$STATE/$NAME.log" 2>/dev/null || LAST='（這次啟動後還沒有輸出）'
             PID='-'; owned || PID='-'
             if [ "$ENABLED" = 0 ]; then LABEL=停用
-            elif running; then LABEL=活著
+            elif owned; then LABEL=活著
+            elif running; then LABEL='活著（不是 services.sh 起的）'; PID='-'
             else LABEL=沒在跑; RESULT=1
             fi
             URL=''

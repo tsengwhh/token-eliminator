@@ -22,14 +22,11 @@
 #
 # exit: 0 caught up (or another verifier holds the lock)   1 trunk is red
 #       2 usage                                            6 lost the CAS on `verified`
-#       7 --watch only: a NEW red was found (`issues/237`). The background task
-#         ending is what wakes an idle decider session; the red file and the
-#         notification are already written when it exits.
 #
 # A red file whose tip (column 2) is the current master is a red already
-# reported: `--once` answers 1 without running anything, `--watch` waits for
-# master to move. Otherwise re-attaching the watcher would re-verify, find the
-# same red, and exit 7 again -- forever.
+# reported: `--once` answers 1 without running anything, `--watch` stays alive
+# and waits for master to move. Each new red is reported only once, using the
+# red file tip to recognise a previously reported commit.
 #
 # No `cd` for git: every git call is `git -C <absolute path>`; only the verify
 # command itself runs from inside the verify tree (in a subshell).
@@ -268,8 +265,8 @@ while true; do
     round
     rc=$?
     if [ "$rc" -eq 1 ] && [ "$NEW_RED" -eq 1 ]; then
-        printf '（watch 結束：發現新的紅燈，退出碼 7——叫醒裁決端）\n'
-        exit 7
+        printf '（watch 繼續：發現新的紅燈，已通知；等 master 前進）\n'
+        NEW_RED=0
     fi
     [ "$rc" -eq 6 ] && printf '（watch 繼續：下一輪會重讀 verified）\n'
     [ $(( SECONDS - START + INTERVAL )) -ge "$FOR" ] && break
