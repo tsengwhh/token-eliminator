@@ -5,14 +5,16 @@
 
 Remember whole inbox lines until they disappear. Failed reproduction starts one
 decider turn with the captured evidence; D1 handbacks and unhandled red trunks
-start turns directly; neither closing nor the turn is retried
-while the line remains present. State is deliberately local to this process.
+start turns directly. Failed closing starts a turn only once; subsequent close
+script retries require a changed fingerprint and CLOSE_RETRY_SECONDS elapsed,
+and never start another close turn. State is deliberately local to this process.
 """
 from __future__ import annotations
 
 import argparse
 from datetime import datetime
 import fcntl
+import hashlib
 import os
 from pathlib import Path
 import subprocess
@@ -29,6 +31,7 @@ from session_role import _decider_holder
 from touches import declared as touches_declared
 
 REPO = Path(__file__).resolve().parent.parent
+CLOSE_RETRY_SECONDS = 600
 
 
 def runtime_dir() -> Path:
@@ -114,7 +117,15 @@ def record_close(ticket: str, rc: int) -> None:
 _lease_held = False
 
 
-def run_round(processed: set[str], red_processed: set[str]) -> None:
+def _close_fingerprint(ticket: str) -> str:
+    refs = subprocess.run(
+        ['git', 'for-each-ref', 'refs/heads', '--format=%(refname) %(objectname)'],
+        cwd=REPO, capture_output=True, check=True)
+    return hashlib.sha256(refs.stdout + (REPO / ticket).read_bytes()).hexdigest()
+
+
+def run_round(processed: set[str], red_processed: set[str],
+              failed_closes: dict[str, tuple[str, float]]) -> None:
     global _lease_held
     holder = _decider_holder()
     if holder is not None:
@@ -142,10 +153,19 @@ def run_round(processed: set[str], red_processed: set[str]) -> None:
     red_processed.clear()
     current = hits()
     processed.intersection_update(current)
+    for line in list(failed_closes):
+        if line not in current:
+            del failed_closes[line]
     for line in current:
-        if line in processed:
-            continue
+        retry = line in failed_closes
         ticket = line.split(' | ', 1)[0]
+        if line in processed or retry:
+            if not retry:
+                continue
+            fingerprint, attempted_at = failed_closes[line]
+            if (_close_fingerprint(ticket) == fingerprint
+                    or time.monotonic() - attempted_at < CLOSE_RETRY_SECONDS):
+                continue
         if '| Status: needs-triage |' in line:
             prefix, status = 'triage-', 'needs-triage'
         elif '| Status: needs-review |' in line:
@@ -155,12 +175,21 @@ def run_round(processed: set[str], red_processed: set[str]) -> None:
             process_change = any(t == 'CLAUDE.md' or t.startswith('docs/agents/')
                                  for t in touches_declared(REPO, ticket))
             close_bin = os.environ.get('DECIDER_LOOP_CLOSE_BIN') or str(REPO / 'tools/close_reproduced.py')
+            fingerprint = _close_fingerprint(ticket)
+            attempted_at = time.monotonic()
             result = subprocess.run([close_bin, ticket], cwd=REPO, capture_output=True, text=True)
             record_close(ticket, result.returncode)
             if result.returncode == 3:
                 print(f'關票 {ticket}：主樹不乾淨，下一輪再試', flush=True)
                 processed.discard(line)
                 continue
+            if result.returncode != 0:
+                failed_closes[line] = (fingerprint, attempted_at)
+                if retry:
+                    print(f'關票 {ticket}：重試仍失敗 exit {result.returncode}', flush=True)
+                    continue
+            else:
+                failed_closes.pop(line, None)
             print(f'關票 {ticket}：exit {result.returncode}', flush=True)
             if result.returncode != 0:
                 start_turn('close-', f'票：{ticket}\nclose_reproduced.py exit: {result.returncode}\n'
@@ -200,8 +229,9 @@ def main() -> int:
         deadline = time.monotonic() + args.duration
         processed: set[str] = set()
         red_processed: set[str] = set()
+        failed_closes: dict[str, tuple[str, float]] = {}
         while True:
-            run_round(processed, red_processed)
+            run_round(processed, red_processed, failed_closes)
             if args.once or time.monotonic() >= deadline:
                 return 0
             time.sleep(max(0, min(args.interval, deadline - time.monotonic())))
