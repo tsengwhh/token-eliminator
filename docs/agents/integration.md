@@ -34,10 +34,10 @@ git -C "$WT" commit ...                                          # 先提交
 
 ## 自動派工
 
-`push_driver.py --watch` 在背景輪詢 `Owner: push` 且 `ready-for-agent` 的票，在容量允許的範圍內自動派工。
+`push_driver.py --watch` 在背景輪詢 `Owner: push` 的票，在容量允許的範圍內自動派工；救援、ready 與斷鏈續棒的定義及優先序見 [dispatch skill](skills/dispatch/SKILL.md)。
 **不需要手動派工**；需要的時候，`stop_gate.sh` 會提醒你啟動它。
 
-- **派工條件**：`Owner: push`、`ready-for-agent`、有宣告 `Touches:`，而且跟目前在飛（in-flight）的棒沒有重疊。`Owner: decider` 的快車道票不派。
+- **派工條件**：`Owner: push`、有宣告 `Touches:`，而且跟目前在飛（in-flight）及同輪已起的棒沒有重疊；各類票的狀態條件見上方 skill。`Owner: decider` 的快車道票不派。
 - **trunk 紅的時候不派**：它會檢查 `$XDG_STATE_HOME/claude-trunk-verify-<scope>/red`，這個檔案存在就停止派工——**唯一例外**：票頭有 `Red: <culprit 前 7 碼>` 的票照派（修紅的票本身；`issues/389`）。看板的「有人接」也只認這個票頭，內文提到 culprit 不算。
 - **票頭的 `Agent:` 欄位**：票的第 4 行起到第一個空行之間（header 區）若寫了 `Agent: codex`，就用它取代預設的 `claude`。這算是事先授權（CLAUDE.md 規則）。
 - **同時只有一個實例**：靠一把 `flock`（範圍是整個 repo），同一時間只會有一個 `--watch` 實例在跑；要停用可以用 `watcher_standdown.py` 宣告。
