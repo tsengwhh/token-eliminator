@@ -12,7 +12,8 @@ description: 審票——審一張 needs-review 的票（自己審或當審票�
 照 `docs/agents/cross-session-decisions.md`〈② 審票的最低動作：重新量，不是讀一遍〉：自己跑覆蓋測試、自己重算報告裡的數字、自己重跑突變（skill `reverse-mutation`）。
 每一發突變寫一行 `重現：./tools/mutate.sh …`（**不要包反引號**，`close_reproduced.py` 會照這行重跑），下面貼紅綠輸出。
 這一行用 `shlex.split` 解析、**不經 shell**：不能用 `$(…)`、變數或多行字串；多行突變改挑一段單行、只命中一次的子字串（issues/342 的第 4 發因此重現失敗）。
-收尾閘門會用 `close_reproduced.py --check` 驗這幾行，解析不過會擋你收尾（最多 3 次）。
+審票棒交接 `needs-close` 時，收尾閘門會執行 `./tools/close_reproduced.py --check <票檔>`，檢查 **master 已提交版本**的最後一個 Review；被拒絕就依原因改好、重新 commit（最多擋 3 次，第 4 次放行交關票端處理）。
+也可用同一指令自查：它只解析、不跑突變、不寫檔，工作樹不必乾淨；通過 exit 0，拒絕 exit 1。
 
 ## 退回（bounce）的判準是列舉的，其餘一律「只列不擋」
 
