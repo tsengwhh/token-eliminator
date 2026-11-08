@@ -152,9 +152,10 @@ PYEOF
     fi
 fi
 
-[ $# -ge 2 ] || die "用法：$0 <票檔> <階段> [--agent claude|codex|agy] [--override-agent] [--budget N] [--model M] [--effort E] [--dry-run] [--override-hits] [--override-touches] [--premise-unchecked <理由>]
+[ $# -ge 2 ] || die "用法：$0 <票檔> <階段> [--agent claude|codex|agy] [--override-agent] [--budget N] [--model M] [--effort E] [--dry-run] [--foreground] [--override-hits] [--override-touches] [--premise-unchecked <理由>]
   階段：implement / review / close"
 
+ORIG_ARGS=("$@")
 TICKET="$1"; STAGE="$2"; shift 2
 BUDGET="$DEFAULT_BUDGET"
 MODEL=''
@@ -163,6 +164,7 @@ AGENT='claude'
 AGENT_GIVEN=0
 OVERRIDE_AGENT=0
 DRY_RUN=0
+FOREGROUND=0
 OVERRIDE_HITS=0
 OVERRIDE_TOUCHES=0
 PREMISE_UNCHECKED_GIVEN=0
@@ -175,6 +177,7 @@ while [ $# -gt 0 ]; do
         --model)  MODEL="${2:-}"; shift 2 ;;
         --effort) EFFORT="${2:-}"; shift 2 ;;
         --dry-run) DRY_RUN=1; shift ;;
+        --foreground) FOREGROUND=1; shift ;;
         --override-hits) OVERRIDE_HITS=1; shift ;;
         --override-touches) OVERRIDE_TOUCHES=1; shift ;;
         --premise-unchecked)
@@ -184,6 +187,50 @@ while [ $# -gt 0 ]; do
         *) die "不認得的參數：$1" ;;
     esac
 done
+# --- detach from the caller's session (`session-workflow/issues/378`) ---------
+#
+# A leg dispatched by hand from a conversation session used to hang off that
+# session's process tree and die with it (no `finished`, no merge). So a call
+# from anywhere but the driver / a chain continuation / `--dry-run` /
+# `--foreground` is only a shell: it re-runs this same script under `setsid -f`
+# and waits for a handoff file. The body runs every gate unchanged; it writes
+# `started` into the handoff file at the `record_started` point (or its exit
+# code, via the EXIT trap, if a gate refused first). The lock is taken and held
+# entirely inside the body -- this shell never opens it.
+if [ -n "${CLAUDE_PUSH_HANDOFF:-}" ]; then
+    # Body side: a refusal before the detach point reports its exit code.
+    trap 'rc=$?; printf "%s\n" "exit $rc" > "$CLAUDE_PUSH_HANDOFF.tmp" && mv "$CLAUDE_PUSH_HANDOFF.tmp" "$CLAUDE_PUSH_HANDOFF"' EXIT
+fi
+if [ "${CLAUDE_PUSH_DETACHED:-0}" != 1 ] && [ "${CLAUDE_PUSH_DRIVER_CHILD:-0}" != 1 ] \
+        && [ "$CHAIN_LEG" -le 1 ] && [ "$DRY_RUN" -eq 0 ] && [ "$FOREGROUND" -eq 0 ]; then
+    mkdir -p "$STATE_DIR" || die "開不了狀態目錄：$STATE_DIR"
+    SHELL_RUN_ID="${CLAUDE_PUSH_DETACHED_RUN_ID:-push-$(date +%Y%m%dT%H%M%S)-$$}"
+unset CLAUDE_PUSH_DETACHED_RUN_ID
+    RUN_KEY="$(printf '%s' "$SHELL_RUN_ID" | tr '/.' '--')"
+    RUN_LOG="$STATE_DIR/$RUN_KEY.out"
+    HANDOFF="$STATE_DIR/$RUN_KEY.handoff"
+    rm -f "$HANDOFF"
+    setsid -f env CLAUDE_PUSH_DETACHED=1 CLAUDE_PUSH_HANDOFF="$HANDOFF" \
+        CLAUDE_PUSH_DETACHED_RUN_ID="$SHELL_RUN_ID" "$0" "${ORIG_ARGS[@]}" </dev/null >"$RUN_LOG" 2>&1 \
+        || die "setsid 起不了脫離的本體"
+    WAITED=0
+    WAIT_LIMIT="${CLAUDE_PUSH_HANDOFF_TIMEOUT:-300}"
+    while [ ! -s "$HANDOFF" ]; do
+        if [ "$WAITED" -ge "$(( WAIT_LIMIT * 20 ))" ]; then
+            printf '[push] %s 秒內沒等到交接：本體仍在跑閘門（不殺）。log：%s\n' "$WAIT_LIMIT" "$RUN_LOG" >&2
+            exit 1
+        fi
+        sleep 0.05; WAITED=$(( WAITED + 1 ))
+    done
+    read -r KIND REST < "$HANDOFF"
+    if [ "$KIND" = started ]; then
+        printf '[push] 已脫離，棒在背景獨立執行：run=%s\n  log：%s\n' "$SHELL_RUN_ID" "$RUN_LOG"
+        exit 0
+    fi
+    cat "$RUN_LOG" >&2
+    exit "$REST"
+fi
+
 # `session-workflow/issues/196`〈明確不要做的〉第 1 條：這道閘門只問「有沒有
 # 這一節」，不判斷內容夠不夠——但一個空字串不是內容，是繞過閘門的手段
 # （`close_ticket.py` 的 `--branch-dropped` 同一條規則：空理由是它要終結的
@@ -1432,6 +1479,14 @@ fi
 
 # After the dry-run exit: a dry run is not an attempt, and an audit trail that
 # counts rehearsals is one more thing to explain away.
+if [ -n "${CLAUDE_PUSH_HANDOFF:-}" ]; then
+    # The detach point: every gate has passed. Hand the shell its answer, and
+    # drop the trap so a later exit is not mistaken for a refusal.
+    trap - EXIT
+    printf 'started run=%s log=%s\n' "$RUN_ID" "$STATE_DIR/$(printf '%s' "$RUN_ID" | tr '/.' '--').out" \
+        > "$CLAUDE_PUSH_HANDOFF.tmp" && mv "$CLAUDE_PUSH_HANDOFF.tmp" "$CLAUDE_PUSH_HANDOFF"
+    unset CLAUDE_PUSH_HANDOFF
+fi
 record_started
 printf '[push] %s / %s，預算上限 $%s，base %s\n' "$TICKET" "$STAGE" "$BUDGET" "${BASE:0:7}" >&2
 STARTED=$(date +%s)
