@@ -38,6 +38,7 @@ sys.path.insert(0, str(REPO / 'tools'))
 import board_model  # noqa: E402
 import agent_pick  # noqa: E402
 import codex_quota  # noqa: E402
+import decider_select  # noqa: E402
 from quota_state import parse_resets_at  # noqa: E402,F401  (issues/246: one parser, shared)
 
 
@@ -214,6 +215,32 @@ def _agent_for(ticket: str, records: dict[str, board_model.PushRecord],
     if agent is None:
         print(f"push_driver: {ticket} 沒有可用的 agent：{'；'.join(reasons)}")
     return agent
+
+
+def _usable_agent(repo: Path, rel: str, agent: str, records, quotas: dict,
+                  paused=lambda agent: False) -> tuple[str | None, str]:
+    """`issues/379`: `agent` as chosen (header, inheritance or weights) unless
+    it is paused or short of quota; then the next `push_agent_weights` agent
+    that is neither. Returns (agent, '') or (None, why nobody is usable).
+    Unknown quota and agents outside `SUPPORTED` are never excluded."""
+    import protocol_config
+    from decider_select import SUPPORTED, quota_reason
+    min_quota = protocol_config.configured('decider_min_quota_percent', 15)
+    why = None
+    if paused(agent):
+        why = '停派中'
+    elif agent in SUPPORTED:
+        why = quota_reason(agent, quotas[agent], min_quota, unknown_allowed=True)
+    if why is None:
+        return agent, ''
+    weights = protocol_config.configured('push_agent_weights', {'codex': 8, 'claude': 2})
+    others = {name: weight for name, weight in weights.items()
+              if name != agent and name in SUPPORTED and not paused(name)}
+    chosen, reasons = agent_pick.pick(list(records.values()), quotas, others, min_quota=min_quota)
+    if chosen is None:
+        return None, '；'.join([f'{agent}：{why}', *reasons])
+    print(f'push_driver: {rel} {agent} 不可用（{why}）→ 改派 {chosen}')
+    return chosen, ''
 
 
 def _set_header(text: str, updates: dict[str, str]) -> str:
@@ -750,6 +777,16 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
             print(f"push_driver: {agent} 用量上限，停派到 {time.strftime('%H:%M', time.localtime(until))}")
         return until is not None
 
+    quotas: dict = {}  # fetched once per round, on first use (issues/379)
+
+    def usable(rel: str, agent: str) -> str | None:
+        if not quotas:
+            quotas.update(agent_pick.fetch_quotas(decider_select.SUPPORTED))
+        chosen, why = _usable_agent(repo, rel, agent, push_records, quotas, paused)
+        if chosen is None:
+            print(f'push_driver: {rel} 沒有可用的 agent：{why}')
+        return chosen
+
     script = push_one or repo / 'tools' / 'push_one.sh'
     started: list[tuple[str, subprocess.Popen]] = []
     taken: list[str] = []  # Touches of legs started this round
@@ -761,7 +798,8 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
         if row.kind != 'ok' or row.ticket.owner != 'push':
             continue
         agent = _agent(repo, rel, row.ticket.text, records=push_records)
-        if agent is None or paused(agent):
+        agent = None if agent is None else usable(rel, agent)
+        if agent is None:
             continue
         mine = touches.declared(repo, rel)
         if any(touches.overlaps(a, b) for a in mine for b in taken):
@@ -794,7 +832,8 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
         if _recently_finished(rel, now):
             continue
         agent = _agent_for(rel, push_records, header_of(rel))
-        if agent is None or paused(agent):
+        agent = None if agent is None else usable(rel, agent)
+        if agent is None:
             continue
         mine = touches.declared(repo, rel)
         if any(touches.overlaps(a, b) for a in mine for b in taken):

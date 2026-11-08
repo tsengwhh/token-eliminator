@@ -67,14 +67,20 @@ def history(directory=None):
     return list(found.values())
 
 
-def choose():
-    weights = protocol_config.configured('push_agent_weights', {'codex': 8, 'claude': 2})
+def fetch_quotas(agents) -> dict:
+    """One quota (or the exception that fetching raised) per agent."""
     quotas = {}
-    for agent in weights:
+    for agent in agents:
         try:
             quotas[agent] = {'codex': codex_quota, 'claude': claude_quota}[agent].fetch_quota()
         except Exception as error:
             quotas[agent] = error
+    return quotas
+
+
+def choose():
+    weights = protocol_config.configured('push_agent_weights', {'codex': 8, 'claude': 2})
+    quotas = fetch_quotas(weights)
     return pick(history(), quotas, weights,
                 min_quota=protocol_config.configured('decider_min_quota_percent', 15))
 

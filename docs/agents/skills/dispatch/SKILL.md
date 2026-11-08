@@ -24,7 +24,7 @@ description: 派工——派 PUSH 棒（push_one.sh 的 exit 碼、併發與預�
 
 ## 派工參數
 
-- `--agent` 由使用者指定時照指定；票頭 `Agent:` 空著先繼承同票上一棒，否則由 `push_agent_weights` 依權重與額度選（`tools/agent_pick.py`）。
+- `--agent` 由使用者指定時照指定；票頭 `Agent:` 空著先繼承同票上一棒，否則由 `push_agent_weights` 依權重與額度選（`tools/agent_pick.py`）。選到的 agent 停派中或額度低於 `decider_min_quota_percent` 時，driver 這一棒改派 `push_agent_weights` 裡下一個有額度的；票頭不改。手動 `push_one.sh --agent X` 照指定，不改派。
 - `--model` 按階段與票頭 `Level:` 自動給值；**Fable 不派任何一棒**。
 - 成本或牆鐘逼近上限就是票太大：下次切小，不要調高預算。
 
