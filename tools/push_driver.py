@@ -778,12 +778,12 @@ def _dead_leg_branch(repo: Path, rel: str,
 def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
                    state: Path | None = None,
                    push_one: Path | None = None) -> list[tuple[str, subprocess.Popen]]:
-    """`issues/234`: one round. Starts `push_one.sh <ticket> implement --agent A`
-    for each dispatchable `Owner: push` ticket, up to the free slots, and does
+    """One round: rescue candidates, then ready work, then broken chains.
+    Starts `push_one.sh <ticket> <stage> --agent A` up to the free slots, and does
     NOT wait: the (ticket, Popen) pairs go back for `reap()` to collect.
 
-    "Dispatchable" is `board.dispatch_plan`'s answer (`issues/233`), not a copy;
-    only the Owner filter and the `undeclared` exclusion are applied here."""
+    Ready rows use `board.dispatch_plan` (`issues/233`); rescues and broken
+    chains share its slots, red gate and the Touches taken this round."""
     import touches
     runs = board_model.push_runs() if runs is _UNSET else runs
     tickets = _scan_tickets(repo)
@@ -819,42 +819,100 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
     started: list[tuple[str, subprocess.Popen]] = []
     taken: list[str] = []  # Touches of legs started this round
     push_records = board_model._push_records(board_model.push_state_dir())
-    for row in plan.rows:
-        if len(started) >= plan.slots:
-            break
-        rel = row.ticket.full_path
-        if row.kind != 'ok' or row.ticket.owner != 'push':
-            continue
-        if plan.red and not board_model.header_value(row.ticket.text, 'Red'):
-            continue
-        agent = _agent(repo, rel, row.ticket.text, records=push_records)
-        chosen = agent
-        agent = None if agent is None else usable(rel, agent)
-        if agent is None:
-            continue
-        mine = touches.declared(repo, rel)
-        if any(touches.overlaps(a, b) for a in mine for b in taken):
-            continue  # would edit what a leg started this round edits
-        command = ['bash', str(script), rel, 'implement', '--agent', agent]
-        if agent != chosen:
-            command.append('--override-agent')  # issues/383: the header names the paused agent
-        began = time.time()
-        try:
-            env = _driver_env(previous_branch=_dead_leg_branch(repo, rel, push_records))
-            proc = subprocess.Popen(command, cwd=repo, env=env,
-                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        except (OSError, subprocess.SubprocessError) as exc:
-            print(f'push_driver: {rel} 起不來：{exc}')
-            continue
-        _STARTED_AT[proc.pid] = began
-        taken.extend(mine)
-        started.append((rel, proc))
-    # `issues/331`: ready rows first; whatever slots remain go to broken
-    # chains (`unclaimed()`), which `--watch` used to never look at. Only
-    # `needs-review`: a draft/parked ticket with Owner push is not a broken chain.
     texts = {ticket.full_path: ticket.text for ticket in tickets}
     def header_of(rel: str) -> dict[str, str]:
         return _parse_header(texts.get(rel, ''))
+
+    # `issues/377`: rescue dead, unrouted legs before starting fresh work.
+    rescues = candidates(header_reader=header_of, push_runs=lambda: runs)
+    rescue_tickets = {record.ticket for record in rescues}
+    ready_rows = {row.ticket.full_path: row for row in plan.rows}
+    busy = board_model._in_flight_ticket_paths(runs)
+    busy_touches = [path for rel in busy for path in touches.declared(repo, rel)]
+
+    def start_rescues() -> None:
+        for record in rescues:
+            if len(started) >= plan.slots:
+                break
+            rel, stage = record.ticket, record.stage
+            header = header_of(rel)
+            if _leg_hit_limit_reached(rel, stage, header):  # issues/377 rescue limit
+                _route_to_decider(rel, repo=repo)
+                continue
+            if plan.red and not board_model.header_value(texts.get(rel, ''), 'Red'):
+                continue
+            # Ready candidates retain the board's After/Touches classification.
+            if rel in ready_rows and ready_rows[rel].kind != 'ok':
+                continue
+            mine = touches.declared(repo, rel)
+            if not mine or any(touches.overlaps(a, b) for a in mine for b in [*busy_touches, *taken]):
+                continue
+            chosen = _agent_for(rel, push_records, header)
+            agent = None if chosen is None else usable(rel, chosen)
+            if agent is None:
+                continue
+            command = ['bash', str(script), rel, stage, '--agent', agent]
+            if agent != chosen:
+                command.append('--override-agent')  # issues/383 rescue
+            previous_branch = ''
+            if record.branch:
+                try:
+                    exists = subprocess.run(
+                        ['git', '-C', str(repo), 'rev-parse', '--verify', '--quiet',
+                         f'refs/heads/{record.branch}'],
+                        capture_output=True, text=True, timeout=10,
+                    ).returncode == 0
+                except (OSError, subprocess.SubprocessError):
+                    exists = False
+                previous_branch = record.branch if exists else ''
+            began = time.time()
+            try:
+                proc = subprocess.Popen(command, cwd=repo, env=_driver_env(previous_branch=previous_branch),
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # issues/377 async rescue
+            except (OSError, subprocess.SubprocessError) as exc:
+                print(f'push_driver: {rel} 起不來：{exc}')
+                continue
+            _STARTED_AT[proc.pid] = began
+            taken.extend(mine)
+            started.append((rel, proc))
+
+    def start_ready() -> None:
+        for row in plan.rows:
+            if len(started) >= plan.slots:
+                break
+            rel = row.ticket.full_path
+            if rel in rescue_tickets or row.kind != 'ok' or row.ticket.owner != 'push':
+                continue
+            if plan.red and not board_model.header_value(row.ticket.text, 'Red'):
+                continue
+            agent = _agent(repo, rel, row.ticket.text, records=push_records)
+            chosen = agent
+            agent = None if agent is None else usable(rel, agent)
+            if agent is None:
+                continue
+            mine = touches.declared(repo, rel)
+            if any(touches.overlaps(a, b) for a in mine for b in taken):
+                continue  # would edit what a leg started this round edits
+            command = ['bash', str(script), rel, 'implement', '--agent', agent]
+            if agent != chosen:
+                command.append('--override-agent')  # issues/383: the header names the paused agent
+            began = time.time()
+            try:
+                env = _driver_env(previous_branch=_dead_leg_branch(repo, rel, push_records))
+                proc = subprocess.Popen(command, cwd=repo, env=env,
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except (OSError, subprocess.SubprocessError) as exc:
+                print(f'push_driver: {rel} 起不來：{exc}')
+                continue
+            _STARTED_AT[proc.pid] = began
+            taken.extend(mine)
+            started.append((rel, proc))
+
+    for start in (start_rescues, start_ready):
+        start()
+    # `issues/331`: ready rows first; whatever slots remain go to broken
+    # chains (`unclaimed()`), which `--watch` used to never look at. Only
+    # `needs-review`: a draft/parked ticket with Owner push is not a broken chain.
     items = [item for item in unclaimed(header_reader=header_of, tickets=sorted(texts),
                                         push_runs=lambda: runs)
              if header_of(item[0]).get('Status') == 'needs-review']
