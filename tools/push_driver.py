@@ -596,11 +596,13 @@ def run_one(records: list[board_model.PushRecord],
     if not dispatchable:
         return 0
     ticket, stage = dispatchable[0]
-    agent = _agent_for(ticket, push_records(), header_reader(ticket))
+    records = push_records()
+    agent = _agent_for(ticket, records, header_reader(ticket))
     if agent is None:
         return 0
     command = ['bash', str(REPO / 'tools' / 'push_one.sh'), ticket, stage, '--agent', agent]
-    completed = subprocess.run(command, cwd=REPO, env=_driver_env())
+    env = _driver_env(previous_branch=_dead_leg_branch(REPO, ticket, records, stage=stage))
+    completed = subprocess.run(command, cwd=REPO, env=env)
     return completed.returncode
 
 
