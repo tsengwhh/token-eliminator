@@ -25,15 +25,8 @@ def git(repo: Path, *args: str) -> str:
 
 
 def red_handler(repo: Path, culprit: str) -> str:
-    handlers = []
-    for path in (repo / '.scratch').glob('*/issues/*.md'):
-        if ticket_status(path) in CLOSED:
-            continue
-        body = path.read_text().split('\n\n', 1)
-        number = re.match(r'(\d+)', path.name)
-        if number and len(body) > 1 and culprit[:7] in body[1]:
-            handlers.append((int(number[1]), path.relative_to(repo).as_posix()))
-    return min(handlers)[1] if handlers else '無票接手'
+    import board_model
+    return board_model.red_handler(repo, culprit) or '無票接手'
 
 
 def failure_section(output: str, node: str) -> list[str]:

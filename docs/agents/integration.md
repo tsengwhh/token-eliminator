@@ -38,7 +38,7 @@ git -C "$WT" commit ...                                          # 先提交
 **不需要手動派工**；需要的時候，`stop_gate.sh` 會提醒你啟動它。
 
 - **派工條件**：`Owner: push`、`ready-for-agent`、有宣告 `Touches:`，而且跟目前在飛（in-flight）的棒沒有重疊。`Owner: decider` 的快車道票不派。
-- **trunk 紅的時候不派**：它會檢查 `$XDG_STATE_HOME/claude-trunk-verify-<scope>/red`，這個檔案存在就停止派工。
+- **trunk 紅的時候不派**：它會檢查 `$XDG_STATE_HOME/claude-trunk-verify-<scope>/red`，這個檔案存在就停止派工——**唯一例外**：票頭有 `Red: <culprit 前 7 碼>` 的票照派（修紅的票本身；`issues/389`）。看板的「有人接」也只認這個票頭，內文提到 culprit 不算。
 - **票頭的 `Agent:` 欄位**：票的第 4 行起到第一個空行之間（header 區）若寫了 `Agent: codex`，就用它取代預設的 `claude`。這算是事先授權（CLAUDE.md 規則）。
 - **同時只有一個實例**：靠一把 `flock`（範圍是整個 repo），同一時間只會有一個 `--watch` 實例在跑；要停用可以用 `watcher_standdown.py` 宣告。
 
@@ -81,5 +81,5 @@ git -C "$REPO" merge --ff-only <branch>
 各棒只跑自己的測試檔，看不到別人造成的紅；**紅燈只由 `trunk_verify.sh` 回報一次**
 （附上 culprit commit、發 Telegram，`verified` 停在最後一個綠的 commit）。
 
-- **裁決端收到紅燈**：開一張票指名 culprit，要修還是 revert，由那張票決定。**各棒不要自己去修別人的紅。**
+- **裁決端收到紅燈**：開一張票指名 culprit，票頭要有 `Red: <culprit 前 7 碼>`（看板與派工器只認這個，內文提到不算；紅的期間只派有 `Red:` 的票）。要修還是 revert，由那張票決定。**各棒不要自己去修別人的紅。**
 - 裁決端自己往 master 提交的東西，同樣要走 `--post-merge` 跑覆蓋測試；全套交給驗證者。

@@ -135,6 +135,7 @@ def run_round(processed: set[str], red_processed: set[str]) -> None:
                        f"culprit: {culprit} {trunk['culprit_subject']}\n"
                        + '\n'.join(trunk['red_tests']) + '\n'
                        '依 docs/agents/integration.md〈master 紅了〉開票指名 culprit 前 7 碼；\n'
+                       '開的票票頭要有 Red: <culprit 前 7 碼>（看板與派工器只認這個）。\n'
                        '開完跑 ./tools/services.sh start 讓驗證者重新驗。\n')
         print('trunk 紅，這一輪跳過', flush=True)
         return

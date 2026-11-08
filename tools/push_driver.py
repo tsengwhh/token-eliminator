@@ -795,8 +795,7 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
         print('push_driver: 在飛的棒讀不到，不派')
         return []
     if plan.red:
-        print('push_driver: trunk 紅——綠之前不派（issues/229）')
-        return []
+        print('push_driver: trunk 紅——只派 Red: 票')
     skipped: set[str] = set()  # agents already announced as paused this round
 
     def paused(agent: str) -> bool:
@@ -825,6 +824,8 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
             break
         rel = row.ticket.full_path
         if row.kind != 'ok' or row.ticket.owner != 'push':
+            continue
+        if plan.red and not board_model.header_value(row.ticket.text, 'Red'):
             continue
         agent = _agent(repo, rel, row.ticket.text, records=push_records)
         chosen = agent
@@ -862,6 +863,8 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
         if len(started) >= plan.slots:
             break
         if _recently_finished(rel, now):
+            continue
+        if plan.red and not board_model.header_value(texts.get(rel, ''), 'Red'):
             continue
         agent = _agent_for(rel, push_records, header_of(rel))
         chosen = agent

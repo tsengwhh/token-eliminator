@@ -1495,8 +1495,7 @@ def dispatch_plan(tickets: list, runs: list[PushRun] | None, *, repo: Path = REP
     scope = repo_scope.repo_scope_id(repo)
     state = state or Path(os.environ.get('XDG_STATE_HOME')
                           or Path.home() / '.local' / 'state')
-    if (state / f'claude-trunk-verify-{scope}' / 'red').exists():
-        return DispatchPlan(runs_known=True, cap=cap, slots=slots, red=True)
+    red = (state / f'claude-trunk-verify-{scope}' / 'red').exists()
 
     busy = _in_flight_ticket_paths(runs)
     busy_declared = {rel: touches.declared(repo, rel) for rel in sorted(busy)}
@@ -1524,7 +1523,7 @@ def dispatch_plan(tickets: list, runs: list[PushRun] | None, *, repo: Path = REP
                       for a in mine for b in theirs if touches.overlaps(a, b)), None)
         rows.append(DispatchRow(ticket, 'clash', clash) if clash else DispatchRow(ticket, 'ok'))
     rows.sort(key=lambda row: priority_rank(header_value(text_of(row.ticket), 'Priority')))
-    return DispatchPlan(runs_known=True, cap=cap, slots=slots, rows=tuple(rows))
+    return DispatchPlan(runs_known=True, cap=cap, slots=slots, rows=tuple(rows), red=red)
 
 
 def ticket_status_labels(tickets: list, runs: list[PushRun] | None,
@@ -1579,6 +1578,22 @@ def read_rule_hits(path: Path) -> list[RuleHit]:
 
 
 _INBOX_STATUSES = ('needs-triage', 'needs-review', 'needs-close')
+
+
+def red_handler(repo: Path, culprit: str) -> str | None:
+    """`issues/389`: the lowest-numbered open ticket whose header `Red:` names
+    this culprit (prefix match either way). Mentioning the sha in the body does
+    not count: a ticket that merely lists the culprit as its own commit is not
+    a handler."""
+    handlers = []
+    for path in (repo / '.scratch').glob('*/issues/*.md'):
+        if ticket_status(path) in CLOSED:
+            continue
+        red = header_value(path.read_text(encoding='utf-8', errors='replace'), 'Red')
+        number = re.match(r'(\d+)', path.name)
+        if number and red and culprit and (culprit.startswith(red) or red.startswith(culprit)):
+            handlers.append((int(number[1]), path.relative_to(repo).as_posix()))
+    return min(handlers)[1] if handlers else None
 
 
 def _trunk_facts(repo: Path, *, now: float, runtime: Path | None,
@@ -1652,17 +1667,7 @@ def _trunk_facts(repo: Path, *, now: float, runtime: Path | None,
         if facts['red_tip']:
             ahead = git('rev-list', '--count', f"{facts['red_tip']}..master")
             facts['red_ahead'] = int(ahead) if ahead and ahead.isdigit() else None
-        handlers = []
-        for path in (repo / '.scratch').glob('*/issues/*.md'):
-            if ticket_status(path) in CLOSED:
-                continue
-            body = '\n'.join(read_lines(path)).split('\n\n', 1)
-            if len(body) > 1 and culprit[:7] and culprit[:7] in body[1]:
-                number = re.match(r'(\d+)', path.name)
-                if number:
-                    handlers.append((int(number[1]), path.relative_to(repo).as_posix()))
-        if handlers:
-            facts['red_handler'] = min(handlers)[1]
+        facts['red_handler'] = red_handler(repo, culprit)
         facts['state'] = 'red'
         facts['culprit'] = culprit
         facts['culprit_subject'] = git('log', '-1', '--format=%s', culprit) or '?'
@@ -1866,7 +1871,7 @@ def snapshot(*, repo: Path = REPO, now: float, runtime: Path | None = None,
                   'agent': run.agent, 'model': run.model, 'progress': run.progress} for run in flying]
     groups: dict[str, list] = {'ok': [], 'uncertain': [], 'clash': [], 'fastlane': [], 'fastlane_active': [],
                                 'after': []}
-    for row in plan.rows:
+    for row in (() if plan.red else plan.rows):  # issues/389: rows exist while red; the board stays "blocked"
         if row.kind == 'clash':
             blocker, mine, theirs = row.blocker
             groups['clash'].append({'ticket': row.ticket.full_path, 'blocker': blocker,
