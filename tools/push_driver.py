@@ -825,6 +825,7 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
         if row.kind != 'ok' or row.ticket.owner != 'push':
             continue
         agent = _agent(repo, rel, row.ticket.text, records=push_records)
+        chosen = agent
         agent = None if agent is None else usable(rel, agent)
         if agent is None:
             continue
@@ -832,6 +833,8 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
         if any(touches.overlaps(a, b) for a in mine for b in taken):
             continue  # would edit what a leg started this round edits
         command = ['bash', str(script), rel, 'implement', '--agent', agent]
+        if agent != chosen:
+            command.append('--override-agent')  # issues/383: the header names the paused agent
         began = time.time()
         try:
             env = _driver_env(previous_branch=_dead_leg_branch(repo, rel, push_records))
@@ -859,6 +862,7 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
         if _recently_finished(rel, now):
             continue
         agent = _agent_for(rel, push_records, header_of(rel))
+        chosen = agent
         agent = None if agent is None else usable(rel, agent)
         if agent is None:
             continue
@@ -866,6 +870,8 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
         if any(touches.overlaps(a, b) for a in mine for b in taken):
             continue
         command = ['bash', str(script), rel, stage, '--agent', agent]
+        if agent != chosen:
+            command.append('--override-agent')  # issues/383 unclaimed
         began = time.time()
         try:
             proc = subprocess.Popen(command, cwd=repo, env=_driver_env(),

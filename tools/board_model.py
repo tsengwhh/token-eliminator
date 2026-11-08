@@ -1864,7 +1864,8 @@ def snapshot(*, repo: Path = REPO, now: float, runtime: Path | None = None,
     in_flight = [{'ticket': run.ticket, 'stage': run.stage,
                   'minutes': int((now - run.started_at) // 60) if run.started_at else None,
                   'agent': run.agent, 'model': run.model, 'progress': run.progress} for run in flying]
-    groups: dict[str, list] = {'ok': [], 'uncertain': [], 'clash': [], 'fastlane': [], 'fastlane_active': []}
+    groups: dict[str, list] = {'ok': [], 'uncertain': [], 'clash': [], 'fastlane': [], 'fastlane_active': [],
+                                'after': []}
     for row in plan.rows:
         if row.kind == 'clash':
             blocker, mine, theirs = row.blocker
@@ -1872,6 +1873,8 @@ def snapshot(*, repo: Path = REPO, now: float, runtime: Path | None = None,
                                     'mine': mine, 'theirs': theirs})
         elif row.kind in ('fastlane', 'fastlane-active'):
             groups[row.kind.replace('-', '_')].append(row.ticket.full_path)
+        elif row.kind == 'after':
+            groups['after'].append({'ticket': row.ticket.full_path, 'blocker': row.blocker[0]})
         else:
             groups['ok' if row.kind == 'ok' else 'uncertain'].append(row.ticket.full_path)
     return {

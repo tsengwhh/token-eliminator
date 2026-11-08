@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#: usage: ./tools/close_reproduced.py <票檔>
+#: usage: ./tools/close_reproduced.py [--check] <票檔>
 #: role: cli
 """Replay the last review's mutation commands, then close and commit the ticket.
 
@@ -132,12 +132,23 @@ def close_reproduced(spec: str) -> None:
             *(str(path.relative_to(REPO)) for path in files))
 
 
+def check_commands(spec: str) -> None:
+    # Parse only: no mutation, no clean-tree check, no writes. Reads master's
+    # committed copy, the same source the push gate reads the header from.
+    review_commands(git('show', f'master:{spec}') + '\n')
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('ticket')
+    parser.add_argument('--check', action='store_true',
+                        help='only parse the 重現： lines of master:<ticket>')
     args = parser.parse_args()
     try:
-        close_reproduced(args.ticket)
+        if args.check:
+            check_commands(args.ticket)
+        else:
+            close_reproduced(args.ticket)
     except DirtyTree as error:
         print(f'拒絕：{error}', file=sys.stderr)
         return 3

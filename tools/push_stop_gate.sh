@@ -303,6 +303,39 @@ esac
 # append to this file themselves, so it makes `git status` permanently
 # non-empty. A second entry needs a new ruling, not an edit.
 STOP_DIRTY_EXEMPT=('.scratch/rule-hits.log')
+# `issues/382`: a review leg handing over `needs-close` must have `重現：` lines
+# that `close_reproduced.py` can parse. The leg is still alive and can fix the
+# line; the headless close turn that finds it later cannot. Bounded by its own
+# counter and released with a note, so the close side falls back to today's way.
+if [ "$STAGE" = 'review' ] && [ "$STATUS" = 'needs-close' ] &&
+    [ -x "$REPO/tools/close_reproduced.py" ]; then
+    REPRO_COUNTER="$STATE_DIR/$KEY.repro-count"
+    if REPRO_ERR="$("$REPO/tools/close_reproduced.py" --check "$TICKET" 2>&1 >/dev/null)"; then
+        :
+    else
+        mkdir -p "$STATE_DIR" 2>/dev/null || true
+        REPRO_COUNT=$(( $(cat "$REPRO_COUNTER" 2>/dev/null || echo 0) + 1 ))
+        printf '%s' "$REPRO_COUNT" > "$REPRO_COUNTER"
+        if [ "$REPRO_COUNT" -gt "$MAX_BLOCKS" ]; then
+            if [ "$REPRO_COUNT" -eq $(( MAX_BLOCKS + 1 )) ]; then
+                note 'released:repro-unparseable' "$REPRO_COUNT"
+            fi
+        else
+            note 'block:repro-unparseable' "$REPRO_COUNT"
+            REASON="$TICKET 的「重現：」行 close_reproduced.py 解析不過：
+
+$REPRO_ERR
+
+「重現：」行用 shlex.split 解析、不經 shell：不能用 \$'…'、不能多行、
+要以 ./tools/mutate.sh 開頭；改好再 commit。（第 $REPRO_COUNT 次，上限 $MAX_BLOCKS 次）"
+            PY_BIN="$REPO/.venv/bin/python"
+            [ -x "$PY_BIN" ] || PY_BIN=python3
+            "$PY_BIN" -c 'import json,sys; print(json.dumps({"decision":"block","reason":sys.argv[1]}, ensure_ascii=False))' "$REASON"
+            exit 0
+        fi
+    fi
+fi
+
 DIRTY="$(git -C "$REPO" status --porcelain 2>/dev/null || true)"
 for _exempt in "${STOP_DIRTY_EXEMPT[@]}"; do
     DIRTY="$(printf '%s\n' "$DIRTY" | grep -v -- "$_exempt" || true)"
