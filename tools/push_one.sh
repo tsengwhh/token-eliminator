@@ -204,8 +204,7 @@ fi
 if [ "${CLAUDE_PUSH_DETACHED:-0}" != 1 ] && [ "${CLAUDE_PUSH_DRIVER_CHILD:-0}" != 1 ] \
         && [ "$CHAIN_LEG" -le 1 ] && [ "$DRY_RUN" -eq 0 ] && [ "$FOREGROUND" -eq 0 ]; then
     mkdir -p "$STATE_DIR" || die "開不了狀態目錄：$STATE_DIR"
-    SHELL_RUN_ID="${CLAUDE_PUSH_DETACHED_RUN_ID:-push-$(date +%Y%m%dT%H%M%S)-$$}"
-unset CLAUDE_PUSH_DETACHED_RUN_ID
+    SHELL_RUN_ID="push-$(date +%Y%m%dT%H%M%S)-$$"
     RUN_KEY="$(printf '%s' "$SHELL_RUN_ID" | tr '/.' '--')"
     RUN_LOG="$STATE_DIR/$RUN_KEY.out"
     HANDOFF="$STATE_DIR/$RUN_KEY.handoff"
@@ -713,7 +712,10 @@ BASE="$(git -C "$REPO" rev-parse master)"
 #     (`push-lifecycle/issues/01`'s review). The bound is meant to be per run.
 #   - `Actor:` records who did a stage, and a one-shot session has no slot to
 #     name -- the run is the only identity it has (`issues/02`, P1).
-RUN_ID="push-$(date +%Y%m%dT%H%M%S)-$$"
+# A detached body keeps the id its shell already printed to the caller; a
+# chain continuation must not inherit it, hence the unset.
+RUN_ID="${CLAUDE_PUSH_DETACHED_RUN_ID:-push-$(date +%Y%m%dT%H%M%S)-$$}"
+unset CLAUDE_PUSH_DETACHED_RUN_ID
 
 # `session-workflow/issues/146`: derived from ticket + run, not chosen by the
 # leg itself. A leg killed mid-work (TERM, no Stop hook, nothing routed) leaves
