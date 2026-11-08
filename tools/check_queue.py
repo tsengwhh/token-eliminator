@@ -337,6 +337,52 @@ def draft_tickets() -> list[str]:
     ]
 
 
+def _ready_ticket_texts() -> list[tuple[Path, str]]:
+    out = []
+    for path in ISSUES:
+        if ticket_status(path) != 'ready-for-agent':
+            continue
+        try:
+            out.append((path, path.read_text(encoding='utf-8', errors='replace')))
+        except OSError:
+            pass
+    return out
+
+
+def _header_raw(text: str, key: str) -> str:
+    for line in text.splitlines()[3:]:
+        if not line.strip():
+            break
+        if line.startswith(key + ':'):
+            return line[len(key) + 1:].strip()
+    return ''
+
+
+def unrecognised_priority_tickets() -> list[str]:
+    """`issues/380`: `ready-for-agent` tickets whose `Priority:` the dispatcher
+    cannot rank (it counts them as 中). Warning only."""
+    out = []
+    for path, text in _ready_ticket_texts():
+        head = _header_raw(text, 'Priority').lstrip('*').lstrip().lower()
+        if head and not head.startswith(('高', 'high', '中', 'med', '低', 'low')):
+            out.append(str(path.relative_to(REPO)))
+    return out
+
+
+def dangling_after_tickets() -> list[tuple[str, str, str]]:
+    """`issues/380`: `After:` naming a missing or `wontfix` ticket in the same
+    feature -- it would never be dispatched. Warning only."""
+    out = []
+    for path, text in _ready_ticket_texts():
+        for number in [n.strip() for n in _header_raw(text, 'After').split(',') if n.strip()]:
+            other = next(iter(sorted(path.parent.glob(f'{number}-*.md'))), None)
+            if other is None:
+                out.append((str(path.relative_to(REPO)), number, '找不到'))
+            elif ticket_status(other) == 'wontfix':
+                out.append((str(path.relative_to(REPO)), number, 'wontfix'))
+    return out
+
+
 def uncommitted_open_tickets() -> list[str]:
     """Open tickets git has never seen, which only this tree can therefore read.
 
@@ -546,6 +592,11 @@ def main() -> int:
         for rel in drafts:
             print(f'  - {rel}')
         print('  寫完內容之後把 Status: draft 改成 needs-triage / ready-for-agent（issues/39）。')
+
+    for rel in unrecognised_priority_tickets():
+        print(f'warning: Priority 認不出來，派工當作「中」：{rel}')
+    for rel, number, why in dangling_after_tickets():
+        print(f'warning: After 指向 {number}（{why}），這張票不會被派：{rel}')
 
     uncommitted = uncommitted_open_tickets()
     if uncommitted:

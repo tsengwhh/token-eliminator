@@ -1404,7 +1404,7 @@ class DispatchRow:
     """One `ready-for-agent` ticket's classification. `kind` is `ok`,
     `undeclared` (no `Touches:`, uncertain), `clash` (overlaps `blocker`) or
     `fastlane` (`Owner: decider`: the decider handles it, never offered a command;
-    `issues/242`), or `fastlane-active` (the default `.worktrees/fix-N`
+    `issues/242`), or `after` (an `After:` ticket has not landed; `blocker[0]`), or `fastlane-active` (the default `.worktrees/fix-N`
     directory exists; still no command)."""
     ticket: object
     kind: str
@@ -1423,17 +1423,68 @@ class DispatchPlan:
     rows: tuple[DispatchRow, ...] = ()
 
 
+_LANDED = ('needs-review', 'needs-close', 'resolved')
+
+
+def header_value(text: str, key: str) -> str:
+    """Raw `Key: value` from the ticket header block (line 4 on, to the first
+    blank line -- the same rule as `touches.declared`); '' when absent."""
+    for line in text.splitlines()[3:]:
+        if not line.strip():
+            break
+        if line.startswith(key + ':'):
+            return line[len(key) + 1:].strip()
+    return ''
+
+
+def priority_rank(value: str) -> int:
+    """`issues/380`: 高/high 0, 中/med 1, 低/low 2; anything else counts as 中."""
+    head = value.lstrip().lstrip('*').lstrip().lower()
+    if head.startswith(('高', 'high')):
+        return 0
+    if head.startswith('低') or head.startswith('low'):
+        return 2
+    return 1
+
+
+def after_numbers(value: str) -> list[str]:
+    return [n.strip() for n in value.split(',') if n.strip()]
+
+
+def _after_blocker(ticket, tickets: list, text: str) -> str | None:
+    """Path of the first `After:` ticket that has not landed, else None."""
+    feature_dir = ticket.full_path.rsplit('/', 1)[0] + '/'
+    for number in after_numbers(header_value(text, 'After')):
+        other = next((t for t in tickets if t.full_path.startswith(feature_dir)
+                      and Path(t.full_path).name.split('-', 1)[0] == number), None)
+        if other is None:
+            return feature_dir + number
+        if other.status not in _LANDED:
+            return other.full_path
+    return None
+
+
 def dispatch_plan(tickets: list, runs: list[PushRun] | None, *, repo: Path = REPO,
                   cap: int | None = None, state: Path | None = None,
-                  ticket_owners: dict[str, str | None] | None = None) -> DispatchPlan:
+                  ticket_owners: dict[str, str | None] | None = None,
+                  ticket_texts: dict[str, str] | None = None) -> DispatchPlan:
     """Classify `ready-for-agent` tickets. `tickets` need only `.full_path` and
     `.status`. Touches semantics come from `touches.py`, the same module
     `push_one.sh` gates on. `Owner: decider` tickets are not dropped but classified
     `fastlane` or `fastlane-active` regardless of Touches (`issues/242`, reversing `233`); `ok`,
     `undeclared` and `clash` only ever hold `Owner: push` tickets.
     `ticket_owners`, when supplied, is the caller's complete Owner snapshot;
-    otherwise read the working tree as the board does."""
+    otherwise read the working tree as the board does. `ticket_texts` is the same
+    for ticket contents (`Priority:` orders rows, `After:` gates them; `issues/380`)."""
     import touches
+
+    def text_of(ticket) -> str:
+        if ticket_texts is not None:
+            return ticket_texts.get(ticket.full_path, '')
+        try:
+            return (repo / ticket.full_path).read_text(encoding='utf-8', errors='replace')
+        except OSError:
+            return ''
 
     if runs is None:
         return DispatchPlan(runs_known=False)
@@ -1460,6 +1511,11 @@ def dispatch_plan(tickets: list, runs: list[PushRun] | None, *, repo: Path = REP
             active = number is not None and (repo / '.worktrees' / f'fix-{number[1]}').is_dir()
             rows.append(DispatchRow(ticket, 'fastlane-active' if active else 'fastlane'))
             continue
+        text = text_of(ticket)
+        waiting = _after_blocker(ticket, tickets, text)
+        if waiting:
+            rows.append(DispatchRow(ticket, 'after', (waiting, '', '')))
+            continue
         mine = touches.declared(repo, ticket.full_path)
         if not mine:
             rows.append(DispatchRow(ticket, 'undeclared'))
@@ -1467,6 +1523,7 @@ def dispatch_plan(tickets: list, runs: list[PushRun] | None, *, repo: Path = REP
         clash = next(((other, a, b) for other, theirs in busy_declared.items()
                       for a in mine for b in theirs if touches.overlaps(a, b)), None)
         rows.append(DispatchRow(ticket, 'clash', clash) if clash else DispatchRow(ticket, 'ok'))
+    rows.sort(key=lambda row: priority_rank(header_value(text_of(row.ticket), 'Priority')))
     return DispatchPlan(runs_known=True, cap=cap, slots=slots, rows=tuple(rows))
 
 
@@ -1475,7 +1532,7 @@ def ticket_status_labels(tickets: list, runs: list[PushRun] | None,
     """Display labels shared by the snapshot and terminal (`issues/295`)."""
     busy = _in_flight_ticket_paths(runs or [])
     clashes = {row.ticket.full_path: row.blocker[0]
-               for row in plan.rows if row.kind == 'clash'}
+               for row in plan.rows if row.kind in ('clash', 'after')}
     labels = {}
     for ticket in tickets:
         label = ticket.status_text

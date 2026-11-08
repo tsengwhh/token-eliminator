@@ -20,6 +20,7 @@ description: 派工——派 PUSH 棒（push_one.sh 的 exit 碼、併發與預�
 - `exit 4`：這一票這一階段撞牆 `max_leg_hits` 次——要放它走，把票的 `Hits:` 改成 `0`，或明說加 `--override-hits`。
 - 一棒 Claude 的預算上限 $6；Codex 是 900 秒牆鐘。**排隊等 verify 鎖的時間也算在裡面。**
 - 鏈的續棒不受上限限制。
+- driver 派工順序：依 `Priority:` 高→中→低，同級照票號；認不出來當中。`After:` 指名的票落地（needs-review／needs-close／resolved）之前不派（看板「等 N 落地」）。
 - `Touches:` 和在飛的棒重疊的票，`push_driver` 先不派（看板「撞到 …」），那一棒放鎖後下一輪自動派——**不要手動把它停成 `parked` 等人放行。**
 
 ## 派工參數

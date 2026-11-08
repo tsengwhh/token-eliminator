@@ -761,7 +761,8 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
     tickets = _scan_tickets(repo)
     plan = board_model.dispatch_plan(
         tickets, runs, repo=repo, cap=cap, state=state,
-        ticket_owners={ticket.full_path: ticket.owner for ticket in tickets})
+        ticket_owners={ticket.full_path: ticket.owner for ticket in tickets},
+        ticket_texts={ticket.full_path: ticket.text for ticket in tickets})
     if not plan.runs_known:
         print('push_driver: 在飛的棒讀不到，不派')
         return []

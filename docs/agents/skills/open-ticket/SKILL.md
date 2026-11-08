@@ -16,7 +16,7 @@ description: 開票——把一件要做的事寫成實作端不必問就能做�
 
 1. `./tools/new_issue.sh <feature> <slug> [decider|push]` 配號建檔（原子的）。
    - 要派 PUSH 棒、或不是這個 turn 當場做 → `push`；這個 turn 當場派 subagent 做完（CLAUDE.md〈規格完整的票走快車道〉）→ `decider`。
-2. header（第 1–3 行機器讀）：`Status: ready-for-agent`、`Owner:`、`Stage: implement`；接著 `Priority:`（一句：為什麼現在、代價是什麼）、`Touches:`、`Agent:`（使用者有指定才寫；空著交給 `push_agent_weights`）、`Level:`、`Risk:`。
+2. header（第 1–3 行機器讀）：`Status: ready-for-agent`、`Owner:`、`Stage: implement`；接著 `Priority:`（開頭寫 `高`／`中`／`低`，driver 依它排派工順序，同級照票號；後面一句：為什麼現在、代價是什麼）、`After:`（依賴的票號；那張落地之前 driver 不派這張。Touches 只擋在飛的票，擋不住兩棒之間的）、`Touches:`、`Agent:`（使用者有指定才寫；空著交給 `push_agent_weights`）、`Level:`、`Risk:`。
 3. **前提查證**：你親手查過的事實——檔名與行號、現在的行為、實際輸出。實作端不會再查一次，這裡錯了整張票錯。
 4. **Decision**：每一個設計選擇都在這裡裁掉。實作端還要選的東西，就是會變成 `escalate` 的東西。
 5. **驗收條件**：
