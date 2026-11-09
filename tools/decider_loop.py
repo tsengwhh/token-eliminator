@@ -171,6 +171,13 @@ def run_round(processed: set[str], red_processed: set[str],
         elif '| Status: needs-review |' in line:
             prefix, status = 'review-', 'needs-review'
         elif '| Status: needs-close |' in line:
+            try:
+                first = (REPO / ticket).read_text(encoding='utf-8').splitlines()[0]
+            except (OSError, IndexError):
+                first = ''
+            if first.startswith('Status:') and first != 'Status: needs-close':
+                print(f'關票 {ticket}：已不是 needs-close（快照過時），略過', flush=True)
+                continue
             processed.add(line)
             process_change = any(t == 'CLAUDE.md' or t.startswith('docs/agents/')
                                  for t in touches_declared(REPO, ticket))
