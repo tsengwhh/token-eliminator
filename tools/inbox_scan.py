@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#: role: internal
+#: role: internal, lib
 """Print the open tickets addressed to one role, one per line.
 
 Routing lives entirely in a ticket's header: line 1 `Status:`, line 2 `Owner:`

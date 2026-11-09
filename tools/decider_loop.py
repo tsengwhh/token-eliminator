@@ -7,7 +7,9 @@ Remember whole inbox lines until they disappear. Failed reproduction starts one
 decider turn with the captured evidence; D1 handbacks and unhandled red trunks
 start turns directly. Failed closing starts a turn only once; subsequent close
 script retries require a changed fingerprint and CLOSE_RETRY_SECONDS elapsed,
-and never start another close turn. State is deliberately local to this process.
+and never start another close turn. Needs-info checks run on first appearance,
+then on fingerprint changes at most once per 1800 seconds. State is deliberately
+local to this process.
 """
 from __future__ import annotations
 
@@ -25,6 +27,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import decider_select
 from board_model import _trunk_facts, legs_tsv_path, trunk_state_dir
+from inbox_scan import header
 from inbox_wait import hits
 from repo_scope import repo_scope_id
 from session_role import _decider_holder
@@ -32,6 +35,7 @@ from touches import declared as touches_declared
 
 REPO = Path(__file__).resolve().parent.parent
 CLOSE_RETRY_SECONDS = 600
+INFO_RECHECK_SECONDS = 1800
 
 
 def runtime_dir() -> Path:
@@ -151,8 +155,38 @@ def handle_flake_alerts() -> None:
             print(f'trunk flake {node} ×{count}：已排一個回合', flush=True)
 
 
+def recheck_info(info_checks: dict[str, tuple[str, float]], verified: str | None) -> None:
+    waiting: dict[str, Path] = {}
+    closed: dict[Path, list[str]] = {}
+    for path in sorted(REPO.glob('.scratch/*/issues/*.md')):
+        with path.open(encoding='utf-8') as source:
+            status, owner = header(source.readline() + source.readline())
+        if status == 'needs-info' and owner == 'decider':
+            waiting[str(path.relative_to(REPO))] = path
+        if status in ('resolved', 'wontfix'):
+            closed.setdefault(path.parent, []).append(path.name.split('-', 1)[0])
+    for ticket in list(info_checks):
+        if ticket not in waiting:
+            del info_checks[ticket]
+    for ticket, path in waiting.items():
+        fingerprint = hashlib.sha256(
+            ((verified or '') + '\n' + '\n'.join(sorted(closed.get(path.parent, [])))).encode()
+        ).hexdigest()
+        now = time.monotonic()
+        previous = info_checks.get(ticket)
+        if previous is not None and (fingerprint == previous[0]
+                                     or now - previous[1] < INFO_RECHECK_SECONDS):
+            continue
+        info_checks[ticket] = (fingerprint, now)
+        start_turn('info-', f'事件：needs-info 恢復條件重查\n票：{ticket}\n'
+                   '只照票尾最後一個恢復條件表查表；條件成立就照表上寫的路由並 commit；'
+                   '不成立就什麼都不寫、不 commit、不 notify；需要新判斷就照以下邊界處理。\n'
+                   f'{HANDBACK_BOUNDARY}\n')
+
+
 def run_round(processed: set[str], red_processed: set[str],
-              failed_closes: dict[str, tuple[str, float]]) -> None:
+              failed_closes: dict[str, tuple[str, float]],
+              info_checks: dict[str, tuple[str, float]] | None = None) -> None:
     global _lease_held
     holder = _decider_holder()
     if holder is not None:
@@ -180,6 +214,7 @@ def run_round(processed: set[str], red_processed: set[str],
     if trunk['state'] == 'red':
         return
     red_processed.clear()
+    recheck_info(info_checks if info_checks is not None else {}, trunk.get('verified'))
     current = hits()
     processed.intersection_update(current)
     for line in list(failed_closes):
@@ -266,8 +301,9 @@ def main() -> int:
         processed: set[str] = set()
         red_processed: set[str] = set()
         failed_closes: dict[str, tuple[str, float]] = {}
+        info_checks: dict[str, tuple[str, float]] = {}
         while True:
-            run_round(processed, red_processed, failed_closes)
+            run_round(processed, red_processed, failed_closes, info_checks)
             if args.once or time.monotonic() >= deadline:
                 return 0
             time.sleep(max(0, min(args.interval, deadline - time.monotonic())))
