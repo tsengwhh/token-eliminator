@@ -480,7 +480,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f'QUEUE-archive.md: {result["row"]}')
     if result['unattributed']:
         print()
-        print('無主 branch（branch_slug 解析不出票號，不屬於這張票，不擋這次關票）：')
+        print('無主 branch（branch_slug 解析不出票號，算給每一張票，會擋這次關票）：')
         for commit in result['unattributed']:
             print(f'  [{commit.branch}] {commit.sha}')
     print()

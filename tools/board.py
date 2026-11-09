@@ -883,10 +883,11 @@ def dispatchable_lines(tickets: list, runs: list[PushRun] | None, *, repo: Path 
         return lines + ['  （在飛的棒讀不到，問不出空位與可派的票）']
     lines.append(f'  空位 {plan.slots}／上限 {plan.cap}')
     if plan.red:
-        return lines + ['  trunk 紅——綠之前不要派（issues/229）']
-    if not plan.rows:
-        return lines + ['  （沒有待派的票）']
-    for row in plan.rows:
+        lines.append('  trunk 紅——只派票頭有 Red: 的票（issues/389）')
+    rows = [row for row in plan.rows if row.kind != 'red-held']
+    if not rows:
+        return lines + ['  （沒有 Red: 票可派）' if plan.red else '  （沒有待派的票）']
+    for row in rows:
         path = row.ticket.full_path
         command = f'./tools/push_one.sh {path} implement'
         if row.kind == 'undeclared':
@@ -1102,7 +1103,7 @@ def render_pretty(snap: dict) -> list[str]:
     rows += [['快車道', path, ''] for path in dispatchable['fastlane']]
     rows += [['快車道進行中', path, ''] for path in dispatchable['fastlane_active']]
     if dispatchable['blocked_by_red']:
-        rows = [['trunk 紅', '綠之前不要派', '']]
+        rows.insert(0, ['trunk 紅', '只派票頭有 Red: 的票', ''])
     out += ['', '現在可以派', *_table(['分類', '票', '指令'], rows)]
     out += ['', '等你裁', *_table(['票', '狀態'],
                                    [[e['ticket'], board_status(e['status'])]

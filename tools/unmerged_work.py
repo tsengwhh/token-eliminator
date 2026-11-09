@@ -122,7 +122,11 @@ def unmerged_non_document_commits(repo: Path) -> list[UnmergedCommit]:
     """Return commits in worktree branches that are not reachable from master.
 
     A commit is non-document when at least one changed path is outside the
-    named document exemptions.  Failures are treated as an empty diagnostic;
+    named document exemptions. A three-dot diff first excludes branches with
+    no non-document changes of their own: `issues/395`'s `upkeep-377` merged
+    master into document-only work and wrongly blocked unrelated closures.
+    If that diff fails, retain the per-commit scan rather than skip the branch.
+    Failures are treated as an empty diagnostic;
     the caller's normal queue checks remain authoritative.
     """
     master = _git(repo, 'rev-parse', '--verify', 'master')
@@ -133,6 +137,11 @@ def unmerged_non_document_commits(repo: Path) -> list[UnmergedCommit]:
     for worktree, branch in _worktrees(repo):
         if branch == RELEASE_BRANCH:
             continue
+        branch_paths = _git(repo, 'diff', '--name-only', f'master...{branch}')
+        if branch_paths is not None and not any(
+            not is_document_path(path) for path in branch_paths.splitlines() if path
+        ):
+            continue  # No non-document work on the branch's own side.
         commits = _git(repo, 'rev-list', f'{master}..{branch}')
         if commits is None:
             continue

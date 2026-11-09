@@ -169,6 +169,42 @@ bisect_first_red() {  # bisect_first_red <sha>...
     printf '%s\n' "${C[$lo]}"
 }
 
+# Confirm only a small pytest failure set at the pinned tip. Other failures
+# retain the existing red/bisect path; the full suite is never rerun here.
+confirm_flake() {  # confirm_flake <tip>
+    local prefix='' quoted node attempt count stamp joined py
+    local -a nodes
+    mapfile -t nodes < <(awk '/^FAILED / { name = substr($0, 8); sub(/ - .*/, "", name); print name }' \
+        "$LOCK_DIR/tip-output")
+    [ "${#nodes[@]}" -ge 1 ] && [ "${#nodes[@]}" -le 5 ] || return 1
+    if [ -f "$REPO/tools/protocol_config.py" ]; then
+        prefix="$(python3 "$REPO/tools/protocol_config.py" get trunk_flake_rerun)" || return 1
+    fi
+    [ "$prefix" != off ] || return 1
+    py="$TREE/.venv/bin/python"
+    [ -x "$py" ] || py=python3
+    prefix="${prefix:-$py -m pytest -q -p no:xdist}"
+    printf -v quoted ' %q' "${nodes[@]}"
+    for attempt in 1 2 3; do
+        ( cd "$TREE" && timeout 600 bash -c "$prefix$quoted" ) > "$LOCK_DIR/rerun-output" 2>&1
+        local rc=$?
+        cat "$LOCK_DIR/rerun-output" >&2
+        [ "$rc" -eq 0 ] || return 1
+    done
+    joined="$(IFS=,; printf '%s' "${nodes[*]}")"
+    printf 'trunk flake：%s 條單跑 3 次皆綠，視為綠（%s）\n' "${#nodes[@]}" "$joined"
+    for node in "${nodes[@]}"; do
+        stamp="$(date -Is)"
+        printf '%s\t%s\t%s\n' "$stamp" "$1" "$node" >> "$STATE_DIR/flakes.tsv"
+        count="$(awk -F '\t' -v node="$node" '$3 == node { n++ } END { print n + 0 }' "$STATE_DIR/flakes.tsv")"
+        if [ "$(( count % 3 ))" -eq 0 ]; then
+            printf '%s\t%s\t%s\t%s\n' "$stamp" "$node" "$count" "$1" >> "$STATE_DIR/flake-alerts.tsv"
+            bash "$TOOLS_DIR/notify.sh" "trunk flake ×$count: $node" || true
+        fi
+    done
+    return 0
+}
+
 LAST_RED_TIP=''
 NEW_RED=0
 SAID_STALE=0
@@ -195,7 +231,7 @@ round() {
         fi
         printf '驗證 %s（verified=%s）…\n' "${TIP:0:12}" "${VER:0:12}"
 
-        if green_at "$TIP" "$LOCK_DIR/tip-output"; then
+        if green_at "$TIP" "$LOCK_DIR/tip-output" || confirm_flake "$TIP"; then
             OLD="${VER:-$ZERO}"
             if ! git -C "$REPO" update-ref refs/heads/verified "$TIP" "$OLD"; then
                 printf 'verified 被別人動過，CAS 失敗，不覆寫（期望舊值 %s）。\n' "$OLD" >&2

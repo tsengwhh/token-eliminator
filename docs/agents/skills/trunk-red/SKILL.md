@@ -9,14 +9,15 @@ description: trunk 紅（trunk_verify 報紅、看板「✗ trunk 紅」、使�
 在 [`integration.md`](../../integration.md)〈master 紅了〉；這份是**怎麼做**。
 各 agent 的 skill 目錄用相對 symlink 指到這個目錄（`issues/320`）。
 
-**完成的判準：看板的紅已有人接（一張未結票的票頭有 `Red: <culprit 前 7 碼>`），而且 `./tools/services.sh status` 的 `trunk_verify` 是「活著」。**
+**完成的判準：紅燈已消退，或看板的紅已有人接（一張未結票的票頭有 `Red: <culprit 前 7 碼>`）；而且 `./tools/services.sh status` 的 `trunk_verify` 是「活著」。**
 
 ## 步驟
 
-1. **查表**：`./tools/trunk_red_report.py`——印出 culprit、紅的測試、失敗輸出的區段、culprit 動了哪些檔，以及紅的測試單跑 3 次的 exit code（`--reruns N` 改次數）。
+1. **查表**：驗證者已自動確認的 `trunk flake` 走綠燈分支，機制與紀錄見 [`integration.md`](../../integration.md)〈預設路徑〉，單跑設定見 [`protocol-config.md`](../../protocol-config.md) 的 `trunk_flake_rerun`。確認未通過或未啟用時仍可能報紅，收到紅燈才繼續本程序。
+   跑 `./tools/trunk_red_report.py`——印出 culprit、紅的測試、失敗輸出的區段、culprit 動了哪些檔，以及紅的測試單跑 3 次的 exit code（`--reruns N` 改次數）。若印「沒有紅」，直接到第 4 步確認驗證者存活。
 2. **判定**：
    - culprit 只動文件與票 → 先懷疑 flake（bisect 只停在第一個紅的 commit，不代表那個 commit 弄壞了什麼）。
-   - 單跑 3 次都綠 → **負載下的 flake**，從失敗輸出找根因。常見形狀：測試裡的短逾時在平行負載下被吃掉；起子行程後還沒 exec 就去讀它的狀態。
+   - 單跑 3 次都綠 → **可能是負載下的 flake**，從失敗輸出找根因。報告單跑的是主樹，不等同驗證者在固定 tip 的自動確認，不能據此手動推進 `verified`。常見形狀：測試裡的短逾時在平行負載下被吃掉；起子行程後還沒 exec 就去讀它的狀態。
    - 單跑也紅 → 真的紅：culprit 就是它，票的 Decision 是修或 revert。
 3. **開票**：`./tools/new_issue.sh <feature> <slug> push`，填：
    - `Red: <culprit 前 7 碼>`（看板「有人接」與紅燈期間派工只認這個票頭；內文提到 culprit 不算）。

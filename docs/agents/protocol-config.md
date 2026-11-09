@@ -40,6 +40,7 @@
 | `exit_code_commands` | `pipeline_guard.py` | **以 exit code 為答案的指令**。判斷看的是指令所在的位置，不是字有沒有出現，所以 `rg pytest tools/ \| head` 會放行。有兩個保留鍵：`bare`（指令本身，例如 `pytest`）和 `scripts`（腳本名）；**其他每個鍵都是指令名，值是它的子指令**（例如 `make` → `verify`） | `make: verify/test-backend`、`git: merge`、`npm: test`、`bare: pytest`、`scripts:` 三支工具名 <!-- default: {"make":["verify","test-backend"],"git":["merge"],"npm":["test"],"bare":["pytest"],"scripts":["needs_reverify.sh","close_ticket.sh","push_one.sh"]} --> |
 | `worktree_links` | `new_worktree.sh` | 新 worktree 要從主樹借用哪些被 gitignore 的路徑，以及**借不到時會怎樣**（這句話會印給人看） | `.venv`、`frontend/node_modules` |
 | `domain_doc_note` | `session_start_brief.sh` | 開場時對 decider 說的那一句話：領域規則書在哪裡、什麼時候才需要讀 | 指向 `COACH.md` 的那一句 |
+| `trunk_flake_rerun` | `trunk_verify.sh` | 紅的測試 1–5 條時的單跑指令前綴；設 `off` 關掉確認 | `.venv/bin/python -m pytest -q -p no:xdist` |
 | `premerge_fast_checks` | `integrate.sh --post-merge` | 字串清單，每一條是一行 shell 指令。在 worktree 裡 merge master 之後、`--ff-only` 之前執行（輸掉 race 重試時也會再跑一次）。**只要有一條失敗，就 exit 12、master 不動，並印出是哪一條。** 這裡放**秒級**的靜態檢查（lint、typecheck），不要放全套測試（`issues/237`）；全套仍由合併後的驗證者跑 | 無（空清單，行為不變） |
 | `premerge_related_tests` | `integrate.sh --post-merge` | 布林值。設成 `true` 時，會在 `--ff-only` 之前用 `related_tests.py` 找出「有提到被改模組的測試」和新增檔案相關的盤點型測試，扣掉呼叫端指令裡已經包含的檔案，再到 worktree 裡跑；紅了就 exit 12、master 不動。worktree 裡沒有 `tests/` 或 `.venv/bin/python` 時直接略過。設成 `false` 則整段略過（`issues/278`） | `true` <!-- default: true --> |
 | `max_concurrent` | `push_one.sh` | PUSH 同時最多可以有幾棒在飛（`issues/91`）。**這個數字不是從任何消費者的 `make verify` 秒數推算出來的**（`issues/149`：舊的推導用錯了秒數，改正後才發現這個現象根本量不到）。它保護的是這台機器的負載，以及同時跑 N 棒的 API 成本。`CLAUDE_PUSH_MAX_CONCURRENT` 永遠優先於這個鍵 | `3` |
@@ -47,9 +48,9 @@
 | `max_leg_hits` | `board.py`、`push_one.sh`（手動派工同一個判準，`exit 4`） | 一張票最多允許幾棒撞牆（沒有併回）（`issues/152`；門檻是依 `issues/176` 的回測改的）。**這個值是人挑的**：只撞牆一次的四張票平均花 $11.7，全都在界限內結案；連續撞兩次才是訊號（`170` 撞了五次、`166` 撞了三次，門檻設 2 會分別在第 3 棒攔下，約省下 $18／$23） | `2` |
 | `max_ticket_cost_usd` | `board.py` | 一張票累計成本的上限，單位美金（`issues/152`）。**這個值是人挑的，沿用改制前的舊數字，沒有重新推導** | `30.0` |
 
-`domain_doc_note`、`max_concurrent`、`worktree_links`、`premerge_fast_checks` 這四個鍵只有 shell 端會讀，
+`domain_doc_note`、`max_concurrent`、`worktree_links`、`premerge_fast_checks`、`trunk_flake_rerun` 這五個鍵只有 shell 端會讀，
 讀法是 `protocol_config.py get <key>`。shell 介面只能用鍵名查詢，程式裡沒有預設值可以讓這個守衛拿來比對，
-所以這四列刻意只檢查鍵名，不加 Python 預設值的標記。
+所以這五列刻意只檢查鍵名，不加 Python 預設值的標記。
 
 **設了 `verify_prefilter_words` 的 repo，會失去 `pipeline_guard.sh` 的便宜前置過濾。**
 那支 shell 不會去 parse JSON，因為那等於多一份解析器，而它存在的理由正是避免 spawn python。

@@ -1402,6 +1402,7 @@ def _max_concurrent() -> int:
 @dataclass(frozen=True)
 class DispatchRow:
     """One `ready-for-agent` ticket's classification. `kind` is `ok`,
+    `red-held` (trunk red and no header `Red:`),
     `undeclared` (no `Touches:`, uncertain), `clash` (overlaps `blocker`) or
     `fastlane` (`Owner: decider`: the decider handles it, never offered a command;
     `issues/242`), or `after` (an `After:` ticket has not landed; `blocker[0]`), or `fastlane-active` (the default `.worktrees/fix-N`
@@ -1472,7 +1473,7 @@ def dispatch_plan(tickets: list, runs: list[PushRun] | None, *, repo: Path = REP
     `.status`. Touches semantics come from `touches.py`, the same module
     `push_one.sh` gates on. `Owner: decider` tickets are not dropped but classified
     `fastlane` or `fastlane-active` regardless of Touches (`issues/242`, reversing `233`); `ok`,
-    `undeclared` and `clash` only ever hold `Owner: push` tickets.
+    `undeclared`, `clash` and `red-held` only ever hold `Owner: push` tickets.
     `ticket_owners`, when supplied, is the caller's complete Owner snapshot;
     otherwise read the working tree as the board does. `ticket_texts` is the same
     for ticket contents (`Priority:` orders rows, `After:` gates them; `issues/380`)."""
@@ -1511,6 +1512,9 @@ def dispatch_plan(tickets: list, runs: list[PushRun] | None, *, repo: Path = REP
             rows.append(DispatchRow(ticket, 'fastlane-active' if active else 'fastlane'))
             continue
         text = text_of(ticket)
+        if red and not header_value(text, 'Red'):
+            rows.append(DispatchRow(ticket, 'red-held'))
+            continue
         waiting = _after_blocker(ticket, tickets, text)
         if waiting:
             rows.append(DispatchRow(ticket, 'after', (waiting, '', '')))
@@ -1871,7 +1875,9 @@ def snapshot(*, repo: Path = REPO, now: float, runtime: Path | None = None,
                   'agent': run.agent, 'model': run.model, 'progress': run.progress} for run in flying]
     groups: dict[str, list] = {'ok': [], 'uncertain': [], 'clash': [], 'fastlane': [], 'fastlane_active': [],
                                 'after': []}
-    for row in (() if plan.red else plan.rows):  # issues/389: rows exist while red; the board stays "blocked"
+    for row in plan.rows:
+        if row.kind == 'red-held':
+            continue
         if row.kind == 'clash':
             blocker, mine, theirs = row.blocker
             groups['clash'].append({'ticket': row.ticket.full_path, 'blocker': blocker,
