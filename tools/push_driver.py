@@ -777,10 +777,22 @@ def _dead_leg_branch(repo: Path, rel: str,
     return branch if ahead.isdigit() and int(ahead) > 0 else ''
 
 
+def _dispatch_queue(rows, unclaimed_items, texts) -> list[tuple[str, str]]:
+    """Priority first, then review before implement, then ticket path (issues/394)."""
+    items = [(row.ticket.full_path, 'implement') for row in rows
+             if row.kind == 'ok' and row.ticket.owner == 'push']
+    items.extend(unclaimed_items)
+    return sorted(items, key=lambda item: (
+        board_model.priority_rank(board_model.header_value(texts.get(item[0], ''), 'Priority')),
+        0 if item[1] == 'review' else 1,
+        item[0],
+    ))
+
+
 def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
                    state: Path | None = None,
                    push_one: Path | None = None) -> list[tuple[str, subprocess.Popen]]:
-    """One round: rescue candidates, then ready work, then broken chains.
+    """One round: rescue candidates, then ready work and reviews by priority.
     Starts `push_one.sh <ticket> <stage> --agent A` up to the free slots, and does
     NOT wait: the (ticket, Popen) pairs go back for `reap()` to collect.
 
@@ -878,55 +890,26 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
             taken.extend(mine)
             started.append((rel, proc))
 
-    def start_ready() -> None:
-        for row in plan.rows:
-            if len(started) >= plan.slots:
-                break
-            rel = row.ticket.full_path
-            if rel in rescue_tickets or row.kind != 'ok' or row.ticket.owner != 'push':
-                continue
-            if plan.red and not board_model.header_value(row.ticket.text, 'Red'):
-                continue
-            agent = _agent(repo, rel, row.ticket.text, records=push_records)
-            chosen = agent
-            agent = None if agent is None else usable(rel, agent)
-            if agent is None:
-                continue
-            mine = touches.declared(repo, rel)
-            if any(touches.overlaps(a, b) for a in mine for b in taken):
-                continue  # would edit what a leg started this round edits
-            command = ['bash', str(script), rel, 'implement', '--agent', agent]
-            if agent != chosen:
-                command.append('--override-agent')  # issues/383: the header names the paused agent
-            began = time.time()
-            try:
-                env = _driver_env(previous_branch=_dead_leg_branch(repo, rel, push_records))
-                proc = subprocess.Popen(command, cwd=repo, env=env,
-                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            except (OSError, subprocess.SubprocessError) as exc:
-                print(f'push_driver: {rel} 起不來：{exc}')
-                continue
-            _STARTED_AT[proc.pid] = began
-            taken.extend(mine)
-            started.append((rel, proc))
-
-    for start in (start_rescues, start_ready):
-        start()
-    # `issues/331`: ready rows first; whatever slots remain go to broken
-    # chains (`unclaimed()`), which `--watch` used to never look at. Only
-    # `needs-review`: a draft/parked ticket with Owner push is not a broken chain.
+    start_rescues()
+    # issues/394 supersedes issues/331's ready-first rule: one priority queue,
+    # review first at equal priority. Only needs-review is a broken chain.
     items = [item for item in unclaimed(header_reader=header_of, tickets=sorted(texts),
                                         push_runs=lambda: runs)
              if header_of(item[0]).get('Status') == 'needs-review']
+    reviews = _dispatchable_unclaimed(items, header_of, _route_to_decider)
+    rows = [row for row in plan.rows if row.ticket.full_path not in rescue_tickets]
     now = time.time()
-    for rel, stage in _dispatchable_unclaimed(items, header_of, _route_to_decider):
+    for rel, stage in _dispatch_queue(rows, reviews, texts):
         if len(started) >= plan.slots:
             break
-        if _recently_finished(rel, now):
+        if stage != 'implement' and _recently_finished(rel, now):
             continue
         if plan.red and not board_model.header_value(texts.get(rel, ''), 'Red'):
             continue
-        agent = _agent_for(rel, push_records, header_of(rel))
+        if stage == 'implement':
+            agent = _agent(repo, rel, texts.get(rel, ''), records=push_records)
+        else:
+            agent = _agent_for(rel, push_records, header_of(rel))
         chosen = agent
         agent = None if agent is None else usable(rel, agent)
         if agent is None:
@@ -936,7 +919,7 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
             continue
         command = ['bash', str(script), rel, stage, '--agent', agent]
         if agent != chosen:
-            command.append('--override-agent')  # issues/383 unclaimed
+            command.append('--override-agent')  # issues/383: paused header agent
         began = time.time()
         try:
             proc = subprocess.Popen(command, cwd=repo, env=_driver_env(
