@@ -1,15 +1,15 @@
 ---
 name: trunk-red
-description: trunk 紅（trunk_verify 報紅、看板「✗ trunk 紅」、使用者貼來紅燈報告、Stop 閘門說 trunk red）時，判定 flake 或真紅、開票指名 culprit、確認驗證者存活。
+description: trunk 紅（trunk_verify 報紅、看板「✗ trunk 紅」、使用者貼來紅燈報告、Stop 閘門說 trunk red）或收到累積 flake 告警時，判定 flake 或真紅、開票或更新既有票、確認驗證者存活。
 ---
 
 # trunk 紅：判定與開票
 
-`trunk_verify.sh --watch` 報紅之後，裁決端照這份做。規則（只有驗證者報、只有裁決端開票、各棒不修別人的紅）
+`trunk_verify.sh --watch` 報紅之後，裁決端照這份做；收到累積 flake 告警則直接走文末的告警分支。規則（只有驗證者報、只有裁決端開票、各棒不修別人的紅）
 在 [`integration.md`](../../integration.md)〈master 紅了〉；這份是**怎麼做**。
 各 agent 的 skill 目錄用相對 symlink 指到這個目錄（`issues/320`）。
 
-**完成的判準：紅燈已消退，或看板的紅已有人接（一張未結票的票頭有 `Red: <culprit 前 7 碼>`）；而且 `./tools/services.sh status` 的 `trunk_verify` 是「活著」。**
+**完成的判準：紅燈已消退，或看板的紅已有人接（一張未結票的票頭有 `Red: <culprit 前 7 碼>`）；flake 告警則已開票或在既有未結票追加次數並提交；兩個分支都須確認 `./tools/services.sh status` 的 `trunk_verify` 是「活著」。**
 
 ## 步驟
 
@@ -35,3 +35,4 @@ description: trunk 紅（trunk_verify 報紅、看板「✗ trunk 紅」、使�
 開票前先找未結票的內文是否已含這個 node id：有就只在那張票底部追加一行累積次數並提交；
 沒有才開新票。這個分支不必跑 bisect 或再判定，沿用第 3 步的 flake 驗收與「明確不要做的」。
 告警中的最近 tip 是紀錄線索；綠燈告警開的票無須填 `Red:`（該欄位只供當前紅燈的 culprit）。
+完成開票或追加次數後，照第 4 步提交與確認驗證者存活。告警的排程、成功與重試語意見 [`integration.md`](../../integration.md)〈預設路徑〉。
