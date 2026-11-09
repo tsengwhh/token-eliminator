@@ -18,7 +18,7 @@ description: 派工——派 PUSH 棒（push_one.sh 的 exit 碼、併發與預�
 - **`push_one.sh` 會立刻回傳 run id，棒在背景獨立執行，關掉 session 不影響它；要同步看輸出用 `--foreground`。**拒派（exit 2/3/5/9…）仍同步回傳原本的 exit 碼。
 - **併發上限預設 3**（`CLAUDE_PUSH_MAX_CONCURRENT` 可覆寫），超過 `exit 3`。
 - `exit 5`：implement 票缺前提查證標題；標題格式與路由時的共用閘門見 [open-ticket](../open-ticket/SKILL.md) 步驟 3。
-- `exit 9`：明給的 `--agent` 與票頭 `Agent:` 不符；明說要覆寫用 `--override-agent`。沒給 `--agent`、票頭也空著時用 `push_agent_weights`，與 driver 相同。
+- `exit 9`：明給的 `--agent` 與票頭 `Agent:` 不符；明說要覆寫用 `--override-agent`。
 - **driver 收到 exit 5／9**：把票交回 `needs-triage / decider`，保留 `Stage:`，票尾附「派工被拒」與原因並提交；其他非零 exit 照舊只印 log。手派只回傳拒絕碼，不會自動改票。裁決端讀拒絕原因後，依 `decide` 裁定補查證、修正標題或 Agent／明示覆寫，再路由；不要原樣重派。
 - `exit 10`：權重選擇沒有可用的 agent；stderr 列出排除理由，明說要指定用 `--agent claude|codex`。
 - `exit 2`：同一票同一階段已經有人在跑。
@@ -31,7 +31,7 @@ description: 派工——派 PUSH 棒（push_one.sh 的 exit 碼、併發與預�
 
 ## 派工參數
 
-- `--agent` 由使用者指定時照指定；手動 `push_one.sh` 沒給時讀票頭，票頭也空著時用 `push_agent_weights`，與 driver 相同。driver 在票頭 `Agent:` 空著時先繼承同票上一棒，否則由 `push_agent_weights` 依權重與額度選（`tools/agent_pick.py`）。選到的 agent 停派中或額度低於 `decider_min_quota_percent` 時，driver 這一棒改派 `push_agent_weights` 裡下一個有額度的；票頭不改。手動 `push_one.sh --agent X` 照指定，不改派。
+- `--agent` 由使用者指定時照指定；手動 `push_one.sh` 沒給時讀票頭，票頭也空著時用 `push_agent_weights`，與 driver 相同；要先看會選到誰與理由，加 `--dry-run`。driver 在票頭 `Agent:` 空著時先繼承同票上一棒，否則由 `push_agent_weights` 依權重與額度選（`tools/agent_pick.py`）。選到的 agent 停派中或額度低於 `decider_min_quota_percent` 時，driver 這一棒改派 `push_agent_weights` 裡下一個有額度的；票頭不改。手動 `push_one.sh --agent X` 照指定，不改派。
 - `--model` 按階段與票頭 `Level:` 自動給值；**Fable 不派任何一棒**。
 - 成本或牆鐘逼近上限就是票太大：下次切小，不要調高預算。
 
