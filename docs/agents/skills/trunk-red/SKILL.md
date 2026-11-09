@@ -27,3 +27,11 @@ description: trunk 紅（trunk_verify 報紅、看板「✗ trunk 紅」、使�
    - 明確不要做的：retry／rerun 外掛、`flaky` 標記、調平行參數。
 4. **提交與確認存活**：`check_queue.py && git add <票> && git commit ...`，然後 `./tools/services.sh status` 確認 `trunk_verify` 活著；沒在跑才執行 `./tools/services.sh start`。watch 報紅後會繼續等 master 前進。
 5. **交給派工器**：修紅的票不必等綠燈才派；紅燈期間的派工條件見 [`integration.md`](../../integration.md)〈自動派工〉。下一個 tip 驗綠後恢復一般派工。
+
+## flake 告警（decider_loop 的 `flake-` 回合）
+
+驗證者已確認為 flake；收到累積告警後，直接照第 3 步開 flake 票。
+前提查證貼同一 verifier state 目錄 `flakes.tsv` 裡該 node id 的各行，票內文含完整 node id。
+開票前先找未結票的內文是否已含這個 node id：有就只在那張票底部追加一行累積次數並提交；
+沒有才開新票。這個分支不必跑 bisect 或再判定，沿用第 3 步的 flake 驗收與「明確不要做的」。
+告警中的最近 tip 是紀錄線索；綠燈告警開的票無須填 `Red:`（該欄位只供當前紅燈的 culprit）。

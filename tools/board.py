@@ -157,6 +157,7 @@ from board_model import (  # noqa: E402,F401  -- re-export: `board.X` keeps work
     read_rule_hits,
     _INBOX_STATUSES,
     _trunk_facts,
+    trunk_state_dir,
     red_handler,
     paused_until_path,
     read_paused_until,

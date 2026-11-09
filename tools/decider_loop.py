@@ -24,7 +24,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import decider_select
-from board_model import _trunk_facts, legs_tsv_path
+from board_model import _trunk_facts, legs_tsv_path, trunk_state_dir
 from inbox_wait import hits
 from repo_scope import repo_scope_id
 from session_role import _decider_holder
@@ -46,7 +46,7 @@ HANDBACK_BOUNDARY = (
 )
 
 
-def start_turn(prefix: str, content: str) -> None:
+def start_turn(prefix: str, content: str) -> bool:
     events = runtime_dir() / 'events'
     events.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=events,
@@ -68,10 +68,15 @@ def start_turn(prefix: str, content: str) -> None:
                 subprocess.run([notify_bin, message], cwd=REPO)
             except OSError as error:
                 print(f'通知失敗：{error}', flush=True)
-            return
+            return False
     print(f'起 turn（{agent}）：事件 {event_path}', flush=True)
-    turn = subprocess.run([turn_bin, agent, event_path], cwd=REPO)
+    try:
+        turn = subprocess.run([turn_bin, agent, event_path], cwd=REPO)
+    except OSError as error:
+        print(f'turn 無法啟動：{error}', flush=True)
+        return False
     print(f'turn 結束：事件 {event_path}，exit {turn.returncode}', flush=True)
+    return turn.returncode == 0
 
 
 
@@ -124,6 +129,28 @@ def _close_fingerprint(ticket: str) -> str:
     return hashlib.sha256(refs.stdout + (REPO / ticket).read_bytes()).hexdigest()
 
 
+def handle_flake_alerts() -> None:
+    directory = trunk_state_dir(REPO)
+    alerts = directory / 'flake-alerts.tsv'
+    if not alerts.exists():
+        return
+    handled_path = directory / 'flake-alerts.handled'
+    handled = set(handled_path.read_text(encoding='utf-8').splitlines()) if handled_path.exists() else set()
+    for line in alerts.read_text(encoding='utf-8').splitlines():
+        stamp, node, count, tip = line.split('\t')
+        key = f'{node}\t{count}'
+        if key in handled:
+            continue
+        content = (f'事件：trunk flake 累積 {count} 次\n'
+                   f'測試：{node}\n最近的 tip：{tip}\n'
+                   '照 skill `trunk-red`（docs/agents/skills/trunk-red/SKILL.md）的 flake 告警分支開票。\n')
+        if start_turn('flake-', content):
+            with handled_path.open('a', encoding='utf-8') as output:
+                output.write(key + '\n')
+            handled.add(key)
+            print(f'trunk flake {node} ×{count}：已排一個回合', flush=True)
+
+
 def run_round(processed: set[str], red_processed: set[str],
               failed_closes: dict[str, tuple[str, float]]) -> None:
     global _lease_held
@@ -149,6 +176,8 @@ def run_round(processed: set[str], red_processed: set[str],
                        '開的票票頭要有 Red: <culprit 前 7 碼>（看板與派工器只認這個）。\n'
                        '開完跑 ./tools/services.sh start 讓驗證者重新驗。\n')
         print('trunk 紅，這一輪跳過', flush=True)
+    handle_flake_alerts()
+    if trunk['state'] == 'red':
         return
     red_processed.clear()
     current = hits()

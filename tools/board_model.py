@@ -1600,6 +1600,13 @@ def red_handler(repo: Path, culprit: str) -> str | None:
     return min(handlers)[1] if handlers else None
 
 
+def trunk_state_dir(repo: Path, state: Path | None = None) -> Path:
+    """Persistent verifier state shared by the board and decider loop."""
+    state = state or Path(os.environ.get('XDG_STATE_HOME')
+                          or Path.home() / '.local' / 'state')
+    return state / f'claude-trunk-verify-{repo_scope.repo_scope_id(repo)}'
+
+
 def _trunk_facts(repo: Path, *, now: float, runtime: Path | None,
                  state: Path | None) -> dict:
     """`issues/239`: the structured twin of `trunk_lines` -- same files, same
@@ -1621,10 +1628,8 @@ def _trunk_facts(repo: Path, *, now: float, runtime: Path | None,
         return facts
     scope = repo_scope.repo_scope_id(repo)
     runtime = runtime or Path(os.environ.get('XDG_RUNTIME_DIR') or '/tmp')
-    state = state or Path(os.environ.get('XDG_STATE_HOME')
-                          or Path.home() / '.local' / 'state')
     lock_dir = runtime / f'claude-trunk-verify-{scope}'
-    state_dir = state / f'claude-trunk-verify-{scope}'
+    state_dir = trunk_state_dir(repo, state)
     def read_lines(path: Path) -> list[str]:
         try:
             return path.read_text(encoding='utf-8', errors='replace').splitlines()
