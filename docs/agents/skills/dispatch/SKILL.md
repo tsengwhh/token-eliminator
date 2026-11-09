@@ -25,9 +25,10 @@ description: 派工——派 PUSH 棒（push_one.sh 的 exit 碼、併發與預�
 - `exit 4`：這一票這一階段撞牆 `max_leg_hits` 次——要放它走，把票的 `Hits:` 改成 `0`，或明說加 `--override-hits`。
 - 一棒 Claude 的預算上限 $6；Codex 是 900 秒牆鐘。**排隊等 verify 鎖的時間也算在裡面。**
 - 鏈的續棒不受上限限制。
-- driver（`--watch`／`--dispatch-ready`）先救只有 started、沒有 finished 且無人持鎖、票頭 `Owner: push` 且 `Stage:` 仍等於原棒階段的 candidates，再派 ready，剩餘容量派 unclaimed（needs-review）。三圈共用容量與 Touches 排斥；candidate 達 `max_leg_hits` 就路由 decider，否則非同步重跑原階段，branch 存在才用 `CLAUDE_PUSH_PREVIOUS_BRANCH` 交接。即使 branch 已有 hand-off commit，仍由下一棒接續，watch 不另做 integrate。`--run-one` 維持同步。
-- ready 票排序：依 `Priority:` 高→中→低，同級照票號；認不出來當中。`After:` 指名的票落地（needs-review／needs-close／resolved）之前不派（看板「等 N 落地」）。
+- driver（`--watch`／`--dispatch-ready`）先救只有 started、沒有 finished 且無人持鎖、票頭 `Owner: push` 且 `Stage:` 仍等於原棒階段的 candidates，再將 ready 與 unclaimed（needs-review）合併排序派工。救援與合併佇列共用容量與 Touches 排斥；candidate 達 `max_leg_hits` 就路由 decider，否則非同步重跑原階段，branch 存在才用 `CLAUDE_PUSH_PREVIOUS_BRANCH` 交接。即使 branch 已有 hand-off commit，仍由下一棒接續，watch 不另做 integrate。`--run-one` 維持同步。
+- ready 與 review 合併排序：依 `Priority:` 高→中→低，認不出來當中；同級 review 先於 implement，再照票路徑排序。ready 票的 `After:` 指名的票落地（needs-review／needs-close／resolved）之前不派（看板「等 N 落地」）。
 - `Touches:` 和在飛的棒重疊的票，`push_driver` 先不派（看板「撞到 …」），那一棒放鎖後下一輪自動派——**不要手動把它停成 `parked` 等人放行。**
+- **trunk 紅時**：救援、ready 與 review 續棒共用的 `Red:` 篩選及其他派工條件見 [`integration.md`](../../integration.md)〈自動派工〉；開修紅票照 [trunk-red](../trunk-red/SKILL.md)。
 
 ## 派工參數
 

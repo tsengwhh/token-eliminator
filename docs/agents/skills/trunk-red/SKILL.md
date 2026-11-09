@@ -20,10 +20,10 @@ description: trunk 紅（trunk_verify 報紅、看板「✗ trunk 紅」、使�
    - 單跑 3 次都綠 → **可能是負載下的 flake**，從失敗輸出找根因。報告單跑的是主樹，不等同驗證者在固定 tip 的自動確認，不能據此手動推進 `verified`。常見形狀：測試裡的短逾時在平行負載下被吃掉；起子行程後還沒 exec 就去讀它的狀態。
    - 單跑也紅 → 真的紅：culprit 就是它，票的 Decision 是修或 revert。
 3. **開票**：`./tools/new_issue.sh <feature> <slug> push`，填：
-   - `Red: <culprit 前 7 碼>`（看板「有人接」與紅燈期間派工只認這個票頭；內文提到 culprit 不算）。
+   - `Red: <culprit 前 7 碼>`：看板「有人接」只認未結票的這個票頭，與 culprit 雙向前綴比對；多張符合時取票號最小的。內文提到 culprit 不算。
    - `Priority: 高——trunk 紅（culprit <前 7 碼>）`；`Agent:` 依使用者當時的指定。
-   - 前提查證：紅的測試、失敗輸出裡的斷言幾行、單跑 3 次的結果、根因。票頭 `Red:` 就是看板「有人接」與紅燈期間派工的判準。
+   - 前提查證：紅的測試、失敗輸出裡的斷言幾行、單跑 3 次的結果、根因。
    - flake 票的驗收：有界負載下修前／修後各 10 輪（負載與迴圈都包在 `timeout` 裡），重現不到就照實寫。
    - 明確不要做的：retry／rerun 外掛、`flaky` 標記、調平行參數。
 4. **提交與確認存活**：`check_queue.py && git add <票> && git commit ...`，然後 `./tools/services.sh status` 確認 `trunk_verify` 活著；沒在跑才執行 `./tools/services.sh start`。watch 報紅後會繼續等 master 前進。
-5. 派工器在紅的期間只派票頭有 `Red:` 的票。flake 的情況下，下一個 tip 驗綠就恢復，修 flake 的票隨之派出。
+5. **交給派工器**：修紅的票不必等綠燈才派；紅燈期間的派工條件見 [`integration.md`](../../integration.md)〈自動派工〉。下一個 tip 驗綠後恢復一般派工。
