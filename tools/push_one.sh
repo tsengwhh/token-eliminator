@@ -9,6 +9,7 @@
 # Backing it out is `rm tools/push_one.sh tools/push_stop_gate.sh`.
 #
 # Exit 5: missing premise heading; exit 9: explicit agent conflicts with ticket.
+# Exit 10: no weighted agent has enough quota.
 #
 # Usage:
 #   ./tools/push_one.sh .scratch/<feature>/issues/<NN>-<slug>.md implement
@@ -246,8 +247,22 @@ esac
 [ -f "$REPO/$TICKET" ] || die "找不到票檔：$TICKET"
 # Match push_driver._agent: only line 4 onward in the header block.
 TICKET_AGENT="$(awk 'NR >= 4 { if ($0 ~ /^[[:space:]]*$/) exit; if ($0 ~ /^Agent:/) { sub(/^Agent:[[:space:]]*/, ""); sub(/[[:space:]]*$/, ""); print; exit } }' "$REPO/$TICKET")"
+AGENT_REASON='明給 --agent'
 if [ "$AGENT_GIVEN" -eq 0 ]; then
-    AGENT="${TICKET_AGENT:-claude}"
+    if [ -n "$TICKET_AGENT" ]; then
+        AGENT="$TICKET_AGENT"
+        AGENT_REASON='票頭 Agent:'
+    else
+        PICK_JSON="$("$PY" "$REPO/tools/agent_pick.py" --json)"
+        PICK_STATUS=$?
+        if [ "$PICK_STATUS" -ne 0 ]; then
+            "$PY" -c 'import json, sys; [print(reason, file=sys.stderr) for reason in json.loads(sys.argv[1])["reasons"]]' "$PICK_JSON"
+            printf '沒有可用的 agent；明說要指定：--agent claude|codex（退出碼 10）\n' >&2
+            exit 10
+        fi
+        AGENT="$("$PY" -c 'import json, sys; print(json.loads(sys.argv[1])["agent"])' "$PICK_JSON")"
+        AGENT_REASON="push_agent_weights（agent_pick.py 依權重、最近紀錄與額度選擇）：$PICK_JSON"
+    fi
 elif [ -n "$TICKET_AGENT" ] && [ "$AGENT" != "$TICKET_AGENT" ] && [ "$OVERRIDE_AGENT" -eq 0 ]; then
     printf 'refused: --agent %s 與票頭 Agent: %s 不符；明說要覆寫：--override-agent（退出碼 9）\n' "$AGENT" "$TICKET_AGENT" >&2
     exit 9
@@ -1457,6 +1472,7 @@ export SESSION_ROLE=implementer
 if [ "$DRY_RUN" = 1 ]; then
     printf '票：%s\n階段：%s\nagent：%s\n界線：%s 秒（Codex wall clock）\n預算：%s\nbase：%s\n鎖：%s\n' \
         "$TICKET" "$STAGE" "$AGENT" "$WALL_CLOCK_TIMEOUT_SECONDS" "$BUDGET" "$BASE" "$LOCK"
+    printf '選擇理由：%s\n' "$AGENT_REASON"
     printf '指令：%s <prompt> < /dev/null\n' "${CMD[*]}"
     if [ "$AGENT" = 'agy' ]; then
         printf '閘門：%s/.agents/hooks.json（真跑時現生，dry-run 不寫檔）——PreToolUse/Stop → agy_hook_adapter.py\n' "$REPO"
