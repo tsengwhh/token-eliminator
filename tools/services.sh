@@ -57,7 +57,7 @@ running() {
 # `start` is the only way back, so it withdraws the standing stop marker first.
 [ "$ACTION" != start ] || rm -f "$STATE/stopped"
 RESULT=0
-for NAME in push_driver trunk_verify board_serve telegram decider_loop; do
+for NAME in push_driver trunk_verify board_serve telegram decider_loop import_issues; do
     LOCK='' ENABLED=1
     case "$NAME" in
         push_driver) LOCK="$PD_LOCK"; CMD=("$PY" "$TOOLS/push_driver.py" --watch --for "$DURATION") ;;
@@ -70,6 +70,9 @@ for NAME in push_driver trunk_verify board_serve telegram decider_loop; do
             LOCK="$RUNTIME/claude-telegram-watch.lock"
             CMD=("$TOOLS/telegram_watch.sh" --follow)
             [ -f "$REPO/.env.notify" ] || ENABLED=0 ;;
+        import_issues)
+            CMD=("$PY" "$TOOLS/import_issues.py" --watch --for "$DURATION")
+            if ! command -v gh >/dev/null 2>&1 || ! gh auth status >/dev/null 2>&1; then ENABLED=0; fi ;;
         decider_loop)
             LOCK="$LOOP_LOCK"
             CMD=("$PY" "$TOOLS/decider_loop.py" --watch --for "$DURATION") ;;
