@@ -91,9 +91,15 @@ intake repo（private，例如 token-eliminator-intake）
    intake 檔用 `<機器>-<UTC時間>-<slug>` 當 ID，遠端各自產生也不會撞；slug 直接交給 `new_issue.sh`。
    無票號票沒有 `Status:`／`Owner:`／`Stage:`，這三行由匯入端寫。
 3. **推的一端（遠端消費者）要追加的流程：**
-   - 開票的判斷部分（前提查證、明確不要做的）跟 open-ticket 相同，**只有出口不同**：`.protocol-version` 第 2 行的
-     上游路徑在本機不存在，就寫成無票號票，交給 `report_upstream.sh`。這可以做成 open-ticket 的一個分支，
-     也可以另開一個遠端專用的 skill；選哪個是開票時要裁的（見下）。
+   - 開票的判斷部分（前提查證、明確不要做的）跟 open-ticket 相同，**只有出口不同**。
+   - **觸發方式是 session 指示的關鍵字，不是偵測路徑**（使用者 2026-11-11 更正）。遠端機器一定有一份從 GitHub
+     拉下來的協定 clone（它就是 `install.sh` 的來源），所以 `.protocol-version` 第 2 行的上游路徑在那台機器上永遠存在，
+     拿它判斷「上游在不在本機」會誤判。使用者在 session 裡下關鍵字，skill 走無票號票的出口，再交給 `report_upstream.sh`。
+     這可以做成 open-ticket 的一個分支，也可以另開一個遠端專用的 skill；選哪個是開票時要裁的（見下）。
+   - **要防的靜默失敗**：遠端那份 clone 是 release 歷史，裡面有 `tools/new_issue.sh` 和 open-ticket skill，
+     卻沒有 `.scratch/`。session 如果忘了下關鍵字、照一般流程對那份 clone 開票，`new_issue.sh` 會在那裡開出一張
+     永遠不會被拉回來的票。候選守衛：`new_issue.sh` 在「是協定 repo（有 `MANIFEST`），卻沒有 `.scratch/QUEUE.md`」
+     的樹上拒絕開票，並指向 intake 的出口。
    - `report_upstream.sh <草稿>`：檢查格式、決定檔名、推到 intake repo。兩台同時推被拒（non-fast-forward）時，
      因為檔名一定不同，`pull --rebase` 之後重推即可。它要列進 MANIFEST 才會投放到消費者。
 4. **拉的一端（協定 repo）要追加的流程：**
