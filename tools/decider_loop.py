@@ -47,6 +47,8 @@ HANDBACK_BOUNDARY = (
     '任何需要設計、取捨或使用者決定的事，不要自己裁：'
     '把票改成 Status: ready-for-human / Owner: decider / Stage: parked，'
     '在票尾寫一行為什麼，commit，然後用 ./tools/notify.sh 通知使用者。'
+    '通知要帶票號、待決的問題（一句）、可選的答案（若有）；'
+    '並提示：可直接在 Telegram 回覆「<票號> <裁示>」。'
 )
 
 
@@ -85,8 +87,20 @@ def start_turn(prefix: str, content: str) -> bool:
 
 
 TELEGRAM_BOUNDARY = (
-    '回覆一律用 ./tools/notify.sh（從 Telegram 進來就回 Telegram）。'
-    '狀態查詢、D0／D1 的查表路由可以直接做；要求新工作、設計或取捨的，不要自己裁：'
+    'a. 回覆一律用 ./tools/notify.sh（從 Telegram 進來就回 Telegram）。'
+    '狀態查詢、D0／D1 的查表路由可以直接做。\n'
+    'b. 使用者的裁示：訊息裡有票號（數字，對應 .scratch/*/issues/<號>-*.md），'
+    '且唯一對應票的 Status 是 ready-for-human、needs-triage 或 needs-info 時，'
+    '視為使用者已經裁了，turn 照做：在票裡加一節 '
+    '## Decision（使用者 Telegram 裁示，<日期>），逐字引用原文，照裁示路由。'
+    '要做事 → Status: ready-for-agent / Owner: push / Stage: implement；'
+    '票缺 ## 前提查證 或「明確不要做的」時，依票內既有內容與裁示補上，補不出來就走 c 回問。'
+    '不做 → 用 ./tools/close_ticket.sh 關成 wontfix。'
+    '然後 .venv/bin/python tools/check_queue.py && git commit，用 notify.sh 回報新狀態。\n'
+    'c. 回問，不擱置：沒有票號、票號對到不只一張或不存在、票不在上述三種狀態，'
+    '或裁示沒有回答票上待決的問題 → 用 notify.sh 回問缺什麼（列出候選票號與待決問題），'
+    '不改任何票、不 append QUEUE.md。'
+    '只有要求新工作、設計或取捨、且沒有指名票的訊息，'
     '用 notify.sh 回覆「已記下，等互動 session」，'
     '並把訊息原文 append 到 .scratch/QUEUE.md 的「冷啟動接手」段下面一行再 commit。'
 )
