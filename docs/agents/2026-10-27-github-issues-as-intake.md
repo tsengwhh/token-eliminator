@@ -1,6 +1,6 @@
 # 協定 repo 推上 GitHub 時，票要不要改成 GitHub Issues（2026-10-27）
 
-**狀態：參考用的設計筆記，還沒有開票，也還沒有裁決。** 2026-11-11 補了〈別台機器的 intake〉一節，
+**狀態：參考用的設計筆記，還沒有開票，也還沒有裁決。** 2026-11-11 補了〈別台機器的 intake〉一節（Issues 版），
 它修正並取代了下面「建議的形狀」的一部分；要開票時從那一節開始。
 
 ## 問題
@@ -75,48 +75,68 @@
 - `telegram_watch.sh` 的 allowlist 寫死只收 `TELEGRAM_CHAT_ID` 這一個帳號。
 - 適合的角色：通知（「有新票進來」「已匯入成第幾號」）。
 
-### 建議的形狀：獨立的 intake repo，單向
+### 建議的形狀：在協定 repo 的 GitHub Issues 開無票號票
 
 ```
-intake repo（private，例如 token-eliminator-intake）
-  inbox/<機器>-<UTC時間>-<slug>.md    遠端推上來的無票號票
+PC2 session（使用者下關鍵字）
+  → open-ticket 的 Issues 出口 → 寫無票號票 → report_upstream.sh → gh issue create
+PC1 常駐服務 import_issues.py
+  → gh issue list → new_issue.sh 配號 → needs-triage / decider + Source: gh#N → commit master
+  → 後面照現有流程
+  → 票 resolved／wontfix 之後：在 issue 留 Resolution 摘要、關掉 issue
+修好的東西 → release(main) → PC2 的 needs_reinstall.sh／install.sh
 ```
 
-**單向（使用者 2026-11-11）：遠端不需要知道協定端的票號與處理狀態。**修好的結果本來就會隨 release 回到遠端
-（`needs_reinstall.sh`），所以不做狀態回寫。遠端只能確認「推上去了」；inbox 裡的檔案消失，就代表已經被匯入。
+1. **傳輸用協定 repo 自己的 Issues，不另開 intake repo。** `token-eliminator` 是 private（未認證查 API 回 404），
+   票的內容不會公開。PC2 用 **fine-grained PAT**：只選這一個 repo，只開 `Issues: Read and write`，
+   不能推 code，權限比 intake repo 的 deploy key 還窄。
+2. **無票號票，票號只在匯入時配。** issue 號就是外部 ID（GitHub 配，不會撞，也沒有推送競爭）；
+   本地票號只由 PC1 的 `new_issue.sh` 配。無票號票沒有 `Status:`／`Owner:`／`Stage:`，由匯入端寫。
+   PAT 代表的是使用者本人，issue 作者分不出是哪台機器開的，所以內文要帶機器名。
+3. **觸發方式是 session 指示的關鍵字，不是偵測路徑**（使用者 2026-11-11 更正）。遠端機器一定有一份從 GitHub
+   拉下來的協定 clone（它就是 `install.sh` 的來源），`.protocol-version` 第 2 行的上游路徑在那裡永遠存在，拿它判斷會誤判。
+4. **要防的靜默失敗**：遠端那份 clone 是 release 歷史，有 `tools/new_issue.sh` 和 open-ticket skill，卻沒有 `.scratch/`。
+   session 忘了下關鍵字、照一般流程開票，票就會開在那份 clone 裡，永遠不會被拉回來。候選守衛：`new_issue.sh`
+   在「有 `MANIFEST`、沒有 `.scratch/QUEUE.md`」的樹上拒絕開票，並指向 Issues 出口。
+5. **匯入順序：先 commit master，再動 GitHub。** 靠 `Source: gh#N` 去重；斷在中間只是下一輪補做。
+   內文是不可信的資料：只寫檔，不執行。遠端做過的前提查證是對它那份舊版協定做的，triage 時要重查。
+6. **關 issue 由匯入服務做，不由 `close_ticket.sh` 做。** `close_ticket.sh` 是唯一的關票方式、完全離線，
+   不該因為網路或 token 出錯就關不了票。匯入服務每輪掃 `Source: gh#N` 的票，已 resolved／wontfix 而 issue 仍開著的，
+   就留 Resolution 摘要再關掉。遠端因此免費拿到「處理完了沒」的狀態，不需要另做回寫。
+7. **由常駐服務（`services.sh`）輪詢，不放在 `stop_gate.sh`。** Telegram 只負責通知，不負責傳票：
+   bot 自己發的訊息依目前理解不會進自己的 `getUpdates`，而 `telegram_watch.sh` 的 allowlist 只收一個帳號。
 
-1. **intake 是獨立的 repo，不是協定 repo 的一個分支。** GitHub deploy key 一開寫入權就是整個 repo，
-   沒辦法只開一個分支。拆開之後，遠端只對 intake repo 有寫入權，最壞的情況只是 intake 被灌垃圾。
-2. **無票號票是新的格式，票號只在匯入時配。** 配號者全世界只有一個，就是本機 `new_issue.sh` 的 `flock`。
-   intake 檔用 `<機器>-<UTC時間>-<slug>` 當 ID，遠端各自產生也不會撞；slug 直接交給 `new_issue.sh`。
-   無票號票沒有 `Status:`／`Owner:`／`Stage:`，這三行由匯入端寫。
-3. **推的一端（遠端消費者）要追加的流程：**
-   - 開票的判斷部分（前提查證、明確不要做的）跟 open-ticket 相同，**只有出口不同**。
-   - **觸發方式是 session 指示的關鍵字，不是偵測路徑**（使用者 2026-11-11 更正）。遠端機器一定有一份從 GitHub
-     拉下來的協定 clone（它就是 `install.sh` 的來源），所以 `.protocol-version` 第 2 行的上游路徑在那台機器上永遠存在，
-     拿它判斷「上游在不在本機」會誤判。使用者在 session 裡下關鍵字，skill 走無票號票的出口，再交給 `report_upstream.sh`。
-     這可以做成 open-ticket 的一個分支，也可以另開一個遠端專用的 skill；選哪個是開票時要裁的（見下）。
-   - **要防的靜默失敗**：遠端那份 clone 是 release 歷史，裡面有 `tools/new_issue.sh` 和 open-ticket skill，
-     卻沒有 `.scratch/`。session 如果忘了下關鍵字、照一般流程對那份 clone 開票，`new_issue.sh` 會在那裡開出一張
-     永遠不會被拉回來的票。候選守衛：`new_issue.sh` 在「是協定 repo（有 `MANIFEST`），卻沒有 `.scratch/QUEUE.md`」
-     的樹上拒絕開票，並指向 intake 的出口。
-   - `report_upstream.sh <草稿>`：檢查格式、決定檔名、推到 intake repo。兩台同時推被拒（non-fast-forward）時，
-     因為檔名一定不同，`pull --rebase` 之後重推即可。它要列進 MANIFEST 才會投放到消費者。
-4. **拉的一端（協定 repo）要追加的流程：**
-   - 匯入腳本：fetch intake repo，對每個 inbox 檔用 `new_issue.sh` 配號、寫入內文，票頭寫
-     `needs-triage / decider` 加一行 `Source: intake/<id>`，commit 到 master；**之後**才從 intake repo 刪掉那個檔並推。
-     中間如果斷掉，下次靠 `Source:` 去重，不會開出第二張。
-   - 由常駐服務（`services.sh`）輪詢，不放在 `stop_gate.sh`；匯入時用 Telegram 通知使用者。
-   - 內文是不可信的資料：只寫檔，不執行。遠端做過的前提查證是對它那份舊版協定做的，triage 時要重新查。
-5. **之後要讓別人回報**：在 intake repo 開 Issues，對方能讀就能開，不需要寫入權。匯入腳本的後半段
-   （配號、寫票、去重）兩個來源共用。
+考慮過、沒採用的：**另開獨立的 intake repo**（`inbox/<機器>-<UTC時間>-<slug>.md`，git push 當傳輸）。
+它只需要 git，但要多開一個 repo、兩把 deploy key、自己定 ID 並處理同時推送；遠端也看不到處理狀態。
+
+### 要新增或修改的
+
+| 檔案 | 哪一端 | 做什麼 |
+|---|---|---|
+| 新增 `tools/report_upstream.sh` | PC2（進 MANIFEST） | 檢查無票號票格式（含機器名），`gh issue create` |
+| 新增 `tools/import_issues.py` | PC1（不進 MANIFEST） | 匯入、配號、寫 `Source:`、commit；關掉已處理的 issue；`notify.sh` 通知 |
+| `docs/agents/skills/open-ticket/SKILL.md` | 兩端 | 加 Issues 出口：關鍵字、無票號票格式、交給 `report_upstream.sh` |
+| `tools/services.sh` | PC1 | 服務清單加 `import_issues`；沒有 `gh` 或 token 時 `ENABLED=0`（同 `telegram`） |
+| `MANIFEST`、`docs/agents/tools.md` | | 列入新工具 |
+| `tools/new_issue.sh`（選做） | 兩端 | release clone 守衛 |
+| 測試 | | 不打 GitHub：在 `PATH` 前放假的 `gh`，回固定 JSON；`test_services_sh.py` 跟著服務清單改 |
+
+不用改：`decider_loop`、`stop_gate`、`check_queue`、`close_ticket.sh`。匯入進來的就是普通的 `needs-triage / decider` 票。
+
+repo 以外（使用者手動）：PC1、PC2 都裝 `gh`；建 fine-grained PAT（可以兩台各一把），token 的存放比照 `.env.notify`。
+PC2 要等 `report_upstream.sh` 進了 release、再跑一次 `install.sh` 才拿得到。
+
+建議拆兩張可以同時派的票：(1) PC1 端：`import_issues.py`、`services.sh` 與測試；(2) PC2 端：`report_upstream.sh`、
+open-ticket 的出口、MANIFEST、`new_issue.sh` 守衛。共同點只有無票號票的格式，開票時先在 Decision 裡定死。
 
 ### 開票前還要裁的
 
-- 推的一端：在 open-ticket 裡加一個分支，還是另開一個遠端專用的 skill。前者避免兩份開票規則各自走樣；
-  後者讓消費者端的 skill 比較短。
-- intake repo 的位址放在哪裡：消費者的 `.protocol.json`，還是 `.protocol-version`。
+- Issues 出口要做成 open-ticket 的一個分支，還是另開一個 skill。建議做成分支，免得兩份開票規則各自走樣。
+- release clone 守衛要不要做。
+- 關鍵字用什麼詞。
 - 輪詢間隔。
+- PAT 放哪裡、由誰換：fine-grained PAT 會過期。
 - 兩台機器回報同一個問題會變成兩張票，這交給 triage 判斷重複，不屬於配號。
 
-驗收突變的候選：讓匯入腳本跳過 `Source:` 去重，同一個 intake 匯入兩次，測試必須抓到開出了兩張票。
+驗收突變的候選：讓匯入腳本跳過 `Source:` 去重，同一個 issue 匯入兩次，測試必須抓到開出了兩張票；
+把「先 commit master」與「動 GitHub」對調，模擬 commit 失敗，測試必須抓到 issue 被關了卻沒有本地票。
