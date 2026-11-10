@@ -29,7 +29,7 @@
 # red file tip to recognise a previously reported commit.
 #
 # No `cd` for git: every git call is `git -C <absolute path>`; only the verify
-# command itself runs from inside the verify tree (in a subshell).
+# command itself runs from inside the verify tree (in its own process group).
 set -uo pipefail
 
 TOOLS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -74,6 +74,27 @@ if ! flock -n 9; then
     exit 0
 fi
 printf '%s\n' "$$" > "$LOCK_DIR/trunk.pid"
+
+# Keep the timeout leader's PID: GNU timeout creates a process group with this
+# same ID. The verifier must stay responsive to signals while waiting for it.
+VERIFY_PID=''
+interrupt_verification() {
+    trap '' TERM INT HUP
+    if [ -n "$VERIFY_PID" ]; then
+        kill -TERM -- "-$VERIFY_PID" 2>/dev/null || true
+        local deadline=$((SECONDS + 10))
+        while kill -0 "$VERIFY_PID" 2>/dev/null && [ "$SECONDS" -lt "$deadline" ]; do
+            sleep .05
+        done
+        if kill -0 "$VERIFY_PID" 2>/dev/null; then
+            kill -KILL -- "-$VERIFY_PID" 2>/dev/null || true
+        fi
+        wait "$VERIFY_PID" 2>/dev/null || true
+    fi
+    rm -f "$LOCK_DIR/current"  # interrupted verification is not a result
+    exit 143
+}
+trap interrupt_verification TERM INT HUP
 
 # `issues/228`: the paths a tree borrows from the main tree are the same list
 # `new_worktree.sh` reads -- `worktree_links` in `.protocol.json`, default
@@ -141,8 +162,11 @@ green_at() {
     local started rc output="${2:-$LOCK_DIR/verify-output}"
     started="$(date +%s)"
     printf '%s\t%s\t%s\n' "$1" "$started" "${BISECT_STEP:-0}" > "$LOCK_DIR/current"
-    ( cd "$TREE" && timeout "$LIMIT" bash -c "$CMD" ) > "$output" 2>&1
+    timeout "$LIMIT" bash -c 'cd "$1" && exec bash -c "$2"' bash "$TREE" "$CMD" > "$output" 2>&1 &
+    VERIFY_PID=$!
+    wait "$VERIFY_PID"
     rc=$?
+    VERIFY_PID=''
     cat "$output" >&2
     rm -f "$LOCK_DIR/current"
     mkdir -p "$STATE_DIR"
@@ -153,7 +177,8 @@ green_at() {
 }
 
 # Bisect over the first-parent candidates (oldest first). The newest one is
-# known red; find the first red. Prints the culprit sha.
+# known red; find the first red. Sets the caller's CULPRIT (no subshell, so
+# signals can interrupt wait and the active verification PID stays visible).
 bisect_first_red() {  # bisect_first_red <sha>...
     local -a C=("$@")
     local lo=0 hi=$(( ${#C[@]} - 1 )) mid BISECT_STEP=0
@@ -166,7 +191,7 @@ bisect_first_red() {  # bisect_first_red <sha>...
             hi=$mid
         fi
     done
-    printf '%s\n' "${C[$lo]}"
+    CULPRIT="${C[$lo]}"
 }
 
 # Confirm only a small pytest failure set at the pinned tip. Other failures
@@ -186,8 +211,11 @@ confirm_flake() {  # confirm_flake <tip>
     prefix="${prefix:-$py -m pytest -q -p no:xdist}"
     printf -v quoted ' %q' "${nodes[@]}"
     for attempt in 1 2 3; do
-        ( cd "$TREE" && timeout 600 bash -c "$prefix$quoted" ) > "$LOCK_DIR/rerun-output" 2>&1
+        timeout 600 bash -c 'cd "$1" && exec bash -c "$2"' bash "$TREE" "$prefix$quoted" > "$LOCK_DIR/rerun-output" 2>&1 &
+        VERIFY_PID=$!
+        wait "$VERIFY_PID"
         local rc=$?
+        VERIFY_PID=''
         cat "$LOCK_DIR/rerun-output" >&2
         [ "$rc" -eq 0 ] || return 1
     done
@@ -264,7 +292,7 @@ round() {
         fi
         [ "${#CANDS[@]}" -gt 0 ] || CANDS=("$TIP")
         local CULPRIT SUBJECT
-        CULPRIT="$(bisect_first_red "${CANDS[@]}")"
+        bisect_first_red "${CANDS[@]}"
         SUBJECT="$(git -C "$REPO" log -1 --format=%s "$CULPRIT")"
         local ENV_NOTE=''
         [ -n "$MISSING_LINKS" ] && ENV_NOTE="（驗證環境缺 $MISSING_LINKS，可能不是 trunk 紅）"

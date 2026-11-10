@@ -109,8 +109,20 @@ for NAME in push_driver trunk_verify board_serve telegram decider_loop; do
             echo "$NAME $LABEL pid=$PID${URL:+ $URL} log=$LAST" ;;
         stop)
             if owned; then
-                kill -TERM "$PID" 2>/dev/null || true
-                echo "$NAME 已送 SIGTERM pid=$PID"
+                STOP_PID="$PID"
+                kill -TERM "$STOP_PID" 2>/dev/null || true
+                STOP_DEADLINE=$((SECONDS + 15))
+                for ((i=0; i<150; i++)); do
+                    running || break
+                    [ "$SECONDS" -lt "$STOP_DEADLINE" ] || break
+                    sleep .1
+                done
+                if running; then
+                    echo "$NAME 送了 SIGTERM 但 15 秒後仍在跑（lock 仍被握著）"
+                    RESULT=1
+                else
+                    echo "$NAME 已送 SIGTERM pid=$STOP_PID"
+                fi
             else
                 echo "$NAME 不是 services.sh 起的，沒有動"
             fi ;;
