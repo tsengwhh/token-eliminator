@@ -1,6 +1,6 @@
 ---
 name: dispatch
-description: 派工——派 PUSH 棒（push_one.sh 的 exit 碼、併發與預算）、選 --agent／--model、走快車道（subagent 當場做）、或要指定 session 角色（SESSION_ROLE）時用。
+description: 派工——派 PUSH 棒（push_one.sh 的 exit 碼、併發與預算）、選 --agent／--model、走快車道（subagent 當場做）、選臨時 subagent 類型與模型、或要指定 session 角色（SESSION_ROLE）時用。
 ---
 
 # 派工
