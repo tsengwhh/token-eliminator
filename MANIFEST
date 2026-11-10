@@ -57,6 +57,7 @@ tools/mutate.sh
 tools/needs_reinstall.sh
 tools/needs_reverify.sh
 tools/new_issue.sh
+tools/report_upstream.sh
 tools/new_worktree.sh
 tools/notify.sh
 tools/pipeline_guard.py

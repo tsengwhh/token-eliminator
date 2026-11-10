@@ -38,6 +38,12 @@ if [ -z "$FEATURE" ] || [ -z "$SLUG" ]; then
     exit 2
 fi
 
+if [ -f MANIFEST ] && [ ! -f .scratch/QUEUE.md ]; then
+    echo "這是協定的 release clone（有 MANIFEST、沒有 .scratch/QUEUE.md），在這裡開的票永遠不會被拉回去。" >&2
+    echo "要回報協定的問題，請在消費者 repo 說「回報上游GITHUB」，或跑 ./tools/report_upstream.sh <草稿檔>。" >&2
+    exit 2
+fi
+
 # Keep the shell entry point and Python validators on one source of truth. The
 # command is deliberately run before the lock: this is validation, not ticket
 # allocation, and a missing Python environment should fail closed.
