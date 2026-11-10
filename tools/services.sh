@@ -72,7 +72,7 @@ for NAME in push_driver trunk_verify board_serve telegram decider_loop import_is
             [ -f "$REPO/.env.notify" ] || ENABLED=0 ;;
         import_issues)
             CMD=("$PY" "$TOOLS/import_issues.py" --watch --for "$DURATION")
-            if ! command -v gh >/dev/null 2>&1 || ! gh auth status >/dev/null 2>&1; then ENABLED=0; fi ;;
+            if [ ! -f "$TOOLS/import_issues.py" ] || ! command -v gh >/dev/null 2>&1 || ! gh auth status >/dev/null 2>&1; then ENABLED=0; fi ;;
         decider_loop)
             LOCK="$LOOP_LOCK"
             CMD=("$PY" "$TOOLS/decider_loop.py" --watch --for "$DURATION") ;;
