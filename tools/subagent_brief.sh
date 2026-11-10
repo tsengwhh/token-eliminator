@@ -10,7 +10,7 @@
 #
 #   tools/subagent_brief.sh <票檔> [--worktree <名>]
 #
-# 只印到 stdout，不建樹（那是 `new_worktree.sh` 的事）、不派任何 agent。
+# 提示詞印到 stdout、派工類型提示印到 stderr；不建樹（那是 `new_worktree.sh` 的事）、不派任何 agent。
 # `--worktree` 省略時預設 `fix-<票號>`（票號取自路徑裡 `/issues/<N>-`）。
 set -uo pipefail
 
@@ -72,6 +72,8 @@ STAGE="$(grep -m1 '^Stage:' "$TICKET_ABS" | sed 's/^Stage:[[:space:]]*//')"
 [ -n "$STAGE" ] || STAGE='(unknown)'
 
 WT="$REPO/.worktrees/$WT_NAME"
+
+printf '%s\n' 'dispatch with: subagent_type=build-to-spec' >&2
 
 cat <<EOF
 Ticket: $TICKET_ABS

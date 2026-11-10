@@ -41,9 +41,16 @@ description: 派工——派 PUSH 棒（push_one.sh 的 exit 碼、併發與預�
 - **判準**：票已有 Decision、「明確不要做的」、突變驗收。
 - **只限當前對話當場做**：開票與派 subagent 在同一個 turn，期間 `Owner: decider`（`push_driver` 只派 `push`）。
   不是當場做就寫 `Owner: push`——裁決 headless 之後沒有人接 `ready-for-agent`／`decider`（看板標「快車道沒人接」）。
+- 派 subagent 用 `subagent_type: build-to-spec`（Sonnet；規格已完整正是它的定義）。
 - subagent 只跑覆蓋那段碼的測試檔，不跑 `make verify`；全套由 `trunk_verify.sh` 在合併後於背景跑。
 - 使用者在旁時：自己重跑一發突變後直接關，關票段寫明「審的人不是獨立棒」（skill `close-ticket`）。
 - 工具：`tools/subagent_brief.sh`（給 subagent 的提示詞）、`tools/integrate_batch.sh`（併回）。
+
+## 臨時 subagent（不是票）
+
+- 只找位置（「哪裡用到 X」）→ `scout`；決定已做完、只剩打字 → `chore`；規格已有的實作 → `build-to-spec`。
+- 都不合用才 `general-purpose`，並帶 `model: "sonnet"`——不帶就繼承主迴圈的模型。
+- 寫票規格、裁決、審票不降，留在主迴圈的模型。
 
 ## session 角色
 
