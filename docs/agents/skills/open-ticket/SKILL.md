@@ -6,6 +6,7 @@ description: 開票——把一件要做的事寫成實作端不必問就能做�
 # 開票
 
 **完成的判準：實作端只讀這張票的 header、Decision、驗收條件，不必問任何人就能做完，而且做完會被突變驗收擋住或放行。**
+走「回報上游GITHUB」分支時，完成的判準改為 GitHub issue 建立成功，並已把 URL 回報給使用者。
 
 ## 先問要不要開
 
@@ -21,12 +22,14 @@ description: 開票——把一件要做的事寫成實作端不必問就能做�
    用 `## 前提查證` 寫消費者那邊親手看到的事實，標明 `tools/.protocol-version` 第 1 行的協定版本；不必寫 Decision，收件端會落 `needs-triage` 交裁決端裁。
    草稿不寫進任何 `.scratch/`，也不跑 `new_issue.sh`。
 3. 在消費者 repo 跑 `./tools/report_upstream.sh <草稿檔>`，把成功印出的 issue URL 回報給使用者。
-   失敗時保留草稿，依錯誤修好後重跑；`gh` 認證用 `gh auth login`。
+   exit 2 表示草稿或上游設定檢查失敗，尚未呼叫 `gh`；exit 3 表示回報失敗，錯誤會附草稿路徑。
+   失敗時保留草稿，依錯誤修好後重跑；`gh` 認證用 `gh auth login`，不自動重試或排隊。
 
 ## 步驟
 
 1. `./tools/new_issue.sh <feature> <slug> [decider|push]` 配號建檔（原子的）。
    - 要派 PUSH 棒、或不是這個 turn 當場做 → `push`；這個 turn 當場派 subagent 做完（CLAUDE.md〈規格完整的票走快車道〉）→ `decider`。
+   - 若工具以 release clone 訊息拒絕（exit 2），回到消費者 repo 操作；要送 GitHub 仍須使用者說「回報上游GITHUB」，再走上面的分支。
 2. header（第 1–3 行機器讀）：`Status: ready-for-agent`、`Owner:`、`Stage: implement`；接著 `Priority:`（開頭寫 `高`／`中`／`低`，driver 依它排派工順序，同級照票號；後面一句：為什麼現在、代價是什麼）、`After:`（依賴的票號；那張落地之前 driver 不派這張。Touches 只擋在飛的票，擋不住兩棒之間的）、`Touches:`、`Agent:`（使用者有指定才寫；空著交給 `push_agent_weights`）、`Level:`、`Risk:`。
 3. **前提查證**：以行首 `## 前提查證` 作標題（後面可加日期），寫你親手查過的事實——檔名與行號、現在的行為、實際輸出。實作端不會再查一次，這裡錯了整張票錯。
    `check_queue.py` 對 `ready-for-agent / push / implement` 與 `push_one.sh implement` 共用 `tools/premise_gate.py` 的標題判準；其他標題如「獨立查證」不算。閘門只檢查標題，查證內容仍由開票者負責。
