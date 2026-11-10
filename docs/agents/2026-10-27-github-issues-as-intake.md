@@ -75,35 +75,42 @@
 - `telegram_watch.sh` 的 allowlist 寫死只收 `TELEGRAM_CHAT_ID` 這一個帳號。
 - 適合的角色：通知（「有新票進來」「已匯入成第幾號」）。
 
-### 建議的形狀：獨立的 intake repo
+### 建議的形狀：獨立的 intake repo，單向
 
 ```
 intake repo（private，例如 token-eliminator-intake）
-  inbox/<機器>-<UTC時間>-<slug>.md    遠端推上來的票文（不帶票號）
-  status/<機器>-<UTC時間>-<slug>.txt  協定端寫回的狀態投影
+  inbox/<機器>-<UTC時間>-<slug>.md    遠端推上來的無票號票
 ```
 
+**單向（使用者 2026-11-11）：遠端不需要知道協定端的票號與處理狀態。**修好的結果本來就會隨 release 回到遠端
+（`needs_reinstall.sh`），所以不做狀態回寫。遠端只能確認「推上去了」；inbox 裡的檔案消失，就代表已經被匯入。
+
 1. **intake 是獨立的 repo，不是協定 repo 的一個分支。** GitHub deploy key 一開寫入權就是整個 repo，
-   沒辦法只開一個分支。拆開之後，遠端對 intake repo 可寫，對協定 repo 唯讀，最壞的情況只是 intake 被灌垃圾。
-2. **票號只在匯入時配。** 配號者全世界只有一個，就是本機 `new_issue.sh` 的 `flock`。intake 檔用
-   `<機器>-<UTC時間>-<slug>` 當 ID，遠端各自產生也不會撞；slug 直接交給 `new_issue.sh`。
-3. **票頭多一行 `Source: intake/<id>`。** 匯入器靠這行判斷已經匯過，重跑也只會開一張。
-4. **匯入一律落成 `needs-triage / decider`。** 內文是不可信的資料：只寫檔，不執行。遠端做過的前提查證是對它那份
-   舊版協定做的，triage 時要重新查。
-5. **狀態由協定端投影回 intake repo。** 匯入時把 `inbox/<id>.md` 移到 `status/<id>.txt`，寫上
-   `Ticket: issues/NNN` 和當下的三行票頭；之後由常駐服務（`services.sh`），不是 `stop_gate.sh`，掃 master 上所有帶
-   `Source: intake/` 的票，票頭變了才更新、才推；關票時加一行 Resolution 摘要，然後停止追蹤。
-   這份投影跟 QUEUE.md 一樣是衍生物，真相仍然是 master 上的 `.md`。
-6. **遠端工具**：`report_upstream.sh` 負責送出；`--status` 先 fetch，再列出 `status/<本機名>-*`，
-   本地不必記交過哪些票。兩台同時推被拒（non-fast-forward）時，因為檔名一定不同，`pull --rebase` 之後重推即可。
-   open-ticket skill 要能判斷上游在不在本機：`.protocol-version` 第 2 行的路徑不存在，就走這條路。
-7. **之後要讓別人回報**：在 intake repo 開 Issues，對方能讀就能開，不需要寫入權。匯入器的後半段
-   （配號、寫票、去重、投影）兩個來源共用。
+   沒辦法只開一個分支。拆開之後，遠端只對 intake repo 有寫入權，最壞的情況只是 intake 被灌垃圾。
+2. **無票號票是新的格式，票號只在匯入時配。** 配號者全世界只有一個，就是本機 `new_issue.sh` 的 `flock`。
+   intake 檔用 `<機器>-<UTC時間>-<slug>` 當 ID，遠端各自產生也不會撞；slug 直接交給 `new_issue.sh`。
+   無票號票沒有 `Status:`／`Owner:`／`Stage:`，這三行由匯入端寫。
+3. **推的一端（遠端消費者）要追加的流程：**
+   - 開票的判斷部分（前提查證、明確不要做的）跟 open-ticket 相同，**只有出口不同**：`.protocol-version` 第 2 行的
+     上游路徑在本機不存在，就寫成無票號票，交給 `report_upstream.sh`。這可以做成 open-ticket 的一個分支，
+     也可以另開一個遠端專用的 skill；選哪個是開票時要裁的（見下）。
+   - `report_upstream.sh <草稿>`：檢查格式、決定檔名、推到 intake repo。兩台同時推被拒（non-fast-forward）時，
+     因為檔名一定不同，`pull --rebase` 之後重推即可。它要列進 MANIFEST 才會投放到消費者。
+4. **拉的一端（協定 repo）要追加的流程：**
+   - 匯入腳本：fetch intake repo，對每個 inbox 檔用 `new_issue.sh` 配號、寫入內文，票頭寫
+     `needs-triage / decider` 加一行 `Source: intake/<id>`，commit 到 master；**之後**才從 intake repo 刪掉那個檔並推。
+     中間如果斷掉，下次靠 `Source:` 去重，不會開出第二張。
+   - 由常駐服務（`services.sh`）輪詢，不放在 `stop_gate.sh`；匯入時用 Telegram 通知使用者。
+   - 內文是不可信的資料：只寫檔，不執行。遠端做過的前提查證是對它那份舊版協定做的，triage 時要重新查。
+5. **之後要讓別人回報**：在 intake repo 開 Issues，對方能讀就能開，不需要寫入權。匯入腳本的後半段
+   （配號、寫票、去重）兩個來源共用。
 
 ### 開票前還要裁的
 
-- 投影要放多少：只放三行票頭加標題，還是連 Resolution 都放。`.scratch/` 至今沒有離開過這台機器。
-- 輪詢間隔，也就是遠端看到狀態的延遲。
+- 推的一端：在 open-ticket 裡加一個分支，還是另開一個遠端專用的 skill。前者避免兩份開票規則各自走樣；
+  後者讓消費者端的 skill 比較短。
+- intake repo 的位址放在哪裡：消費者的 `.protocol.json`，還是 `.protocol-version`。
+- 輪詢間隔。
 - 兩台機器回報同一個問題會變成兩張票，這交給 triage 判斷重複，不屬於配號。
 
-驗收突變的候選：讓匯入器跳過 `Source:` 去重，同一個 intake 匯入兩次，測試必須抓到開出了兩張票。
+驗收突變的候選：讓匯入腳本跳過 `Source:` 去重，同一個 intake 匯入兩次，測試必須抓到開出了兩張票。
