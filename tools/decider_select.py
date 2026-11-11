@@ -41,7 +41,7 @@ def select(quotas: dict, allowed, min_quota: float) -> tuple[str | None, list[st
 
 def choose() -> tuple[str | None, list[str]]:
     allowed = protocol_config.configured('decider_agents', ('codex', 'claude'))
-    min_quota = protocol_config.configured('decider_min_quota_percent', 15)
+    min_quota = protocol_config.configured('decider_min_quota_percent', protocol_config.DEFAULT_MIN_QUOTA_PERCENT)
     reasons = []
     for agent in allowed:
         quotas = {}

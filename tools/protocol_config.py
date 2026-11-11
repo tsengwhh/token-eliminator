@@ -69,6 +69,12 @@ CONFIG_NAME = '.protocol.json'
 #: version floor to buy comments, and a consumer editing seven values does not
 #: need comments badly enough to risk the guard silently not loading.
 
+#: Floor for `decider_min_quota_percent` when no config sets it: the value this
+#: repo actually runs (user ruling 2026-11-09, `issues/411`), so the default path
+#: is the one exercised every day. Shared by agent_pick, decider_select, push_driver.
+DEFAULT_MIN_QUOTA_PERCENT = 1
+
+
 class ConfigError(Exception):
     """`.protocol.json` exists but is not a JSON object this module can read.
 

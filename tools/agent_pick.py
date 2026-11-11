@@ -20,7 +20,7 @@ from decider_select import SUPPORTED, quota_reason
 import protocol_config
 
 
-def pick(records, quotas, weights, *, min_quota=15) -> tuple[str | None, list[str]]:
+def pick(records, quotas, weights, *, min_quota=protocol_config.DEFAULT_MIN_QUOTA_PERCENT) -> tuple[str | None, list[str]]:
     """Pure selection. Unlike decider selection, unknown quota permits PUSH:
     dispatch failures already have a separate rate_limit recovery path.
     """
@@ -82,7 +82,7 @@ def choose():
     weights = protocol_config.configured('push_agent_weights', {'codex': 8, 'claude': 2})
     quotas = fetch_quotas(weights)
     return pick(history(), quotas, weights,
-                min_quota=protocol_config.configured('decider_min_quota_percent', 15))
+                min_quota=protocol_config.configured('decider_min_quota_percent', protocol_config.DEFAULT_MIN_QUOTA_PERCENT))
 
 
 def main():

@@ -225,7 +225,7 @@ def _usable_agent(repo: Path, rel: str, agent: str, records, quotas: dict,
     Unknown quota and agents outside `SUPPORTED` are never excluded."""
     import protocol_config
     from decider_select import SUPPORTED, quota_reason
-    min_quota = protocol_config.configured('decider_min_quota_percent', 15)
+    min_quota = protocol_config.configured('decider_min_quota_percent', protocol_config.DEFAULT_MIN_QUOTA_PERCENT)
     why = None
     if paused(agent):
         why = '停派中'
