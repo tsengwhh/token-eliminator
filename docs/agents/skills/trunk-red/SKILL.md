@@ -25,7 +25,7 @@ description: trunk 紅（trunk_verify 報紅、看板「✗ trunk 紅」、使�
    - 前提查證：紅的測試、失敗輸出裡的斷言幾行、單跑 3 次的結果、根因。
    - flake 票的驗收：有界負載下修前／修後各 10 輪（負載與迴圈都包在 `timeout` 裡），重現不到就照實寫。
    - 明確不要做的：retry／rerun 外掛、`flaky` 標記、調平行參數。
-4. **提交與確認存活**：`check_queue.py && git add <票> && git commit ...`，然後 `./tools/services.sh status trunk_verify` 確認活著；沒在跑才執行 `./tools/services.sh start trunk_verify`。指定服務與整組啟停的差別見 [`tools.md`](../../tools.md) 的 `services.sh` 說明。watch 報紅後會繼續等 master 前進。
+4. **提交與確認存活**：`check_queue.py && git add <票> && git commit ...`，然後 `./tools/services.sh status trunk_verify` 確認活著；沒在跑才執行 `./tools/services.sh start trunk_verify`。指定服務與整組啟停的差別見 [`tools.md`](../../tools.md) 的 `services.sh` 說明。 若服務活著、日誌顯示「讓路給整合」，依 [`integration.md`](../../integration.md)〈整合與 trunk 驗證互相讓路〉核對等待上限。watch 報紅後會繼續等 master 前進。
 5. **交給派工器**：修紅的票不必等綠燈才派；紅燈期間的派工條件見 [`integration.md`](../../integration.md)〈自動派工〉。下一個 tip 驗綠後恢復一般派工。
 
 ## flake 告警（decider_loop 的 `flake-` 回合）
