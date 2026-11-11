@@ -42,7 +42,21 @@
 ./install.sh /path/to/consumer --dry-run
 ```
 
+投放會在目標端 `.gitignore` 補上 `.scratch/rule-hits.log` 與 `.env.notify`（已有的整行不重複加）；
+`--dry-run` 只印出缺少的行。若 log 已被 Git 追蹤，安裝器只會提示，請自行執行：
+
+```bash
+git -C <target> rm --cached .scratch/rule-hits.log && git -C <target> commit -m "stop tracking rule-hits.log"
+```
+
 之後再跑一次同一條指令就是更新：它會重新投放上游清單上的檔案，沒有另外的「更新」指令。
+
+更新時會用 `tools/.protocol-version` 第 1 行的上次投放 SHA，讀取上游歷史 `MANIFEST`：
+曾以單檔項投放、現在已移除且未改由目錄項涵蓋的檔案，只有內容與上次投放的版本逐位元組相同才刪除，
+印出 `上游已退役，已移除：<rel>`；`--dry-run` 只印 `[dry-run] 上游已退役，會移除：<rel>`。
+內容不同或歷史檔案取不到時保留，印出 `上游已退役，但目標端的內容與上次投放的不同，沒有刪：<rel>`。
+沒有上次版本或上游歷史找不到該 commit（例如從發佈 clone 更新），則印 `上次投放的版本不明，跳過退役檢查`。
+目錄項仍維持只列不刪；不清空目錄，也不代替消費者提交，刪除與其他投放修改一起留在工作樹。
 
 ## 2. 在消費者 repo 裡更新
 

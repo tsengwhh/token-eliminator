@@ -44,7 +44,6 @@ tools/decider_turn.sh
 tools/inbox_scan.py
 tools/inbox_wait.py
 tools/integrate.sh
-tools/integrate_batch.sh
 tools/queue_merge.py
 tools/quota_state.py
 tools/related_tests.py

@@ -44,7 +44,7 @@ description: 派工——派 PUSH 棒（push_one.sh 的 exit 碼、併發與預�
 - 派 subagent 用 `subagent_type: build-to-spec`（Sonnet；規格已完整正是它的定義）。
 - subagent 只跑覆蓋那段碼的測試檔，不跑 `make verify`；全套由 `trunk_verify.sh` 在合併後於背景跑。
 - 使用者在旁時：自己重跑一發突變後直接關，關票段寫明「審的人不是獨立棒」（skill `close-ticket`）。
-- 工具：`tools/subagent_brief.sh`（給 subagent 的提示詞）、`tools/integrate_batch.sh`（併回）。
+- 工具：`tools/subagent_brief.sh`（給 subagent 的提示詞）；併回走 [integration.md](../../integration.md) 的 `integrate.sh --post-merge`。
 
 ## 臨時 subagent（不是票）
 

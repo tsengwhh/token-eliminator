@@ -129,7 +129,7 @@ decider 卡住（例如撞每週額度停在等輸入）、而使用者只能遠
 
 票撞牆鐘就拆，但不要發散太多新任務；測試收斂在最小範圍（使用者 2026-09-07）。
 規格完整的票用 subagent，不派棒；subagent 只跑目標測試檔。整合依
-[integration.md](integration.md) 執行，全套 verify 交給背景驗證者；多張小票用 `tools/integrate_batch.sh` 合批。
+[integration.md](integration.md) 執行，全套 verify 交給背景驗證者。
 新發現能寫進文件就不開票，需要開票時一張收多項。裁決端可以主動提出並推進工作流加速的票，
 仍要先說牆鐘代價，仍走票與突變驗收。
 

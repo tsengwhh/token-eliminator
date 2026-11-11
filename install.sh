@@ -262,6 +262,58 @@ for e in "${ENTRIES[@]}"; do
     esac
 done
 
+# ---- 上游已退役的單檔：只有能證明未被修改才移除（issues/410）---------------
+python3 - "$HERE" "$TARGET" "$DRY_RUN" "${ENTRIES[@]}" <<'PYRETIRE'
+import subprocess
+import sys
+from pathlib import Path
+
+here, target = Path(sys.argv[1]), Path(sys.argv[2])
+dry_run = sys.argv[3] == '1'
+entries = sys.argv[4:]
+
+
+def git(*args):
+    return subprocess.run(['git', '-C', str(here), *args], capture_output=True)
+
+
+version = target / 'tools/.protocol-version'
+try:
+    old_sha = version.read_text().splitlines()[0]
+except (OSError, UnicodeError, IndexError):
+    old_sha = ''
+if not old_sha or git('cat-file', '-e', f'{old_sha}^{{commit}}').returncode:
+    print('上次投放的版本不明，跳過退役檢查')
+else:
+    old_manifest = git('show', f'{old_sha}:MANIFEST')
+    current_files = {e for e in entries if not e.endswith('/')}
+    directories = [e for e in entries if e.endswith('/')]
+    # Missing historical MANIFEST also provides no proof of provenance.
+    candidates = old_manifest.stdout.decode(errors='surrogateescape').splitlines() if old_manifest.returncode == 0 else []
+    for rel in candidates:
+        if not rel.strip() or rel.lstrip().startswith(('#', '!')) or rel.endswith('/'):
+            continue
+        if rel in current_files or any(rel.startswith(d) for d in directories):
+            continue
+        path = target / rel
+        if not path.exists():
+            continue
+        old_blob = git('show', f'{old_sha}:{rel}')
+        try:
+            unchanged = path.is_file() and not path.is_symlink() and old_blob.returncode == 0 and path.read_bytes() == old_blob.stdout
+        except OSError:
+            unchanged = False
+        if unchanged:
+            if dry_run:
+                print(f'[dry-run] 上游已退役，會移除：{rel}')
+            else:
+                path.unlink()
+                print(f'上游已退役，已移除：{rel}')
+        else:
+            print(f'上游已退役，但目標端的內容與上次投放的不同，沒有刪：{rel}')
+PYRETIRE
+[ $? -eq 0 ] || die '無法完成上游退役檢查'
+
 # ---- 記下「我手上是哪一版」 --------------------------------------------------
 # 沒有這個檔案，「重拉一次」與「已經是最新的」在目標端長得一模一樣。
 if [ "$DRY_RUN" -eq 0 ]; then
@@ -360,6 +412,34 @@ if [ ! -e "$TARGET/.protocol.json" ] && [ "$DRY_RUN" -eq 0 ]; then
 elif [ -e "$TARGET/.protocol.json" ]; then
     printf '\n.protocol.json 已經在了，沒有動它。**設定是你的，不是上游的。**\n'
 fi
+
+
+# ---- 本機 log 與通知設定：只補缺少的忽略規則（issues/409）-----------------
+"$PYBIN" - "$TARGET" "$DRY_RUN" <<'PYIGNORE'
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+target = Path(sys.argv[1])
+dry_run = sys.argv[2] == '1'
+ignore = target / '.gitignore'
+original = ignore.read_bytes() if ignore.exists() else b''
+required = [b'.scratch/rule-hits.log', b'.env.notify']
+missing = [line for line in required if line not in original.split(b'\n')]
+if missing:
+    if not dry_run:
+        separator = b'\n' if original and not original.endswith(b'\n') else b''
+        with ignore.open('ab') as stream:
+            stream.write(separator + b'\n'.join(missing) + b'\n')
+    action = '[dry-run] 會加上' if dry_run else '加上'
+    print(f"{action} .gitignore：{' '.join(line.decode() for line in missing)}")
+tracked = subprocess.check_output(['git', '-C', str(target), 'ls-files', '--', '.scratch/rule-hits.log'])
+if tracked:
+    quoted = shlex.quote(str(target))
+    print(f'已追蹤 rule-hits.log，請自行執行：git -C {quoted} rm --cached .scratch/rule-hits.log && git -C {quoted} commit -m "stop tracking rule-hits.log"')
+PYIGNORE
+[ $? -eq 0 ] || die '無法設定本機檔案的忽略規則'
 
 
 # ---- QUEUE 骨架：只建立不存在的檔案（issues/364）---------------------------
