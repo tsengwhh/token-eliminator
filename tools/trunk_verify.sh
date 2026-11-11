@@ -78,8 +78,10 @@ printf '%s\n' "$$" > "$LOCK_DIR/trunk.pid"
 # Keep the timeout leader's PID: GNU timeout creates a process group with this
 # same ID. The verifier must stay responsive to signals while waiting for it.
 VERIFY_PID=''
+YIELD_PID=''
 interrupt_verification() {
     trap '' TERM INT HUP
+    [ -n "$YIELD_PID" ] && kill -TERM "$YIELD_PID" 2>/dev/null
     if [ -n "$VERIFY_PID" ]; then
         kill -TERM -- "-$VERIFY_PID" 2>/dev/null || true
         local deadline=$((SECONDS + 10))
@@ -151,12 +153,38 @@ ensure_tree() {  # ensure_tree <sha>
     ensure_links
 }
 
+# `issues/413`: integration holds `yield.lock` shared while its covering tests
+# run; take it exclusive for the whole verification so the two never contend for
+# CPU. Bounded (`TRUNK_YIELD_MAX`) so back-to-back integrations cannot starve
+# trunk; on timeout run anyway. The wait is a background `flock` so SIGTERM can
+# interrupt it. fd 7 stays open (held) until the next round or exit.
+yield_to_integration() {
+    local lock max waited=0 started=$SECONDS pid
+    lock="$(integration_yield_lock "$REPO")"
+    max="${TRUNK_YIELD_MAX:-900}"
+    mkdir -p "$(dirname "$lock")" 2>/dev/null || return 0
+    exec 7>"$lock" || return 0
+    flock -x -w "$max" 7 &
+    pid=$!
+    YIELD_PID=$pid
+    wait "$pid"
+    local rc=$?
+    YIELD_PID=''
+    waited=$((SECONDS - started))
+    if [ "$rc" -ne 0 ]; then
+        printf '讓路逾時（%s 秒），照跑\n' "$waited" >&2
+    elif [ "$waited" -gt 1 ]; then
+        printf '讓路給整合：等了 %s 秒\n' "$waited" >&2
+    fi
+}
+
 # green_at <sha>: exit 0 iff the verify command passes with <sha> checked out.
 # `-f`: the tree is this script's own throwaway; a leftover build artefact must
 # not make the next checkout fail and look like a red trunk.
 green_at() {
     ensure_tree "$1" || { printf '建不出驗證用的樹：%s\n' "$TREE" >&2; return 2; }
     git -C "$TREE" checkout -q -f --detach "$1" || return 2
+    yield_to_integration
     # `issues/227`: what is being verified right now, for `board.py`. Runtime
     # dir, beside the lock: it means nothing once the lock is gone.
     local started rc output="${2:-$LOCK_DIR/verify-output}"
@@ -168,6 +196,7 @@ green_at() {
     rc=$?
     VERIFY_PID=''
     cat "$output" >&2
+    exec 7>&-  # release the yield lock: integrations may run again
     rm -f "$LOCK_DIR/current"
     mkdir -p "$STATE_DIR"
     printf '%s\n' "$(( $(date +%s) - started ))" >> "$STATE_DIR/durations"

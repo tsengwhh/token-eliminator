@@ -33,3 +33,13 @@ repo_scope_id() {
     [ -x "$py" ] || py=python3
     "$py" "$dir/repo_scope.py" "$1"
 }
+
+# `session-workflow/issues/413`: the one address of the lock integration and the
+# trunk verifier yield to each other through (integration holds it shared, the
+# verifier exclusive). Both sides call this; neither spells the path itself.
+#
+#   integration_yield_lock <repo root>   -> path of yield.lock (dir not created)
+integration_yield_lock() {
+    printf '%s/claude-integration-yield-%s/yield.lock\n' \
+        "${XDG_RUNTIME_DIR:-/tmp}" "$(repo_scope_id "$1")"
+}

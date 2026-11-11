@@ -262,6 +262,21 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
         exit 10
     fi
 
+    # `issues/413`: hold `yield.lock` shared for the whole function (every race
+    # retry included) so `trunk_verify.sh` waits instead of contending for CPU.
+    # Several integrations may hold it at once. Bounded wait; on timeout run
+    # anyway. fd 7 is closed for children, the lock stays with this process.
+    local YLOCK YWAIT="${INTEGRATE_YIELD_WAIT:-300}" YSTART=$SECONDS
+    YLOCK="$(bash -c 'source "$1/repo_lock_scope.sh"; integration_yield_lock "$2"' _ "$TOOLS_DIR" "$REPO")"
+    if mkdir -p "$(dirname "$YLOCK")" 2>/dev/null && exec 7>"$YLOCK"; then
+        if flock -s -w "$YWAIT" 7; then
+            [ $((SECONDS - YSTART)) -gt 1 ] \
+                && printf '等 trunk 驗證跑完：%s 秒\n' "$((SECONDS - YSTART))" >&2
+        else
+            printf '等 trunk 驗證逾時（%s 秒），照跑\n' "$((SECONDS - YSTART))" >&2
+        fi
+    fi
+
     local attempt=0 MASTER_SHA BEFORE AFTER TESTED_MASTER='' SKIP_TESTS=0
     while true; do
         MASTER_SHA="$(git -C "$REPO" rev-parse --verify master 2>/dev/null)" \
@@ -326,7 +341,7 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
         done <<< "$FAST_CHECKS"
         if [ "$SKIP_TESTS" -eq 0 ] && [ "${#TEST_CMD[@]}" -gt 0 ]; then
             printf '\n== %s（在 %s）==\n' "${TEST_CMD[*]}" "$WT"
-            if ! ( cd "$WT" && "${TEST_CMD[@]}" ); then
+            if ! ( cd "$WT" && "${TEST_CMD[@]}" ) 7>&-; then
                 printf '\n測試指令紅：merge commit 留著，master 沒動。\n' >&2
                 exit 12
             fi
@@ -371,7 +386,7 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
                     # Makefile's 6: legs and the trunk verifier share the machine.
                     local -a XDIST=()
                     "$RPY" -c 'import xdist' >/dev/null 2>&1 && XDIST=(-n 4)
-                    if ! ( cd "$WT" && "$RPY" -m pytest -q "${XDIST[@]}" "${REL_FILES[@]}" ); then
+                    if ! ( cd "$WT" && "$RPY" -m pytest -q "${XDIST[@]}" "${REL_FILES[@]}" ) 7>&-; then
                         printf '\n相關測試紅：merge commit 留著，master 沒動。\n' >&2
                         exit 12
                     fi

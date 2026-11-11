@@ -99,6 +99,13 @@ git -C "$REPO" diff --name-only "$BASE...$MASTER" \
 **豁免清單逐項具名，每加一項都是一次新的裁決。**
 這個 pattern 沿用上游的清單；`tests/test_needs_reverify.py` 會逐字比對這裡與 `needs_reverify.sh`，兩邊必須一起改。
 
+## 整合與 trunk 驗證互相讓路（`issues/413`）
+
+`integrate.sh --post-merge` 在跑覆蓋測試與相關測試期間持有 `yield.lock` 共享鎖（多個整合可同時持有）；
+`trunk_verify.sh` 每次驗證（含 bisect、`confirm_flake`）持有互斥鎖，所以兩邊不互搶 CPU。
+整合最多等 `INTEGRATE_YIELD_WAIT`（預設 300 秒）、trunk 最多等 `TRUNK_YIELD_MAX`（預設 900 秒），逾時就不拿鎖照跑；
+不會中止正在跑的驗證。鎖路徑由 `repo_lock_scope.sh` 的 `integration_yield_lock` 給。
+
 ## master 紅了：只有驗證者報，只有裁決端開票
 
 各棒只跑自己的測試檔，看不到別人造成的紅；**紅燈只由 `trunk_verify.sh` 回報一次**
