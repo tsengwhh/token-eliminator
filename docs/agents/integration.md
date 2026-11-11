@@ -101,6 +101,9 @@ git -C "$REPO" diff --name-only "$BASE...$MASTER" \
 
 ## 整合與 trunk 驗證互相讓路（`issues/413`）
 
+整合在第一次 merge master 前先拿 `integration_queue_lock` 的互斥排隊鎖，持有到快轉成功或退出，重試不放鎖。
+順序固定為先排隊鎖、後讓路鎖；排隊最多等 `INTEGRATE_QUEUE_WAIT`（預設 1800 秒），逾時照舊競爭，trunk 驗證不拿排隊鎖。
+
 `integrate.sh --post-merge` 在跑覆蓋測試與相關測試期間持有 `yield.lock` 共享鎖（多個整合可同時持有）；
 `trunk_verify.sh` 每次驗證（含 bisect、`confirm_flake`）持有互斥鎖，所以兩邊不互搶 CPU。
 整合最多等 `INTEGRATE_YIELD_WAIT`（預設 300 秒）、trunk 最多等 `TRUNK_YIELD_MAX`（預設 900 秒），逾時就不拿鎖照跑；

@@ -32,6 +32,12 @@
 | 關票（票檔、佇列、封存三個檔案一起改） | `close_ticket.sh <票檔>` |
 | 重現最後一輪 Review 的突變，全部被殺才關票並提交 | `close_reproduced.py <票檔>` |
 
+`services.sh` 不帶名稱時操作整組；帶名稱時只操作指定服務，依腳本固定清單順序、重複名稱只算一次。
+任何名稱不認得都會在取鎖與啟停前拒絕整個指令（stderr 列出可用名稱，exit 2）。
+只重啟派工器用 `./tools/services.sh stop push_driver` 再 `./tools/services.sh start push_driver`；
+停派工器仍會終止在飛的 PUSH 棒。整組刻意停用的 `stopped` 標記只由不帶名稱的 stop 寫入、start 清除；
+指定名稱的啟停不碰標記。start 只有包含 `decider_loop` 才呼叫 `session_role.py --claim-decider`。
+
 **反向突變不要手動做。** 整套動作有六步，其中清 `tests/__pycache__` 那一步一漏掉，
 **紅燈和綠燈都可能是假的**。pytest 靠「修改時間 + 檔案大小」判斷要不要重新編譯，
 如果在同一秒內改完又改回、檔案大小也沒變，這兩個判準都看不出差別。

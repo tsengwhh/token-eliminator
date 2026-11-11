@@ -43,3 +43,10 @@ integration_yield_lock() {
     printf '%s/claude-integration-yield-%s/yield.lock\n' \
         "${XDG_RUNTIME_DIR:-/tmp}" "$(repo_scope_id "$1")"
 }
+
+# `issues/417`: integrations queue before taking the shared yield lock.
+#   integration_queue_lock <repo root> -> path of queue.lock (dir not created)
+integration_queue_lock() {
+    printf '%s/claude-integration-queue-%s/queue.lock\n' \
+        "${XDG_RUNTIME_DIR:-/tmp}" "$(repo_scope_id "$1")"
+}

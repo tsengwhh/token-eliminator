@@ -262,6 +262,24 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
         exit 10
     fi
 
+    # `issues/417`: queue first, then yield; retain the exclusive queue lock
+    # through all retries and the master update. Timeout preserves the old race
+    # path. Waiting in a child lets SIGTERM interrupt the bounded flock wait.
+    local QLOCK QWAIT="${INTEGRATE_QUEUE_WAIT:-1800}" QSTART=$SECONDS QPID
+    QLOCK="$(bash -c 'source "$1/repo_lock_scope.sh"; integration_queue_lock "$2"' _ "$TOOLS_DIR" "$REPO")"
+    if mkdir -p "$(dirname "$QLOCK")" 2>/dev/null && exec 9>"$QLOCK"; then
+        flock -x -w "$QWAIT" 9 &
+        QPID=$!
+        trap 'kill "$QPID" 2>/dev/null; wait "$QPID" 2>/dev/null; exit 143' TERM
+        if wait "$QPID"; then
+            [ $((SECONDS - QSTART)) -gt 1 ] \
+                && printf '排隊等前面的整合：%s 秒\n' "$((SECONDS - QSTART))" >&2
+        else
+            printf '排隊逾時（%s 秒），照舊競爭\n' "$((SECONDS - QSTART))" >&2
+        fi
+        trap - TERM
+    fi
+
     # `issues/413`: hold `yield.lock` shared for the whole function (every race
     # retry included) so `trunk_verify.sh` waits instead of contending for CPU.
     # Several integrations may hold it at once. Bounded wait; on timeout run
@@ -341,7 +359,7 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
         done <<< "$FAST_CHECKS"
         if [ "$SKIP_TESTS" -eq 0 ] && [ "${#TEST_CMD[@]}" -gt 0 ]; then
             printf '\n== %s（在 %s）==\n' "${TEST_CMD[*]}" "$WT"
-            if ! ( cd "$WT" && "${TEST_CMD[@]}" ) 7>&-; then
+            if ! ( cd "$WT" && "${TEST_CMD[@]}" ) 7>&- 9>&-; then
                 printf '\n測試指令紅：merge commit 留著，master 沒動。\n' >&2
                 exit 12
             fi
@@ -386,7 +404,7 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
                     # Makefile's 6: legs and the trunk verifier share the machine.
                     local -a XDIST=()
                     "$RPY" -c 'import xdist' >/dev/null 2>&1 && XDIST=(-n 4)
-                    if ! ( cd "$WT" && "$RPY" -m pytest -q "${XDIST[@]}" "${REL_FILES[@]}" ) 7>&-; then
+                    if ! ( cd "$WT" && "$RPY" -m pytest -q "${XDIST[@]}" "${REL_FILES[@]}" ) 7>&- 9>&-; then
                         printf '\n相關測試紅：merge commit 留著，master 沒動。\n' >&2
                         exit 12
                     fi
