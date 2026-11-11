@@ -20,7 +20,7 @@
 | 開一張票（票號的配發是原子的） | `new_issue.sh <feature> <slug> [decider\|push]` |
 | 檢查票是否有「## 前提查證」標題（路由與派棒共用） | `premise_gate.py <票檔>` |
 | 開票預檢：列出相關測試、新工具要登記的地方，以及跟「不要改」清單的衝突 | `ticket_preflight.py <票檔>` |
-| 開一棵 worktree（多個 session 併行時一律用它） | `new_worktree.sh <name>` |
+| 開一棵 worktree（多個 session 併行時一律用它） | `new_worktree.sh fix-<票號> --branch` |
 | 反向突變：確認測試真的量得到那個值 | `mutate.sh <檔案> <old> <new> [--expect-red <測試>] -- <測試指令>` |
 | 把一棵 worktree 整合回主線，連同驗證與清理 | `integrate.sh <worktree\|run-id>` |
 | 清掉已經併入、也沒人持有的舊 worktree | `integrate.sh --prune`（預設只預覽，要加 `--yes`） |

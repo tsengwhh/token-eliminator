@@ -67,6 +67,21 @@ running() {
     fi
     owned
 }
+# Check the entire repo even when only one service was selected.
+if [ "$ACTION" = start ]; then
+    if ! "$PY" -c '
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from unmerged_work import newest_per_branch, unattributed_commits, unmerged_non_document_commits
+pending = newest_per_branch(unattributed_commits(unmerged_non_document_commits(Path(sys.argv[2]))))
+for commit in pending:
+    print(f"無主分支 {commit.branch} worktree={commit.worktree}：先併回或丟棄", file=sys.stderr)
+sys.exit(2 if pending else 0)
+' "$TOOLS" "$REPO"; then
+        exit 2
+    fi
+fi
 # `start` is the only way back, so it withdraws the standing stop marker first.
 [ "$ACTION" != start ] || [ "$#" -gt 0 ] || rm -f "$STATE/stopped"
 RESULT=0

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: usage: ./tools/new_worktree.sh <name>
+#: usage: ./tools/new_worktree.sh fix-<票號> --branch
 #: role: cli
 # Open a worktree that can actually run `make verify`, in one command.
 #
@@ -131,6 +131,24 @@ git 的硬限制是同一個 branch 只能被一個 worktree 簽出，而主樹�
 '$FORBIDDEN_BRANCH'。一旦它被簽走，**其他每一個 session 都無法整合**
 （\`fatal: '$FORBIDDEN_BRANCH' is already used by worktree at ...\`，2026-07-31 實際發生）。
 要做事就用自己的 branch 名；要驗一個既有的 commit 就用 --detach <SHA>。"
+    fi
+    # Reuse ticket attribution before creating either a branch or a directory.
+    if [ -z "${CLAUDE_PUSH_TICKET:-}" ]; then
+        TOOLS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+        PY="$TOOLS/../.venv/bin/python"
+        [ -x "$PY" ] || PY=python3
+        if "$PY" -c 'import sys; sys.path.insert(0, sys.argv[1]); from unmerged_work import branch_slug, fix_branch_number; sys.exit(0 if branch_slug(sys.argv[2]) is not None or fix_branch_number(sys.argv[2]) is not None else 1)' "$TOOLS" "$BRANCH"; then
+            :
+        else
+            source "$TOOLS/repo_lock_scope.sh"
+            SCOPE="$(repo_scope_id "$REPO")"
+            STATE="${XDG_STATE_HOME:-$HOME/.local/state}/claude-services-$SCOPE"
+            if [ -e "$STATE/stopped" ]; then
+                echo "服務停著所以允許臨時分支 $BRANCH；services.sh start 之前要先併回或丟棄" >&2
+            else
+                die '服務在跑時，分支要對應一張票：用 fix-<票號>（快車道）；或先 ./tools/services.sh stop'
+            fi
+        fi
     fi
     # Any branch already checked out somewhere hits the same git limit. Caught
     # here so the message says which tree holds it, before a directory exists.
