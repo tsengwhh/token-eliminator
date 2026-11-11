@@ -170,6 +170,9 @@ print(decision.describe())
     # issues/352: `decider_loop` running means `services.sh start` was run; when
     # it is absent this session is the interactive decider by default. Print
     # only, never start anything; any failure is "unknown" and stays silent.
+    if [ -z "${CLAUDE_PUSH_TICKET:-}" ] && ! git show-ref --verify --quiet refs/heads/verified; then
+        echo "trunk 驗證未啟用（沒有 verified）：先備好驗證環境，再跑 ./tools/trunk_verify.sh --once 與 ./tools/services.sh start"
+    fi
     SVC_STATE=""
     if [ -z "${CLAUDE_PUSH_TICKET:-}" ] && [ -x tools/services.sh ]; then
         SVC_STATE="$("$PY" -c '

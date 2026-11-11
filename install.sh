@@ -41,7 +41,7 @@ done
 [ -d "$TARGET" ] || die "找不到目錄：$TARGET"
 TARGET="$(cd "$TARGET" && pwd)"
 [ "$TARGET" != "$HERE" ] || die "目標就是協定 repo 自己。這支腳本是投放到別人身上的。"
-[ -d "$TARGET/.git" ] || die "$TARGET 不是 git repo。投放的 undo 是 git checkout，沒有 git 就沒有 undo。"
+[ -d "$TARGET/.git" ] || die "$TARGET 不是 git repo。投放的 undo 是 git checkout，沒有 git 就沒有 undo。補救：git init -b master && git add -A && git commit -m init"
 
 # ---- 執行期依賴：缺什麼一次列完，目標端一個位元組都不動（issues/247）------------
 # 缺 `flock` 以前照樣裝完，錯誤要等第一次跑閘門才出現，而且訊息跟依賴無關。
@@ -490,6 +490,39 @@ if ! grep -q '跨 session 工作流協定' "$GLOBAL_RULEBOOK" 2>/dev/null; then
 
 （投放不會替你寫這個檔案：它會套到你每一個 repo。）
 EOF
+fi
+
+# ---- 初次導入：唯讀檢查，不代跑補救指令 ------------------------------------
+printf '\n初次導入檢查清單：\n'
+if git -C "$TARGET" rev-parse --verify HEAD^{commit} >/dev/null 2>&1; then
+    printf '  ✓ commit：目標端已有 commit\n'
+else
+    printf '  ✗ commit：git -C %q add -A && git -C %q commit -m init\n' "$TARGET" "$TARGET"
+fi
+if git -C "$TARGET" show-ref --verify --quiet refs/heads/master; then
+    printf '  ✓ master\n'
+else
+    printf '  ✗ master：git -C %q branch -m master\n' "$TARGET"
+fi
+if git -C "$TARGET" show-ref --verify --quiet refs/heads/verified; then
+    printf '  ✓ verified\n'
+else
+    printf '  ✗ verified：./tools/trunk_verify.sh --once（綠了才建立），接著 ./tools/services.sh start\n'
+fi
+if [ -f "$TARGET/tools/protocol_config.py" ] && BOOTSTRAP_LINKS="$(python3 "$TARGET/tools/protocol_config.py" get worktree_links 2>/dev/null)"; then
+    if [ -z "$BOOTSTRAP_LINKS" ]; then
+        BOOTSTRAP_LINKS=$'.venv\tmake verify 第一步就會死在 `.venv/bin/python: not found`（Makefile 用相對路徑）\nfrontend/node_modules\t前端那一半跑不起來，於是 make verify 只有後端有效'
+    fi
+    while IFS=$'\t' read -r bootstrap_path bootstrap_consequence; do
+        [ -n "$bootstrap_path" ] || continue
+        if [ -e "$TARGET/$bootstrap_path" ]; then
+            printf '  ✓ %s\n' "$bootstrap_path"
+        else
+            printf '  ✗ %s：請在目標主樹備好此路徑 —— %s\n' "$bootstrap_path" "$bootstrap_consequence"
+        fi
+    done <<< "$BOOTSTRAP_LINKS"
+else
+    printf '  · 目標端設定讀不到，略過 worktree_links 檢查。\n'
 fi
 
 printf '\n然後在目標端跑一次，三個都要 exit 0：\n'
