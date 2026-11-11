@@ -24,7 +24,7 @@
 | 反向突變：確認測試真的量得到那個值 | `mutate.sh <檔案> <old> <new> [--expect-red <測試>] -- <測試指令>` |
 | 把一棵 worktree 整合回主線，連同驗證與清理 | `integrate.sh <worktree\|run-id>` |
 | 清掉已經併入、也沒人持有的舊 worktree | `integrate.sh --prune`（預設只預覽，要加 `--yes`） |
-| 樂觀整合：不排 verify 鎖，輸掉 race 會自動重試，最多 3 次；整合後由 `trunk_verify.sh` 驗 master | `integrate.sh --post-merge <worktree> [-- <測試指令...>]` |
+| 排隊整合：先取排隊鎖、再取讓路鎖；逾時及重試規則見 [integration.md](integration.md)〈整合與 trunk 驗證互相讓路〉；整合後由 `trunk_verify.sh` 驗 master | `integrate.sh --post-merge <worktree> [-- <測試指令...>]` |
 | 管理跟 session 脫鉤、有時限的背景服務：啟動、停止、看狀態與 log。預設跑 24 小時（可用 `SERVICES_FOR` 覆寫），start 可以重跑；PUSH 只能查 status | `services.sh start\|stop\|status [<service>...]` |
 | trunk 紅時的查表報告：culprit、接手的票、改了哪些檔案、失敗的區段，以及每個節點單獨重跑的結果 | `trunk_red_report.py [--reruns N]`（預設 3 次；只報告，不開票） |
 | 背景的單一驗證者：驗 master，綠了就用 CAS 推進 `verified` ref，紅了就二分找出 culprit 並通知（不會自動 revert） | `trunk_verify.sh [--once \| --watch [--interval N] [--for SECONDS]]` |
@@ -37,6 +37,10 @@
 只重啟派工器用 `./tools/services.sh stop push_driver` 再 `./tools/services.sh start push_driver`；
 停派工器仍會終止在飛的 PUSH 棒。整組刻意停用的 `stopped` 標記只由不帶名稱的 stop 寫入、start 清除；
 指定名稱的啟停不碰標記。start 只有包含 `decider_loop` 才呼叫 `session_role.py --claim-decider`。
+任何 start（含具名）都先檢查全 repo 的無主未併回程式碼分支；有則 exit 2，列出分支與 worktree，先併回或丟棄後再啟動。stop／status 不受此檢查影響。
+
+`new_worktree.sh --branch` 以既有票號歸屬解析器檢查名稱；PUSH 棒與 `--detach` 放行。
+臨時無主分支僅在整組 `stopped` 標記存在時放行，重啟服務前須先併回或丟棄。
 
 **反向突變不要手動做。** 整套動作有六步，其中清 `tests/__pycache__` 那一步一漏掉，
 **紅燈和綠燈都可能是假的**。pytest 靠「修改時間 + 檔案大小」判斷要不要重新編譯，
