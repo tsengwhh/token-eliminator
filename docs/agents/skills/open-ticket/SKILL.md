@@ -23,6 +23,7 @@ description: 開票——把一件要做的事寫成實作端不必問就能做�
    草稿不寫進任何 `.scratch/`，也不跑 `new_issue.sh`。
 3. 在消費者 repo 跑 `./tools/report_upstream.sh <草稿檔>`，把成功印出的 issue URL 回報給使用者。
    exit 2 表示草稿或上游設定檢查失敗，尚未呼叫 `gh`；exit 3 表示回報失敗，錯誤會附草稿路徑。
+   fine-grained PAT 缺 `Contents: Read-only` 時，錯誤會出現 `defaultBranchRef`。
    失敗時保留草稿，依錯誤修好後重跑；`gh` 認證用 `gh auth login`，不自動重試或排隊。
 
 ## 步驟

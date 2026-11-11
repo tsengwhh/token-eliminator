@@ -88,8 +88,8 @@ PC1 常駐服務 import_issues.py
 ```
 
 1. **傳輸用協定 repo 自己的 Issues，不另開 intake repo。** `token-eliminator` 是 private（未認證查 API 回 404），
-   票的內容不會公開。PC2 用 **fine-grained PAT**：只選這一個 repo，只開 `Issues: Read and write`，
-   不能推 code，權限比 intake repo 的 deploy key 還窄。
+   票的內容不會公開。PC2 用 **fine-grained PAT**：只選這一個 repo，開 `Issues: Read and write` ＋ `Contents: Read-only`。
+   Contents 唯讀只是因為 `gh issue create` 會先讀 `defaultBranchRef`，這個權限不能推 code。
 2. **無票號票，票號只在匯入時配。** issue 號就是外部 ID（GitHub 配，不會撞，也沒有推送競爭）；
    本地票號只由 PC1 的 `new_issue.sh` 配。無票號票沒有 `Status:`／`Owner:`／`Stage:`，由匯入端寫。
    PAT 代表的是使用者本人，issue 作者分不出是哪台機器開的，所以內文要帶機器名。

@@ -31,6 +31,16 @@ TARGET="${TARGET%.git}"
 [[ "$TARGET" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || invalid '上游 origin 無法解析 owner/repo'
 command -v gh >/dev/null 2>&1 || failed '找不到 gh'
 TEMP_BODY="$(mktemp)" || failed '無法建立暫存檔'
-trap 'rm -f "$TEMP_BODY"' EXIT
+TEMP_ERR=''
+trap 'rm -f "$TEMP_BODY" "$TEMP_ERR"' EXIT
+TEMP_ERR="$(mktemp)" || failed '無法建立暫存檔'
 { printf 'Reporter: %s\nProtocol: %s\n\n' "$(hostname)" "$SHA"; tail -n +3 "$DRAFT"; } > "$TEMP_BODY" || failed '無法寫入暫存檔'
-gh issue create -R "$TARGET" --title "$SLUG" --body-file "$TEMP_BODY" || failed 'gh issue create 非零退出'
+GH_STATUS=0
+gh issue create -R "$TARGET" --title "$SLUG" --body-file "$TEMP_BODY" 2> "$TEMP_ERR" || GH_STATUS=$?
+cat "$TEMP_ERR" >&2
+if [ "$GH_STATUS" -ne 0 ]; then
+    if grep -Fq 'defaultBranchRef' "$TEMP_ERR"; then
+        echo 'fine-grained PAT 需要 Contents: Read-only（gh issue create 會讀預設分支）' >&2
+    fi
+    failed 'gh issue create 非零退出'
+fi
