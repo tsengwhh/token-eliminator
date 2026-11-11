@@ -81,7 +81,23 @@ cd "$WT" && make verify          # 包著 verify_lock.sh：一次只跑一個
 git -C "$REPO" merge --ff-only <branch>
 ```
 
-輸掉 `--ff-only` 的 race 時，先用 `./tools/needs_reverify.sh <worktree>` 確認需不需要重跑。
+### 輸掉 race 之後：先問一個機械問題，不一定要重跑
+
+```bash
+./tools/needs_reverify.sh <worktree>               # exit 0 不必重跑；exit 1 要重跑並列出檔案；exit 3 什麼都沒整合
+./tools/needs_reverify.sh --integrate <worktree>   # 答「不必」時，把 merge 與 --ff-only 一次做完
+```
+
+它問的是「master 在這段期間有沒有動到非文件的檔案」：
+
+```bash
+git -C "$REPO" diff --name-only "$BASE...$MASTER" \
+  | grep -vE '^(\.scratch/|docs/|CLAUDE\.md$|COACH\.md$|CONTEXT\.md$|FITTER\.md$|TRAINING_STATE\.md$)'
+```
+
+**輸出為空 → 那次驗證仍然有效。** 非空 → 照常重跑。
+**豁免清單逐項具名，每加一項都是一次新的裁決。**
+這個 pattern 沿用上游的清單；`tests/test_needs_reverify.py` 會逐字比對這裡與 `needs_reverify.sh`，兩邊必須一起改。
 
 ## master 紅了：只有驗證者報，只有裁決端開票
 
