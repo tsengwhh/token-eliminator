@@ -5,9 +5,11 @@ line, sorted and de-duplicated (`session-workflow/issues/278`).
 
 Two rules, both plain text matching -- no import graph, no coverage:
 
-1. **Module name.** Every file changed in `base...head` outside `tests/` and
-   `.scratch/` contributes its stem (`board_model.py` -> `board_model`); any
-   `tests/test_*.py` that mentions it as a whole word is related.
+1. **File name.** Every file changed in `base...head` outside `tests/` and
+   `.scratch/` contributes its stem for code files (`.py`, `.sh`, no suffix),
+   matched as a whole word. Other files contribute their full name, matched
+   literally with no adjacent word character, dot, or hyphen. Any
+   `tests/test_*.py` with a matching mention is related.
 2. **Added file.** An *added* file also pulls in the inventory-style tests that
    scan a whole directory -- they name no module, so rule 1 cannot see them.
    The lists below are literal on purpose: adding an entry is a new ruling.
@@ -28,6 +30,9 @@ try:
 except ImportError:
     def configured(key, default):  # type: ignore[misc]
         return default
+
+# Code files keep whole-word stem matching (session-workflow/issues/418).
+CODE_SUFFIXES = ('.py', '.sh', '')
 
 #: Inventory tests, by the directory a new file landed in. Bare file names under
 #: `TESTS_DIR`, joined and checked with `.is_file()` at use: `tests/` is never
@@ -77,9 +82,13 @@ def related_changes(rows: list[tuple[str, str]], root: Path = ROOT) -> list[str]
     for status, path in rows:
         if path.startswith(('tests/', '.scratch/')):
             continue
-        stem = Path(path).stem
-        if stem:
-            pattern = re.compile(r'\b' + re.escape(stem) + r'\b')
+        file = Path(path)
+        name = file.stem if file.suffix in CODE_SUFFIXES else file.name
+        if name:
+            if file.suffix in CODE_SUFFIXES:
+                pattern = re.compile(r'\b' + re.escape(name) + r'\b')
+            else:
+                pattern = re.compile(r'(?<![\w.-])' + re.escape(name) + r'(?![\w.-])')
             for test in tests:
                 if test not in texts:
                     texts[test] = test.read_text(encoding='utf-8', errors='replace')
