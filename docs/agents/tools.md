@@ -25,7 +25,7 @@
 | 把一棵 worktree 整合回主線，連同驗證與清理 | `integrate.sh <worktree\|run-id>` |
 | 清掉已經併入、也沒人持有的舊 worktree | `integrate.sh --prune`（預設只預覽，要加 `--yes`） |
 | 樂觀整合：不排 verify 鎖，輸掉 race 會自動重試，最多 3 次；整合後由 `trunk_verify.sh` 驗 master | `integrate.sh --post-merge <worktree> [-- <測試指令...>]` |
-| 管理跟 session 脫鉤、有時限的背景服務：啟動、停止、看狀態與 log。預設跑 24 小時（可用 `SERVICES_FOR` 覆寫），start 可以重跑；PUSH 只能查 status | `services.sh start\|stop\|status` |
+| 管理跟 session 脫鉤、有時限的背景服務：啟動、停止、看狀態與 log。預設跑 24 小時（可用 `SERVICES_FOR` 覆寫），start 可以重跑；PUSH 只能查 status | `services.sh start\|stop\|status [<service>...]` |
 | trunk 紅時的查表報告：culprit、接手的票、改了哪些檔案、失敗的區段，以及每個節點單獨重跑的結果 | `trunk_red_report.py [--reruns N]`（預設 3 次；只報告，不開票） |
 | 背景的單一驗證者：驗 master，綠了就用 CAS 推進 `verified` ref，紅了就二分找出 culprit 並通知（不會自動 revert） | `trunk_verify.sh [--once \| --watch [--interval N] [--for SECONDS]]` |
 | 印出派 fast-lane subagent 用的固定提示（只印，不建樹、也不派 agent） | `subagent_brief.sh <票檔> [--worktree <名>]` |

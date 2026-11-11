@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
-#: usage: ./tools/services.sh start|stop|status
+#: usage: ./tools/services.sh start|stop|status [<service>...]
 #: role: cli
 # Detached, bounded services; locks say whether a service is running, while
 # pid + start ticks say whether we are allowed to signal it (issues/297).
 set -euo pipefail
 ACTION="${1:-}"
-case "$ACTION" in start|stop|status) ;; *) echo '用法：./tools/services.sh start|stop|status' >&2; exit 2 ;; esac
+case "$ACTION" in start|stop|status) ;; *) echo '用法：./tools/services.sh start|stop|status [<service>...]' >&2; exit 2 ;; esac
+shift
+ALL_SERVICES=(push_driver trunk_verify board_serve telegram decider_loop import_issues)
+for ARG in "$@"; do
+    case " ${ALL_SERVICES[*]} " in *" $ARG "*) ;; *)
+        echo "不認得的服務：$ARG；可用：${ALL_SERVICES[*]}" >&2; exit 2 ;;
+    esac
+done
 if [ "$ACTION" != status ] && [ -n "${CLAUDE_PUSH_TICKET:-}" ]; then
     echo 'PUSH 棒不可以啟停常駐服務；請由裁決端執行。' >&2
     exit 2
@@ -26,6 +33,12 @@ fi
 PY="$TOOLS/../.venv/bin/python"
 [ -x "$PY" ] || PY=python3
 PD_LOCK="$("$PY" -c 'import sys; sys.path.insert(0, sys.argv[1]); import push_driver; print(push_driver.watcher_lock_path())' "$TOOLS")"
+# Named services only: the fixed order wins over argument order, duplicates collapse.
+SELECTED=()
+for NAME in "${ALL_SERVICES[@]}"; do
+    if [ "$#" -eq 0 ]; then SELECTED+=("$NAME"); continue; fi
+    case " $* " in *" $NAME "*) SELECTED+=("$NAME") ;; esac
+done
 mkdir -p "$STATE"
 # Serialise concurrent starts/stops; children must not inherit this descriptor.
 exec 9>"$STATE/control.lock"
@@ -55,9 +68,9 @@ running() {
     owned
 }
 # `start` is the only way back, so it withdraws the standing stop marker first.
-[ "$ACTION" != start ] || rm -f "$STATE/stopped"
+[ "$ACTION" != start ] || [ "$#" -gt 0 ] || rm -f "$STATE/stopped"
 RESULT=0
-for NAME in push_driver trunk_verify board_serve telegram decider_loop import_issues; do
+for NAME in "${SELECTED[@]}"; do
     LOCK='' ENABLED=1
     case "$NAME" in
         push_driver) LOCK="$PD_LOCK"; CMD=("$PY" "$TOOLS/push_driver.py" --watch --for "$DURATION") ;;
@@ -133,7 +146,7 @@ for NAME in push_driver trunk_verify board_serve telegram decider_loop import_is
 done
 # An undeclared session that claimed the lease before decider_loop ran gives it
 # back now, not at its next Stop (issues/341 invariant; the same call stop_gate.sh makes).
-if [ "$ACTION" = start ] && [ -f "$TOOLS/session_role.py" ]; then
+if [ "$ACTION" = start ] && [ -f "$TOOLS/session_role.py" ] && { [ "$#" -eq 0 ] || case " $* " in *" decider_loop "*) true ;; *) false ;; esac; }; then
     # The pid file already counts as running; the lock is what session_role probes,
     # and asking before the loop holds it would claim the lease instead (5s bound).
     for ((i=0; i<250; i++)); do
@@ -143,5 +156,5 @@ if [ "$ACTION" = start ] && [ -f "$TOOLS/session_role.py" ]; then
     "$PY" "$TOOLS/session_role.py" --claim-decider 9>&- || true
 fi
 # `stop` stays stopped until the next `start`; watcher_standdown.py --is-down reads this.
-[ "$ACTION" != stop ] || date -Is > "$STATE/stopped"
+[ "$ACTION" != stop ] || [ "$#" -gt 0 ] || date -Is > "$STATE/stopped"
 exit "$RESULT"

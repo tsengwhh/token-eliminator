@@ -30,7 +30,7 @@
 |---|---|---|---|
 | `push_agent_weights` | `agent_pick.py` | PUSH 預設 agent 權重；只支援 codex、claude，值為正整數；無效設定整份退回預設。票頭指定與同票繼承優先，否則按最近 20 棒的權重缺額及額度選；額度未知仍可派 | `{"codex": 8, "claude": 2}` |
 | `decider_agents` | `decider_select.py` | 裁決端的候選順序（只支援 codex、claude）。查不到額度的會被排除；找到第一個符合條件的就不再往下查 | `["codex", "claude"]` |
-| `decider_min_quota_percent` | `decider_select.py` | 裁決端的 5h 與週額度，剩餘百分比至少要有多少 | `1` |
+| `decider_min_quota_percent` | `decider_select.py`、`agent_pick.py`、`push_driver.py` | 裁決端與 PUSH agent 的 5h 與週額度，剩餘百分比至少要有多少 | `1` |
 | `protected_paths` | `kill_guard.py` | 在 Bash 層絕對不能被寫入或移除的檔名。**比對的是 basename，不是路徑**：`["saves"]` 擋得住 `rm -rf saves`，**卻擋不住 `rm -f saves/world.dat`**。想保護某個目錄底下的個別檔案，這個鍵做不到 | `["app.db"]` |
 | `protected_paths_reason` | `kill_guard.py` | 擋下寫入時印給人看的整段訊息，裡面有 `{form}` 佔位符，會填入命中的那個寫入形式。**要整段替換，不是只填名字**：如果只把名字做成模板，就會印出「saves 是正式開發資料庫」這種一半還留著領域內容的句子 | 上游 `~/20260223-FTP-trainning` 的 `CLAUDE.md` 的 Production DB Hard Guard 那一整段中文 <!-- default: "這個指令會寫入 app.db，已擋下（tools/kill_guard.py）：{form}\n\napp.db 是正式開發資料庫，CLAUDE.md 的 Production DB Hard Guard 禁止在除錯、手動驗證、臨時腳本裡對它做任何寫入或 schema 操作。\n要動資料就複製一份：`cp app.db /tmp/app_debug_copy.db`（這個方向沒有被擋），或用 pytest 的資料庫。唯讀查詢用 `sqlite3.connect(\"file:<絕對路徑>?mode=ro\", uri=True)`。\n這裡沒有 override 旗標，這是刻意的——真的需要就請使用者在自己的終端機做。" --> |
 | `document_exemptions` | `needs_reverify.sh`、`unmerged_work.py` | 改動這些路徑**不會**改變 `make verify` 的結論，所以不必重跑，也不算未合併的工作。**結尾有 `/` 的是前綴比對，沒有的是比對整個路徑** | `.scratch/`、`docs/`、`CLAUDE.md`、`COACH.md`、`CONTEXT.md`、`FITTER.md`、`TRAINING_STATE.md` <!-- default: [".scratch/","docs/","CLAUDE.md","COACH.md","CONTEXT.md","FITTER.md","TRAINING_STATE.md"] --> |
