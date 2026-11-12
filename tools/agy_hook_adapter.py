@@ -6,7 +6,7 @@ agy reads `.agents/hooks.json` from its workspace (no trust step). Its shapes di
 Claude's, so this adapter sits between: it does not re-implement any rule.
 
     pre   agy PreToolUse  {"toolCall":{"args":{"CommandLine":...}},"workspacePaths":[...]}
-          -> kill_guard.sh, pipeline_guard.sh (Claude Bash-hook shape)
+          -> kill_guard.sh, pipeline_guard.sh, push_suite_guard.sh (Claude Bash-hook shape)
           -> {"decision":"allow"|"deny","reason":...}
     stop  agy Stop -> push_stop_gate.sh; its {"decision":"block"} becomes
           {"decision":"continue","reason":...}, anything else {"decision":"stop"}
@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent
-PRE_GUARDS = ('kill_guard.sh', 'pipeline_guard.sh')
+PRE_GUARDS = ('kill_guard.sh', 'pipeline_guard.sh', 'push_suite_guard.sh')
 
 
 def _run(script: str, payload: dict, cwd: str) -> str:

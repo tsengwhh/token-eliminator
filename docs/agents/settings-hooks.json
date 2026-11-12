@@ -13,6 +13,11 @@
             "type": "command",
             "command": "bash tools/pipeline_guard.sh",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "bash tools/push_suite_guard.sh",
+            "timeout": 10
           }
         ]
       },

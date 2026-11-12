@@ -1017,7 +1017,7 @@ __PREVIOUS_BRANCH_NOTE__
 不需要跑 `make verify`，一旦手上有一個能站得住的最小成果就先 commit。
 **整合留在你真的要交棒的那一刻，整棒只做一次**：
 `tools/integrate.sh --post-merge <你的 worktree> -- <覆蓋你那段碼的測試指令>`
-（merge master、跑那幾個測試、`--ff-only`，輸了自動重試）。**不要跑 `make verify`**——
+（merge master、跑那幾個測試、`--ff-only`，輸了自動重試）。**不要跑 `make verify`**（不帶路徑的 `pytest`、`make test` 一樣，`push_suite_guard.sh` 會擋）——
 全套由背景的 `trunk_verify.sh` 在合併後對 master 跑（`docs/agents/integration.md`）。
 不要為了搶在被砍之前而提前重複做它。
 理由是可量測的：這個 session 有預算上限，撞到就當場停，
@@ -1478,7 +1478,7 @@ if [ "$DRY_RUN" = 1 ]; then
         printf '閘門：%s/.agents/hooks.json（真跑時現生，dry-run 不寫檔）——PreToolUse/Stop → agy_hook_adapter.py\n' "$REPO"
     fi
     if [ "$AGENT" = 'codex' ]; then
-        printf '閘門：%s/.codex/hooks.json（真跑時現生，dry-run 不寫檔）——PreToolUse: kill_guard.sh, pipeline_guard.sh；Stop: codex_stop_dispatch.sh → push_stop_gate.sh\n' "$REPO"
+        printf '閘門：%s/.codex/hooks.json（真跑時現生，dry-run 不寫檔）——PreToolUse: kill_guard.sh, pipeline_guard.sh, push_suite_guard.sh；Stop: codex_stop_dispatch.sh → push_stop_gate.sh\n' "$REPO"
     fi
     # The prompt itself, because the only way the backtick bug was visible was
     # by looking at what the session would actually receive.

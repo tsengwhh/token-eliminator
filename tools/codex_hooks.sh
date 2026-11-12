@@ -2,7 +2,7 @@
 #: role: lib
 # Shared Codex hook registration for PUSH legs and decider turns.
 CODEX_HOOKS_JSON="$(cat <<'EOF'
-{"hooks":{"PreToolUse":[{"matcher":"^Bash$","hooks":[{"type":"command","command":"bash tools/kill_guard.sh","timeout":10},{"type":"command","command":"bash tools/pipeline_guard.sh","timeout":10}]}],"Stop":[{"hooks":[{"type":"command","command":"bash tools/codex_stop_dispatch.sh","timeout":15}]}]}}
+{"hooks":{"PreToolUse":[{"matcher":"^Bash$","hooks":[{"type":"command","command":"bash tools/kill_guard.sh","timeout":10},{"type":"command","command":"bash tools/pipeline_guard.sh","timeout":10},{"type":"command","command":"bash tools/push_suite_guard.sh","timeout":10}]}],"Stop":[{"hooks":[{"type":"command","command":"bash tools/codex_stop_dispatch.sh","timeout":15}]}]}}
 EOF
 )"
 
@@ -15,7 +15,7 @@ write_codex_hooks_json() {
     fi
     if git -C "$REPO" ls-files --error-unmatch .codex/hooks.json >/dev/null 2>&1; then
         local hook missing_stop=0
-        for hook in kill_guard.sh pipeline_guard.sh codex_stop_dispatch.sh; do
+        for hook in kill_guard.sh pipeline_guard.sh push_suite_guard.sh codex_stop_dispatch.sh; do
             if ! grep -qF "$hook" "$file" 2>/dev/null; then
                 if [ "$hook" = codex_stop_dispatch.sh ]; then
                     printf '%s codex 閘門：%s 缺少 %s，拒絕啟動 agent\n' "$prefix" "$file" "$hook" >&2
@@ -44,7 +44,7 @@ write_codex_hooks_json() {
             mkdir -p "$(dirname "$exclude")" 2>/dev/null &&
                 printf '.codex/hooks.json\n' >> "$exclude" 2>/dev/null || true
         fi
-        printf '%s codex 閘門：已寫入 %s（PreToolUse: kill_guard.sh, pipeline_guard.sh；Stop: codex_stop_dispatch.sh → %s）\n' \
+        printf '%s codex 閘門：已寫入 %s（PreToolUse: kill_guard.sh, pipeline_guard.sh, push_suite_guard.sh；Stop: codex_stop_dispatch.sh → %s）\n' \
             "$prefix" "$file" "$stop_gate" >&2
         return 0
     fi

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#: role: hook
+#: role: hook, lib
 """Refuse a Bash pipeline that eats the exit code which was the answer.
 
 `session-workflow/issues/80`. The invariant is already a section heading in
