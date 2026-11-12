@@ -156,11 +156,12 @@ def render_unclaimed(items: list[tuple[str, str]]) -> str:
     return '\n'.join(f'{ticket} {stage}' for ticket, stage in items)
 
 
-def _driver_env(*, previous_branch: str = '') -> dict[str, str]:
+def _driver_env(*, repo: Path, previous_branch: str = '') -> dict[str, str]:
     # The child is still the same push entry point and therefore takes the
     # same ticket/stage lock.  It must not recursively invoke this driver.
     env = dict(__import__('os').environ)
     env['CLAUDE_PUSH_DRIVER_CHILD'] = '1'
+    env['PROTOCOL_REPO_ROOT'] = str(repo)  # issues/445: core's scripts take the repo from env
     # **Every leg this driver starts is leg 1**, so it must not inherit a leg
     # number (`session-workflow/issues/91`, found in review).  The chain
     # continues with `exec env CLAUDE_PUSH_CHAIN_LEG=N`, which puts the number in
@@ -577,7 +578,7 @@ def run_one(records: list[board_model.PushRecord],
             'bash', str(CORE / 'tools' / 'push_one.sh'),
             record.ticket, record.stage, '--agent', record.agent,
         ]
-        env = _driver_env(previous_branch=record.branch)
+        env = _driver_env(repo=REPO, previous_branch=record.branch)
         completed = subprocess.run(command, cwd=REPO, env=env)
         return completed.returncode
     if not unclaimed_items:
@@ -601,7 +602,7 @@ def run_one(records: list[board_model.PushRecord],
     if agent is None:
         return 0
     command = ['bash', str(CORE / 'tools' / 'push_one.sh'), ticket, stage, '--agent', agent]
-    env = _driver_env(previous_branch=_dead_leg_branch(REPO, ticket, records, stage=stage))
+    env = _driver_env(repo=REPO, previous_branch=_dead_leg_branch(REPO, ticket, records, stage=stage))
     completed = subprocess.run(command, cwd=REPO, env=env)
     return completed.returncode
 
@@ -831,7 +832,7 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
             print(f'push_driver: {rel} 沒有可用的 agent：{why}')
         return chosen
 
-    script = push_one or repo / 'tools' / 'push_one.sh'
+    script = push_one or CORE / 'tools' / 'push_one.sh'
     started: list[tuple[str, subprocess.Popen]] = []
     taken: list[str] = []  # Touches of legs started this round
     push_records = board_model._push_records(board_model.push_state_dir())
@@ -883,7 +884,7 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
                 previous_branch = record.branch if exists else ''
             began = time.time()
             try:
-                proc = subprocess.Popen(command, cwd=repo, env=_driver_env(previous_branch=previous_branch),
+                proc = subprocess.Popen(command, cwd=repo, env=_driver_env(repo=repo, previous_branch=previous_branch),
                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # issues/377 async rescue
             except (OSError, subprocess.SubprocessError) as exc:
                 print(f'push_driver: {rel} 起不來：{exc}')
@@ -926,7 +927,7 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
         began = time.time()
         try:
             proc = subprocess.Popen(command, cwd=repo, env=_driver_env(
-                previous_branch=_dead_leg_branch(repo, rel, push_records, stage=stage)),
+                repo=repo, previous_branch=_dead_leg_branch(repo, rel, push_records, stage=stage)),
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except (OSError, subprocess.SubprocessError) as exc:
             print(f'push_driver: {rel} 起不來：{exc}')
