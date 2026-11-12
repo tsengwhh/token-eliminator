@@ -651,8 +651,9 @@ def _enter_pause(repo: Path, resets_at: str, *, until: float | None = None,
     message = f'push_driver: {agent} 用量上限，停派到 {clock}' if agent else f'push_driver: 用量上限，停派到 {clock}'
     print(message)
     try:
-        subprocess.run(['bash', str(repo / 'tools' / 'notify.sh'), message],
-                       cwd=repo, timeout=30, check=False)
+        subprocess.run(['bash', str(CORE / 'tools' / 'notify.sh'), message],
+                       cwd=repo, timeout=30, check=False,
+                       env={**os.environ, 'PROTOCOL_REPO_ROOT': str(repo)})
     except (OSError, subprocess.SubprocessError):
         pass
 

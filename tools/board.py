@@ -48,6 +48,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import repo_scope  # noqa: E402
+from protocol_roots import core_root  # noqa: E402
 import roster  # noqa: E402
 import unmerged_work  # noqa: E402
 # `issues/214`: same shape as `close_ticket`/`protocol_config` below --
@@ -579,7 +580,7 @@ def rule_anchor_lines(repo: Path = REPO) -> list[str]:
     """
     if rule_anchor_scan is None:
         return []
-    findings = rule_anchor_scan.missing_rule_findings(repo)
+    findings = rule_anchor_scan.missing_rule_findings(repo, core_root=core_root())
     lines = [f'訊號沒指到規則的票（Bounces ≥ 1 且缺 Rule: 或指錯標題）（{len(findings)}）']
     if not findings:
         lines.append('  （沒有）')
