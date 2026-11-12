@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from premise_gate import has_premise  # noqa: E402
 from rule_hit import record  # noqa: E402
 from session_role import OWNER_VALUES, STAGES, STATUS_TO_STAGE  # noqa: E402
+from touches import declared as declared_touches  # noqa: E402
 from unmerged_work import (  # noqa: E402
     commits_for_ticket, format_report, unattributed_commits,
     unmerged_non_document_commits,
@@ -556,6 +557,16 @@ def main() -> int:
             problem('push-ticket-without-premise',
                     f'push_one implement 會以 exit 5 拒絕；'
                     f'把查證那節的標題改成「## 前提查證」 -> {rel}')
+
+    for path in ISSUES:
+        if (ticket_status(path) == 'ready-for-agent'
+                and ticket_owner(path) == 'push'
+                and ticket_stage(path) == 'implement'):
+            rel = str(path.relative_to(REPO / '.scratch'))
+            if not declared_touches(REPO, f'.scratch/{rel}'):
+                problem('push-ticket-without-touches',
+                        f'push_driver 不會自動派沒有 `Touches:` 的票；'
+                        f'補上 `Touches:`（integration.md〈自動派工〉） -> {rel}')
 
     # (a4) `Stage:` must be present, legal, and agree with `Status:`
     #

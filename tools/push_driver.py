@@ -614,6 +614,7 @@ def watcher_lock_path(repo: Path = REPO) -> Path:
     return Path(runtime) / f'claude-push-driver-{scope}' / 'dispatcher.lock'
 
 
+_STARTED_STAGE: dict[int, str] = {}  # child pid -> requested stage
 _STARTED_AT: dict[int, float] = {}  # child pid -> wall time it was started
 
 
@@ -886,6 +887,7 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
             except (OSError, subprocess.SubprocessError) as exc:
                 print(f'push_driver: {rel} 起不來：{exc}')
                 continue
+            _STARTED_STAGE[proc.pid] = stage
             _STARTED_AT[proc.pid] = began
             taken.extend(mine)
             started.append((rel, proc))
@@ -915,7 +917,7 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
         if agent is None:
             continue
         mine = touches.declared(repo, rel)
-        if any(touches.overlaps(a, b) for a in mine for b in taken):
+        if any(touches.overlaps(a, b) for a in mine for b in [*busy_touches, *taken]):
             continue
         command = ['bash', str(script), rel, stage, '--agent', agent]
         if agent != chosen:
@@ -928,6 +930,7 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
         except (OSError, subprocess.SubprocessError) as exc:
             print(f'push_driver: {rel} 起不來：{exc}')
             continue
+        _STARTED_STAGE[proc.pid] = stage
         _STARTED_AT[proc.pid] = began
         taken.extend(mine)
         started.append((rel, proc))
@@ -937,15 +940,24 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
 def reap(children: list[tuple[str, subprocess.Popen]],
          repo: Path = REPO) -> list[tuple[str, subprocess.Popen]]:
     """`waitpid(WNOHANG)` via `poll()`: collect finished children (no zombies),
-    print a non-zero `push_one.sh` exit as-is, return the still-running ones."""
+    print a non-zero `push_one.sh` exit summary, return the still-running ones."""
     alive = []
     for rel, proc in children:
         code = proc.poll()
         if code is None:
             alive.append((rel, proc))
         else:
+            stage = _STARTED_STAGE.pop(proc.pid, '?')
             if code != 0:
-                print(f'push_driver: {rel} push_one.sh exit {code}')
+                reasons = {
+                    2: '同票同階段已有棒在跑',
+                    3: '在飛棒已達併發上限',
+                    4: '同階段連續撞牆達上限',
+                    5: '缺少前提查證',
+                    6: 'Touches 與在飛棒重疊',
+                }
+                reason = reasons.get(code, '')
+                print(f'push_driver: {rel} {stage} push_one.sh exit {code} {reason}'.rstrip())
             if code in {5, 9}:
                 _route_refusal_to_decider(rel, code, repo=repo)
             row = _finished_row(rel, _STARTED_AT.pop(proc.pid, 0.0))

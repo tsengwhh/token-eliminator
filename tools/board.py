@@ -892,7 +892,9 @@ def dispatchable_lines(tickets: list, runs: list[PushRun] | None, *, repo: Path 
         path = row.ticket.full_path
         command = f'./tools/push_one.sh {path} implement'
         if row.kind == 'undeclared':
-            lines.append(f'  可派（未宣告 Touches，不確定）  {path}  {command}')
+            lines.append(f'  不會自動派（缺 Touches:）  {path}  {command}')
+        elif row.kind == 'after':
+            lines.append(f'  等 {row.blocker[0]} 落地  {path}')
         elif row.kind == 'clash':
             other, a, b = row.blocker
             lines.append(f'  撞到 {other}（{a} ~ {b}）  {path}')
@@ -1033,7 +1035,7 @@ def _summary_parts(snap: dict) -> list[tuple[str, str]]:
             f"{f['minutes'] if f['minutes'] is not None else '?'} 分" for f in flying)
     dispatchable = snap['dispatchable']
     maybe = len(dispatchable['uncertain'])
-    can = f"可派 {len(dispatchable['ok'])}" + (f'（+{maybe} 未宣告）' if maybe else '')
+    can = f"可派 {len(dispatchable['ok'])}" + (f'（{maybe} 缺 Touches 不派）' if maybe else '')
     for agent, until in (snap.get('paused_agents') or {}).items():
         who = '全部' if agent == '*' else agent
         can += f"（{who} 停派到 {time.strftime('%H:%M', time.localtime(until))}：用量上限）"
@@ -1096,7 +1098,7 @@ def render_pretty(snap: dict) -> list[str]:
           f"{f['minutes']} 分" if f['minutes'] is not None else '—', f.get('progress') or '—']
          for f in snap['in_flight']])]
     dispatchable = snap['dispatchable']
-    labels = {'ok': '可派', 'uncertain': '可派（未宣告 Touches）'}
+    labels = {'ok': '可派', 'uncertain': '不會自動派（缺 Touches:）'}
     rows = [[labels[k], path, f'./tools/push_one.sh {path} implement']
             for k in ('ok', 'uncertain') for path in dispatchable[k]]
     rows += [[f"撞到 {_short_ticket(c['blocker'])}（{c['mine']} ~ {c['theirs']}）",

@@ -1502,6 +1502,16 @@ def dispatch_plan(tickets: list, runs: list[PushRun] | None, *, repo: Path = REP
     busy_declared = {rel: touches.declared(repo, rel) for rel in sorted(busy)}
     rows: list[DispatchRow] = []
     for ticket in tickets:
+        # Broken review chains can be held by the same Touches lock as ready work.
+        if ticket.status == 'needs-review' and ticket.full_path not in busy:
+            owner = (ticket_owners[ticket.full_path] if ticket_owners is not None
+                     else ticket_owner(repo / ticket.full_path))
+            if owner == 'push':
+                mine = touches.declared(repo, ticket.full_path)
+                review_clash = next(((other, a, b) for other, theirs in busy_declared.items()
+                                     for a in mine for b in theirs if touches.overlaps(a, b)), None)
+                if review_clash:
+                    rows.append(DispatchRow(ticket, 'clash', review_clash))
         if ticket.status != 'ready-for-agent' or ticket.full_path in busy:
             continue
         owner = (ticket_owners[ticket.full_path] if ticket_owners is not None
