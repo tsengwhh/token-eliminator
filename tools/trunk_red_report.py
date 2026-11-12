@@ -9,11 +9,14 @@ TRUNK_RED_REPORT_PYTHON overrides the rerun interpreter for isolated tests.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 
 from check_queue import CLOSED, ticket_status
 from repo_scope import repo_scope_id
@@ -22,6 +25,23 @@ from repo_scope import repo_scope_id
 def git(repo: Path, *args: str) -> str:
     return subprocess.run(['git', '-C', str(repo), *args], check=True,
                           capture_output=True, text=True, timeout=30).stdout.strip()
+
+
+@contextlib.contextmanager
+def culprit_tree(repo: Path, culprit: str):
+    """Check out culprit in a throwaway worktree; always remove it again."""
+    tmp = Path(tempfile.mkdtemp())
+    tree = tmp / 'tree'
+    try:
+        git(repo, 'worktree', 'add', '--detach', str(tree), culprit)
+        if (repo / '.venv').exists():
+            (tree / '.venv').symlink_to(repo / '.venv')
+        yield tree
+    finally:
+        subprocess.run(['git', '-C', str(repo), 'worktree', 'remove', '--force', str(tree)],
+                       capture_output=True)
+        subprocess.run(['git', '-C', str(repo), 'worktree', 'prune'], capture_output=True)
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def red_handler(repo: Path, culprit: str) -> str:
@@ -75,13 +95,22 @@ def report(reruns: int) -> None:
         print(f'\n{node}')
         print('\n'.join(failure_section(output, node)))
         codes = []
-        for count in range(1, reruns + 1):
-            done = subprocess.run(['timeout', '300', python, '-m', 'pytest', '-q', node],
-                                  cwd=repo, capture_output=True, text=True)
-            codes.append(done.returncode)
-            lines = (done.stdout + done.stderr).splitlines()
-            print(f'第 {count} 次 exit={done.returncode}：{lines[-1] if lines else "（無輸出）"}')
-        print(f'{reruns} 次全綠 → 可能是負載下的 flake' if all(code == 0 for code in codes) else '單跑也紅')
+        with culprit_tree(repo, culprit) as tree:
+            print(f'單跑於 culprit {culprit[:7]}')
+            for count in range(1, reruns + 1):
+                done = subprocess.run(['timeout', '300', python, '-m', 'pytest', '-q', node],
+                                      cwd=tree, capture_output=True, text=True)
+                codes.append(done.returncode)
+                lines = (done.stdout + done.stderr).splitlines()
+                print(f'第 {count} 次 exit={done.returncode}：{lines[-1] if lines else "（無輸出）"}')
+        master = subprocess.run(['timeout', '300', python, '-m', 'pytest', '-q', node],
+                                cwd=repo, capture_output=True, text=True)
+        print(f'master 上：exit={master.returncode}')
+        verdict = (f'{reruns} 次全綠 → 可能是負載下的 flake' if all(code == 0 for code in codes)
+                   else '單跑也紅')
+        if any(code != 0 for code in codes) and master.returncode == 0:
+            verdict += '（master 上已綠：修正可能已併入，等驗證者跟上）'
+        print(verdict)
 
 
 def main() -> int:
