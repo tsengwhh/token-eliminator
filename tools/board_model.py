@@ -1598,8 +1598,10 @@ def red_handler(repo: Path, culprit: str) -> str | None:
     """`issues/389`: the lowest-numbered open ticket whose header `Red:` names
     this culprit (prefix match either way). Mentioning the sha in the body does
     not count: a ticket that merely lists the culprit as its own commit is not
-    a handler."""
+    a handler. `issues/437`: a merge culprit can also be handed over by the
+    `Red:` of a commit that only its second parent brought in."""
     handlers = []
+    open_reds = []
     for path in (repo / '.scratch').glob('*/issues/*.md'):
         if ticket_status(path) in CLOSED:
             continue
@@ -1607,7 +1609,33 @@ def red_handler(repo: Path, culprit: str) -> str | None:
         number = re.match(r'(\d+)', path.name)
         if number and red and culprit and (culprit.startswith(red) or red.startswith(culprit)):
             handlers.append((int(number[1]), path.relative_to(repo).as_posix()))
-    return min(handlers)[1] if handlers else None
+        if number and red:
+            open_reds.append((int(number[1]), path.relative_to(repo).as_posix(), red))
+    if handlers:
+        return min(handlers)[1]
+
+    def git_stdout(*args: str) -> str | None:
+        done = subprocess.run(['git', '-C', str(repo), *args], capture_output=True, text=True)
+        return done.stdout.strip() if done.returncode == 0 else None
+
+    def is_ancestor(ancestor: str, descendant: str) -> bool:
+        return subprocess.run(['git', '-C', str(repo), 'merge-base', '--is-ancestor',
+                               ancestor, descendant], capture_output=True).returncode == 0
+
+    def brought_in_by_merge(parents: list[str], red: str) -> bool:
+        """`red` resolves to a commit that is an ancestor of a non-first parent
+        of the merge and not of its first parent. Git failure is not a hit."""
+        commit = git_stdout('rev-parse', '-q', '--verify', f'{red}^{{commit}}')
+        if not commit or is_ancestor(commit, parents[1]):
+            return False
+        return any(is_ancestor(commit, other) for other in parents[2:])
+
+    parents = git_stdout('rev-list', '--parents', '-n1', culprit) if culprit else None
+    if not parents or len(parents.split()) < 3:
+        return None
+    merged = [(number, rel) for number, rel, red in sorted(open_reds)
+              if brought_in_by_merge(parents.split(), red)]
+    return merged[0][1] if merged else None
 
 
 def trunk_state_dir(repo: Path, state: Path | None = None) -> Path:
