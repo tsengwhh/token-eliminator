@@ -29,6 +29,9 @@ git -C "$WT" commit ...                                          # 先提交
 - **`<覆蓋測試指令>` 填你改到的那段程式碼的測試檔**，不是全套。沒有測試可跑（例如只改文件）就省略 `-- ...`。
 - **覆蓋測試只要指定你自己的那一支。** 提到被改模組的測試、以及針對新增檔案的盤點型測試，
   由 `integrate.sh --post-merge` 透過 `related_tests.py` 自動補上（可用 `premerge_related_tests: false` 關掉，`issues/278`）。
+  PUSH 棒的自動相關清單若超過 `suite_too_large` 的既有檔數上限，整份延後交給背景 `trunk_verify.sh`，
+  輸出會列出實際檔數、上限理由與所有延後檔名；延後不代表測試通過。覆蓋指令與其餘整合閘門仍須通過。
+  未超限或非 PUSH 時照舊執行；舊協定沒有該函式時明示未套用上限並沿用原行為（`issues/463`）。
 - **秒級的靜態檢查（lint、typecheck）放在 `.protocol.json` 的 `premerge_fast_checks`**（預設是空的）。
   `--post-merge` 會在 `--ff-only` 之前跑它們，任何一條失敗就 exit 12，master 不動。全套測試不要放這裡（`issues/237`）。
 - **`trunk_verify.sh --watch` 遇到新的紅燈時，只報一次（紅檔＋通知），不退出。** `decider_loop` 從紅檔讀到紅燈就起回合開票、指名 culprit，不再需要重掛驗證者。

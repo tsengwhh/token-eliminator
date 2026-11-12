@@ -371,7 +371,7 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
         # reds in one day were all "a test outside the leg's own list". Only
         # when the worktree has `tests/` and a python that can import pytest;
         # `premerge_related_tests` false in `.protocol.json` skips it. The cost
-        # is printed, never capped.
+        # is printed; oversized PUSH lists are deferred in full to trunk.
         # The worktree's `.venv` first, then the main tree's: legs' worktrees
         # carry no `.venv` symlink, and system python3 lacks xdist, so without
         # the second step every leg ran its related tests serially (281:
@@ -398,19 +398,44 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
                     REL_FILES+=("$REL")
                 done <<< "$RELATED"
                 if [ "${#REL_FILES[@]}" -gt 0 ]; then
-                    printf '\n== 相關測試（%s 個檔，issues/278）（在 %s）==\n' "${#REL_FILES[@]}" "$WT"
-                    local T0=$SECONDS
-                    # Parallel like `make verify-steps` (`issues/194`): a module many
-                    # tests mention (`push_one` -> 41 files, 531 tests) ran 247-357 s
-                    # serially and every lost race paid it again. `-n 4`, not the
-                    # Makefile's 6: legs and the trunk verifier share the machine.
-                    local -a XDIST=()
-                    "$RPY" -c 'import xdist' >/dev/null 2>&1 && XDIST=(-n 4)
-                    if ! ( cd "$WT" && "$RPY" -m pytest -q "${XDIST[@]}" "${REL_FILES[@]}" ) 7>&- 9>&-; then
-                        printf '\n相關測試紅：merge commit 留著，master 沒動。\n' >&2
-                        exit 12
+                    local REL_DEFER_REASON
+                    REL_DEFER_REASON="$(python3 - "$TOOLS_DIR" "${REL_FILES[@]}" <<'PYEOF'
+import os
+import sys
+sys.path.insert(0, sys.argv[1])
+try:
+    import push_suite_guard
+except ModuleNotFoundError as exc:
+    if exc.name != 'push_suite_guard':
+        raise
+    push_suite_guard = None
+suite_too_large = getattr(push_suite_guard, 'suite_too_large', None)
+if suite_too_large is None:
+    print('舊協定沒有 suite_too_large，未套用自動相關測試上限，沿用原行為。', file=sys.stderr)
+else:
+    reason = suite_too_large(sys.argv[2:], os.environ)
+    if reason:
+        print(reason)
+PYEOF
+)" || die '自動相關測試上限判斷失敗，停止整合。'
+                    if [ -n "$REL_DEFER_REASON" ]; then
+                        printf '\n自動相關測試整份延後交給 trunk_verify.sh：%s\n' "$REL_DEFER_REASON"
+                        printf '延後：%s\n' "${REL_FILES[@]}"
+                    else
+                        printf '\n== 相關測試（%s 個檔，issues/278）（在 %s）==\n' "${#REL_FILES[@]}" "$WT"
+                        local T0=$SECONDS
+                        # Parallel like `make verify-steps` (`issues/194`): a module many
+                        # tests mention (`push_one` -> 41 files, 531 tests) ran 247-357 s
+                        # serially and every lost race paid it again. `-n 4`, not the
+                        # Makefile's 6: legs and the trunk verifier share the machine.
+                        local -a XDIST=()
+                        "$RPY" -c 'import xdist' >/dev/null 2>&1 && XDIST=(-n 4)
+                        if ! ( cd "$WT" && "$RPY" -m pytest -q "${XDIST[@]}" "${REL_FILES[@]}" ) 7>&- 9>&-; then
+                            printf '\n相關測試紅：merge commit 留著，master 沒動。\n' >&2
+                            exit 12
+                        fi
+                        printf '相關測試：%s 個檔，%s 秒\n' "${#REL_FILES[@]}" "$(( SECONDS - T0 ))"
                     fi
-                    printf '相關測試：%s 個檔，%s 秒\n' "${#REL_FILES[@]}" "$(( SECONDS - T0 ))"
                 else
                     printf '\n（沒有需要加跑的相關測試）\n'
                 fi
