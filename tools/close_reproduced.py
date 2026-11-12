@@ -57,6 +57,8 @@ def review_commands(text: str) -> list[tuple[str, list[str]]]:
         command = line.removeprefix('重現：').strip()
         if command.startswith('`') and command.endswith('`') and command.count('`') == 2:
             command = command[1:-1]
+        if re.search(r"(?:^|\s)\$'", command):
+            raise Refused("重現指令含 bash $'…' 引號，shlex 不認得；改用一般單引號或 '\"'\"' 拼接")
         try:
             argv = shlex.split(command)
         except ValueError as error:
