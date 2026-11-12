@@ -3,7 +3,8 @@
 #: role: cli
 """Handle D0/D1 events while no interactive decider holds the lease.
 
-Remember whole inbox lines until they disappear. Failed reproduction starts one
+Remember D1 ticket/status/last-ticket-commit identities until they disappear;
+other inbox events retain whole-line identities. Failed reproduction starts one
 decider turn with the captured evidence; D1 handbacks and unhandled red trunks
 start turns directly. Failed closing starts a turn only once; subsequent close
 script retries require a changed fingerprint and CLOSE_RETRY_SECONDS elapsed,
@@ -48,7 +49,9 @@ HANDBACK_BOUNDARY = (
     '把票改成 Status: ready-for-human / Owner: decider / Stage: parked，'
     '在票尾寫一行為什麼，commit，然後用 ./tools/notify.sh 通知使用者。'
     '通知要帶票號、待決的問題（一句）、可選的答案（若有）；'
-    '並提示：可直接在 Telegram 回覆「<票號> <裁示>」。'
+    '票尾停放說明與通知都要明示：需要設計或取捨時，啟動互動裁決端 SESSION_ROLE=decider claude；'
+    '僅在票尾補授權不會解除本回合的固定查表邊界。'
+    '已有明確裁示則可直接在 Telegram 回覆「<票號> <裁示>」。'
 )
 
 
@@ -198,7 +201,22 @@ def recheck_info(info_checks: dict[str, tuple[str, float]], verified: str | None
                    f'{HANDBACK_BOUNDARY}\n')
 
 
-def run_round(processed: set[str], red_processed: set[str],
+InboxKey = str | tuple[str, str, str]
+
+
+def _inbox_key(line: str) -> InboxKey:
+    ticket, status_field, *_ = line.split(' | ')
+    status = status_field.removeprefix('Status: ')
+    if status not in ('needs-triage', 'needs-review'):
+        return line
+    result = subprocess.run(
+        ['git', 'log', '-1', '--format=%H', '--', ticket],
+        cwd=REPO, capture_output=True, text=True, check=True)
+    commit = result.stdout.strip()
+    return ticket, status, commit
+
+
+def run_round(processed: set[InboxKey], red_processed: set[str],
               failed_closes: dict[str, tuple[str, float]],
               info_checks: dict[str, tuple[str, float]] | None = None) -> None:
     global _lease_held
@@ -230,14 +248,18 @@ def run_round(processed: set[str], red_processed: set[str],
     red_processed.clear()
     recheck_info(info_checks if info_checks is not None else {}, trunk.get('verified'))
     current = hits()
-    processed.intersection_update(current)
+    # Snapshot every D1 identity before starting any inbox turn. A turn can
+    # commit another handback for the same ticket; that commit is still pending.
+    keys = {line: _inbox_key(line) for line in current}
+    processed.intersection_update(keys.values())
     for line in list(failed_closes):
         if line not in current:
             del failed_closes[line]
     for line in current:
         retry = line in failed_closes
         ticket = line.split(' | ', 1)[0]
-        if line in processed or retry:
+        key = keys[line]
+        if key in processed or retry:
             if not retry:
                 continue
             fingerprint, attempted_at = failed_closes[line]
@@ -286,7 +308,7 @@ def run_round(processed: set[str], red_processed: set[str],
             continue
         else:
             continue
-        processed.add(line)
+        processed.add(key)
         start_turn(prefix, f'事件：{status} 交回\n票：{ticket}\n{HANDBACK_BOUNDARY}\n')
 
 
@@ -312,7 +334,7 @@ def main() -> int:
             print('已有另一個 decider_loop.py 在跑', flush=True)
             return 4
         deadline = time.monotonic() + args.duration
-        processed: set[str] = set()
+        processed: set[InboxKey] = set()
         red_processed: set[str] = set()
         failed_closes: dict[str, tuple[str, float]] = {}
         info_checks: dict[str, tuple[str, float]] = {}
