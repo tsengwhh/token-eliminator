@@ -13,6 +13,7 @@
 
 | 想做的事 | 工具 |
 |---|---|
+| Python 工具要分開定位協定檔案與消費者 repo 內容 | `protocol_roots.py`（import `core_root()`／`repo_root()`；見下方〈Python 工具的根目錄〉） |
 | 切一版只含工具的 release 分支，推到 GitHub 給其他電腦用 | `cut_release.py [--repo <path>] [--source <ref>]` |
 | 切版並推上 GitHub（trunk 綠燈時自動做；手動時跑這支）。不投放 | `publish_release.sh [--repo <path>]` |
 | 把 GitHub 上的上游回報 issue 收成本地 `needs-triage` 票，本地結案後關掉 issue | `import_issues.py --once \| --watch` |
@@ -49,6 +50,13 @@
 
 **`--expect-red` 管的是另一件事**：突變確實被殺了，**但紅掉的是不是你指名的那一條測試？**
 驗收條件寫成「拿掉 X 之後測試 Y 會紅」時，要是指名錯了，它會當場印出實際紅的是哪幾條。
+
+### Python 工具的根目錄
+
+寫 Python 工具時，從 `protocol_roots` 匯入 `core_root()`／`repo_root()`，不要各自從 `__file__` 推 repo 根目錄。
+協定檔案用 `core_root()`，消費者 repo 內容用 `repo_root()`；路徑分類見 `tools/protocol_roots.py` 的 docstring。
+`repo_root()` 以非空的 `PROTOCOL_REPO_ROOT` 經 `Path.resolve()` 後為準；未設或空字串時回傳 `core_root()`。
+這個介面不從 cwd 或 git 偵測 repo，也不驗證目錄存在；import 工具模組時的 `sys.path` 仍相對該模組所在目錄。
 
 ## 你要知道現在是什麼狀況
 
