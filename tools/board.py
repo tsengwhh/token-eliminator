@@ -132,6 +132,7 @@ from board_model import (  # noqa: E402,F401  -- re-export: `board.X` keeps work
     PushRecord,
     PushRun,
     _codex_progress,
+    _no_commit_progress,
     push_runs,
     _ticket_lock_slug,
     _in_flight_ticket_paths,
@@ -797,6 +798,8 @@ def cap_hit_note(run: PushRun) -> str | None:
     """
     if run.reason == 'budget_exhausted':
         return '⚠ 上一棒撞到預算上限（budget_exhausted）'
+    if run.terminal_reason == 'stalled':
+        return '⚠ 上一棒停滯被收掉（stalled）'
     if run.terminal_reason == 'wall_clock':
         return '⚠ 上一棒撞到牆鐘上限（wall_clock）'
     if run.terminal_reason and run.terminal_reason.startswith('killed_by_'):

@@ -1092,7 +1092,8 @@ if [ "$AGENT" = 'claude' ]; then
     # leg gets the six it uses and no MCP. `--tools` and `--mcp-config` are
     # variadic, so they stay ahead of `--model` (single-valued) and the prompt
     # appended below cannot be swallowed as a tool name.
-    CMD=(claude -p
+    CLAUDE_SESSION_ID="$("$PY" -c 'import uuid; print(uuid.uuid4())')"
+    CMD=(claude -p --session-id "$CLAUDE_SESSION_ID"
          --max-budget-usd "$BUDGET"
          --permission-mode bypassPermissions
          --settings "$SETTINGS"
@@ -1535,9 +1536,91 @@ elif [ "$AGENT" = 'codex' ]; then
     timeout --signal=TERM --kill-after=5 "$WALL_CLOCK_TIMEOUT_SECONDS" \
         "${CMD[@]}" "$PROMPT" < /dev/null 9<&- > "$JSON_OUT"
 else
-"${CMD[@]}" "$PROMPT" < /dev/null 9<&- > "$JSON_OUT"
+    timeout --signal=TERM --kill-after=5 "${CLAUDE_PUSH_CLAUDE_WALL_CLOCK_TIMEOUT_SECONDS:-1800}" \
+        "${CMD[@]}" "$PROMPT" < /dev/null 9<&- > "$JSON_OUT" &
+    CLAUDE_PID=$!
+    RUN_MARKER="$STATE_DIR/$(printf '%s' "$RUN_ID" | tr '/.' '--')"
+    "$PY" - "$CLAUDE_PID" "$REPO" "$CLAUDE_SESSION_ID" "$RUN_MARKER" "$TICKET" "$RUN_ID" 9<&- <<'WATCHER' &
+import os, re, signal, subprocess, sys, time
+from pathlib import Path
+pid = int(sys.argv[1])
+repo, session, marker, ticket, run = sys.argv[2:]
+started = time.time()
+poll = float(os.environ.get('CLAUDE_PUSH_STALL_POLL_SECONDS', '60'))
+stall = float(os.environ.get('CLAUDE_PUSH_STALL_SECONDS', '660'))
+no_commit = float(os.environ.get('CLAUDE_PUSH_NO_COMMIT_SECONDS', '1200'))
+project = re.sub(r'[^a-zA-Z0-9]', '-', repo)
+transcript = Path(os.environ.get('CLAUDE_CONFIG_DIR', str(Path.home() / '.claude'))) / 'projects' / project / (session + '.jsonl')
+stalled = Path(marker + '.stalled')
+warning = Path(marker + '.no-commit')
+notify = os.environ.get('CLAUDE_PUSH_NOTIFY_BIN', str(Path(repo) / 'tools/notify.sh'))
+last_commit = None
+
+def alive():
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+
+def tell(message):
+    try:
+        subprocess.run([notify, message], timeout=15, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+while alive():
+    time.sleep(poll)
+    if not alive():
+        break
+    now = time.time()
+    try:
+        activity = max(started, transcript.stat().st_mtime)
+    except FileNotFoundError:
+        activity = started
+    if now - activity > stall:
+        stalled.touch()
+        try:
+            os.kill(pid, signal.SIGTERM)
+            deadline = time.monotonic() + 5
+            while alive() and time.monotonic() < deadline:
+                time.sleep(.1)
+            if alive():
+                os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        tell(f'{ticket} PUSH 棒 {run} 已 {int((now - activity) / 60)} 分鐘沒有動靜（transcript 沒長），已收掉')
+        break
+    baseline = started
+    try:
+        result = subprocess.run(['git', '-C', repo, 'log', '-1', '--format=%H %ct',
+                                 'master..' + os.environ['CLAUDE_PUSH_BRANCH']],
+                                capture_output=True, text=True, timeout=5)
+        fields = result.stdout.split()
+        commit = fields[0] if fields else None
+        if commit != last_commit:
+            warning.unlink(missing_ok=True)
+            last_commit = commit
+        if fields:
+            baseline = max(started, float(fields[1]))
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        pass
+    if now - baseline > no_commit and not warning.exists():
+        warning.write_text(str(baseline))
+        tell(f'{ticket} PUSH 棒 {run} 已 {int((now - baseline) / 60)} 分鐘沒有 commit')
+WATCHER
+    WATCHER_PID=$!
+    printf '%s\n' "$WATCHER_PID" > "$RUN_MARKER.watcher.pid"
+    wait "$CLAUDE_PID"
+    RC=$?
+    # A stalled watcher finishes escalation and its one notification first.
+    if [ ! -e "$RUN_MARKER.stalled" ]; then
+        kill "$WATCHER_PID" 2>/dev/null || true
+    fi
+    wait "$WATCHER_PID" 2>/dev/null || true
+    CLAUDE_RC=$RC
 fi
-RC=$?
+RC=${CLAUDE_RC:-$?}
 # `issues/265`: the CLI has returned, but whatever it spawned may not have --
 # codex's children sit in their own process group, so `timeout` never reached
 # them, and an `integrate.sh` left running would land *after* the chain below
@@ -1586,7 +1669,8 @@ reap_leg_processes
 cat "$JSON_OUT"
 WALL=$(( $(date +%s) - STARTED ))
 TERMINAL_REASON=''
-{ [ "$AGENT" = 'codex' ] || [ "$AGENT" = 'agy' ]; } && [ "$RC" -eq 124 ] && TERMINAL_REASON='wall_clock'
+[ "$RC" -eq 124 ] && TERMINAL_REASON='wall_clock'
+[ "$AGENT" = 'claude' ] && [ -e "$RUN_MARKER.stalled" ] && TERMINAL_REASON='stalled'
 record_finished "$RC" "$WALL" "$JSON_OUT" "$TERMINAL_REASON"
 rm -f "$JSON_OUT"
 printf '[push] 結束，exit=%s，牆鐘 %s 秒\n' "$RC" "$WALL" >&2

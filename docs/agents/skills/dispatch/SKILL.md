@@ -24,7 +24,7 @@ description: 派工——派 PUSH 棒（push_one.sh 的 exit 碼、併發與預�
 - `exit 10`：權重選擇沒有可用的 agent；stderr 列出排除理由，明說要指定用 `--agent claude|codex`。
 - `exit 2`：同一票同一階段已經有人在跑。
 - `exit 4`：這一票這一階段撞牆 `max_leg_hits` 次——要放它走，把票的 `Hits:` 改成 `0`，或明說加 `--override-hits`。
-- 一棒 Claude 的預算上限 $6；Codex 是 900 秒牆鐘。**排隊等 verify 鎖的時間也算在裡面。**
+- 一棒 Claude 的預算上限 $6、牆鐘上限 1800 秒；Codex 是 900 秒牆鐘。Claude transcript 11 分鐘沒長就收掉，20 分鐘沒 commit 會通知；撞牆鐘、停滯和撞預算一樣算進停損。小步 commit，被收掉時下一棒才接得上。**排隊等 verify 鎖的時間也算在裡面。**
 - 鏈的續棒不受上限限制。
 - driver（`--watch`／`--dispatch-ready`）先救只有 started、沒有 finished 且無人持鎖、票頭 `Owner: push` 且 `Stage:` 仍等於原棒階段的 candidates，再將 ready 與 unclaimed（needs-review）合併排序派工。救援與合併佇列共用容量與 Touches 排斥；candidate 達 `max_leg_hits` 就路由 decider，否則非同步重跑原階段，branch 存在才用 `CLAUDE_PUSH_PREVIOUS_BRANCH` 交接。即使 branch 已有 hand-off commit，仍由下一棒接續，watch 不另做 integrate。`--run-one` 維持同步。
 - ready 與 review 合併排序：依 `Priority:` 高→中→低，認不出來當中；同級 review 先於 implement，再照票路徑排序。ready 票的 `After:` 指名的票落地（needs-review／needs-close／resolved）之前不派（看板「等 N 落地」）。

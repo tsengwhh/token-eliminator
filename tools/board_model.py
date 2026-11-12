@@ -994,6 +994,16 @@ def _codex_progress(path: Path) -> str | None:
     return kind if isinstance(kind, str) else None
 
 
+def _no_commit_progress(directory: Path, run_id: str) -> str | None:
+    marker = directory / (run_id.translate(str.maketrans('/.', '--')) + '.no-commit')
+    try:
+        baseline = float(marker.read_text())
+    except (OSError, ValueError):
+        return None
+    minutes = max(0, int((time.time() - baseline) / 60))
+    return f'⚠ {minutes} 分鐘沒 commit'
+
+
 def push_runs() -> list[PushRun] | None:
     """Every `<ticket>-<stage>.lock` in the push state directory, with its holder.
 
@@ -1063,8 +1073,10 @@ def push_runs() -> list[PushRun] | None:
             record_found=record is not None,
             ended_cleanly=record.ended_cleanly if record else False,
             model=record.model if record else None,
-            progress=(_codex_progress(directory / (record.run_id.translate(str.maketrans('/.', '--')) + '.jsonl'))
-                      if holders and record and record.agent == 'codex' and record.run_id else None),
+            progress=(_no_commit_progress(directory, record.run_id)
+                      or (_codex_progress(directory / (record.run_id.translate(str.maketrans('/.', '--')) + '.jsonl'))
+                          if record.agent == 'codex' else None)
+                      if holders and record and record.run_id else None),
             cost=record.cost if record else None,
             cost_unknown=record.cost_unknown if record else False,
             wall=record.wall if record else None,
@@ -1148,7 +1160,8 @@ class LegOutcome:
     hit_limit: bool
 
 
-def classify_leg(*, ended_cleanly: bool, routed: bool, reason: str | None) -> LegOutcome:
+def classify_leg(*, ended_cleanly: bool, routed: bool, reason: str | None,
+                 terminal_reason: str | None = None) -> LegOutcome:
     """`issues/152`〈Decision〉第 1 點的兩個界限，各自獨立算。
 
     `landed` 兩個條件都要：`ended_cleanly`（legs.tsv 裡有這一棒的 `finished` 行）
@@ -1157,12 +1170,13 @@ def classify_leg(*, ended_cleanly: bool, routed: bool, reason: str | None) -> Le
     header `Stage` 與 record 自己的 `stage` 的做法，不是重新發明第二種判斷。
 
     `hit_limit` 是「或」，不是「且」：沒有 `finished` 行（900s TERM，Stop hook
-    也沒跑），或 `reason == 'budget_exhausted'`。兩者可以同時成立——真實樣本
+    也沒跑），或 `reason == 'budget_exhausted'`，或 `terminal_reason` 是 `wall_clock`／`stalled`。落地與撞牆可以同時成立——真實樣本
     `153` 撞牆之前已經 commit 並路由（鏈接了 review），所以 `landed` 與
     `hit_limit` 同時為真，這是〈樣本到了〉要保留的第三種結局，不是矛盾。
     """
     landed = ended_cleanly and routed
-    hit_limit = (not ended_cleanly) or reason == 'budget_exhausted'
+    hit_limit = ((not ended_cleanly) or reason == 'budget_exhausted'
+                 or terminal_reason in ('wall_clock', 'stalled'))
     return LegOutcome(landed=landed, hit_limit=hit_limit)
 
 
@@ -1191,6 +1205,7 @@ def leg_hit_streak(ticket: str, stage: str, *, directory: Path | None = None) ->
     files = [directory / name for name in names if name.endswith('.record')]
     finished_runs: set[str] = set()
     finished_reason: dict[str, str | None] = {}
+    finished_terminal: dict[str, str | None] = {}
     for path in files:
         try:
             lines = path.read_text(encoding='utf-8', errors='replace').splitlines()
@@ -1204,9 +1219,11 @@ def leg_hit_streak(ticket: str, stage: str, *, directory: Path | None = None) ->
             if not run:
                 continue
             finished_runs.add(run)
+            finished_terminal[run] = next(
+                (f[len('terminal_reason='):] for f in fields if f.startswith('terminal_reason=')), None)
             finished_reason[run] = next(
                 (f[len('reason='):] for f in fields if f.startswith('reason=')), None)
-    legs: list[tuple[float, bool, str | None]] = []
+    legs: list[tuple[float, bool, str | None, str | None]] = []
     for path in files:
         try:
             lines = path.read_text(encoding='utf-8', errors='replace').splitlines()
@@ -1223,11 +1240,13 @@ def leg_hit_streak(ticket: str, stage: str, *, directory: Path | None = None) ->
                 stamp = datetime.fromisoformat(fields[0]).timestamp()
             except ValueError:
                 stamp = 0.0
-            legs.append((stamp, run_id in finished_runs, finished_reason.get(run_id or '')))
+            legs.append((stamp, run_id in finished_runs, finished_reason.get(run_id or ''),
+                         finished_terminal.get(run_id or '')))
     legs.sort(key=lambda item: item[0])
     streak = 0
-    for _, ended_cleanly, reason in reversed(legs):
-        if not classify_leg(ended_cleanly=ended_cleanly, routed=False, reason=reason).hit_limit:
+    for _, ended_cleanly, reason, terminal_reason in reversed(legs):
+        if not classify_leg(ended_cleanly=ended_cleanly, routed=False, reason=reason,
+                            terminal_reason=terminal_reason).hit_limit:
             break
         streak += 1
     return streak
