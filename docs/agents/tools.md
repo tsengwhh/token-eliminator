@@ -101,8 +101,25 @@ SESSION_ROLE=implementer claude
 角色沒指定時預設是裁決端，所以**開兩個什麼都沒設的 session，就會有兩個裁決端，而且不會有任何東西提醒你**。
 `push_one.sh` 起的每一棒都已經自己帶了這個宣告；這一行是給你手動開的第二個 session 用的。
 
-**一棒被殺掉不會留下任何紀錄。** 自己死掉和被人殺掉留下的痕跡一模一樣，所以面板只能顯示「不知道它是怎麼結束的」。
+**人工殺棒的原因要另行記錄。** 自己死掉和被人殺掉留下的痕跡一模一樣，所以面板只能顯示「不知道它是怎麼結束的」。
 `record_kill.py` 讓**知道答案的人**把它寫下來；如果那個 run 的鎖還有人持有，它會拒絕記錄。
+
+### PUSH 棒的牆鐘與進度監看
+
+`push_one.sh` 的環境變數如下；派工時如何處理上限與停損，見 [dispatch skill](skills/dispatch/SKILL.md)。
+
+| 環境變數 | 預設值 | 用途 |
+|---|---|---|
+| `CLAUDE_PUSH_CLAUDE_WALL_CLOCK_TIMEOUT_SECONDS` | `1800` | Claude 棒的牆鐘上限（秒） |
+| `CLAUDE_PUSH_WALL_CLOCK_TIMEOUT_SECONDS` | `900` | Codex／agy 棒的牆鐘上限（秒） |
+| `CLAUDE_PUSH_STALL_POLL_SECONDS` | `60` | Claude 進度監看的輪詢間隔（秒） |
+| `CLAUDE_PUSH_STALL_SECONDS` | `660` | Claude transcript mtime 未更新多久後終止（秒）；檔案尚未出現時從啟動起算 |
+| `CLAUDE_PUSH_NO_COMMIT_SECONDS` | `1200` | Claude 沒 commit 的通知門檻（秒）；基準取本棒啟動與 branch 上最新未併入 master 的 commit 的 committer 時間中較晚者 |
+| `CLAUDE_PUSH_NOTIFY_BIN` | `tools/notify.sh` | 覆寫 Claude 監看通知的執行檔，供測試替換 |
+
+自動終止會記錄 `terminal_reason=wall_clock` 或 `stalled`；兩者同時發生時以 `stalled` 為準，看板顯示對應提示。
+在飛的棒有 `.no-commit` 標記時，看板顯示「⚠ N 分鐘沒 commit」；新 commit 會清除標記，之後再次超過門檻可再通知。
+監看程序隨 Claude 棒結束而收掉；牆鐘或停滯終止後沿用既有的 branch 續棒與失敗處理。
 
 ## 自己會跑、你不用叫的（hook）
 
