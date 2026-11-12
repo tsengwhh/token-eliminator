@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
 #: role: hook
 # PreToolUse/Bash hook: refuse the whole suite in a PUSH leg (`issues/440`).
 #
@@ -8,7 +9,7 @@
 # (pytest, make, integrate) are asserted by a test to stay in this file
 # (`two-clients/issues/06`). Everything fails open.
 set -uo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 0
+cd "$PROTOCOL_REPO_ROOT" || exit 0
 
 # Not a PUSH leg: nothing to judge.
 [ -n "${CLAUDE_PUSH_RUN:-}" ] || exit 0
@@ -32,5 +33,5 @@ case "$PAYLOAD" in
 esac
 
 command -v python3 >/dev/null 2>&1 || exit 0
-printf '%s' "$PAYLOAD" | timeout 5 python3 tools/push_suite_guard.py 2>/dev/null || exit 0
+printf '%s' "$PAYLOAD" | timeout 5 python3 "$PROTOCOL_CORE_ROOT/tools/push_suite_guard.py" 2>/dev/null || exit 0
 exit 0

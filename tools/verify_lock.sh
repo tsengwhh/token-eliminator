@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
 #: role: internal
 # One `make verify` at a time, and the lock reaches past it to the `--ff-only`.
 # `session-workflow/issues/77`.
@@ -61,9 +62,9 @@ VERIFY_LOCK_N=1
 if [ -n "${CLAUDE_VERIFY_LOCK_DIR:-}" ]; then
     LOCK_DIR="$CLAUDE_VERIFY_LOCK_DIR/claude-verify-lock"
 else
-    REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+    REPO="$PROTOCOL_REPO_ROOT"
     # shellcheck source=./repo_lock_scope.sh
-    source "$REPO/tools/repo_lock_scope.sh"
+    source "$PROTOCOL_CORE_ROOT/tools/repo_lock_scope.sh"
     LOCK_DIR="${XDG_RUNTIME_DIR:-/tmp}/claude-verify-lock-$(repo_scope_id "$REPO")"
 fi
 LOCK="$LOCK_DIR/verify.lock"
@@ -122,9 +123,9 @@ record_verify_wait() {  # <seconds>
         # which does not happen today but should still land in the same
         # directory if it did.
         local repo
-        repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+        repo="$PROTOCOL_REPO_ROOT"
         # shellcheck source=./repo_lock_scope.sh
-        source "$repo/tools/repo_lock_scope.sh"
+        source "$PROTOCOL_CORE_ROOT/tools/repo_lock_scope.sh"
         dir="${XDG_RUNTIME_DIR:-/tmp}/claude-push-one-$(repo_scope_id "$repo")"
     fi
     mkdir -p "$dir" 2>/dev/null || return 0
@@ -161,12 +162,12 @@ record_decider_verify() {  # record_decider_verify <exit code> <wall seconds>
     # around with its own `local repo`) -- deriving it fresh here, rather than
     # reading the global, is what keeps this function correct regardless of
     # which branch of that `if` this call went through.
-    repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+    repo="$PROTOCOL_REPO_ROOT"
     if [ -n "${CLAUDE_PUSH_LEGS_FILE:-}" ]; then
         legs_tsv="$CLAUDE_PUSH_LEGS_FILE"
     else
         # shellcheck source=./repo_lock_scope.sh
-        source "$repo/tools/repo_lock_scope.sh"
+        source "$PROTOCOL_CORE_ROOT/tools/repo_lock_scope.sh"
         legs_tsv="${XDG_STATE_HOME:-$HOME/.local/state}/claude-push-one-$(repo_scope_id "$repo")/legs.tsv"
     fi
     mkdir -p "$(dirname "$legs_tsv")" 2>/dev/null || return 0

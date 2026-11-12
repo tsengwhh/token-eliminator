@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
 #: role: hook
 # Experimental Stop hook for PUSH sessions only (`push-lifecycle/issues/01`, P0).
 #
@@ -59,7 +60,7 @@ if [ -z "${CLAUDE_PUSH_TICKET:-}" ]; then
     exit 0
 fi
 
-REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO="$PROTOCOL_REPO_ROOT"
 TICKET="$CLAUDE_PUSH_TICKET"
 STAGE="${CLAUDE_PUSH_STAGE:-implement}"
 # Same default as `push_one.sh`'s `STATE_DIR` (`session-workflow/issues/135`,
@@ -70,7 +71,7 @@ if [ -n "${CLAUDE_PUSH_STATE_DIR:-}" ]; then
     STATE_DIR="$CLAUDE_PUSH_STATE_DIR"
 else
     # shellcheck source=./repo_lock_scope.sh
-    source "$REPO/tools/repo_lock_scope.sh"
+    source "$PROTOCOL_CORE_ROOT/tools/repo_lock_scope.sh"
     STATE_DIR="${XDG_RUNTIME_DIR:-/tmp}/claude-push-one-$(repo_scope_id "$REPO")"
 fi
 # Keyed by **run**, not by ticket-and-stage. Measured in `issues/01`'s review: a
@@ -308,9 +309,9 @@ STOP_DIRTY_EXEMPT=('.scratch/rule-hits.log')
 # line; the headless close turn that finds it later cannot. Bounded by its own
 # counter and released with a note, so the close side falls back to today's way.
 if [ "$STAGE" = 'review' ] && [ "$STATUS" = 'needs-close' ] &&
-    [ -x "$REPO/tools/close_reproduced.py" ]; then
+    [ -x "$PROTOCOL_CORE_ROOT/tools/close_reproduced.py" ]; then
     REPRO_COUNTER="$STATE_DIR/$KEY.repro-count"
-    if REPRO_ERR="$("$REPO/tools/close_reproduced.py" --check "$TICKET" 2>&1 >/dev/null)"; then
+    if REPRO_ERR="$("$PROTOCOL_CORE_ROOT/tools/close_reproduced.py" --check "$TICKET" 2>&1 >/dev/null)"; then
         :
     else
         mkdir -p "$STATE_DIR" 2>/dev/null || true
@@ -327,7 +328,7 @@ if [ "$STAGE" = 'review' ] && [ "$STATUS" = 'needs-close' ] &&
 $REPRO_ERR
 
 「重現：」行用 shlex.split 解析、不經 shell：不能用 \$'…'、不能多行、
-要以 ./tools/mutate.sh 開頭；改好再 commit。（第 $REPRO_COUNT 次，上限 $MAX_BLOCKS 次）"
+要以 "$PROTOCOL_CORE_ROOT/tools/mutate.sh" 開頭；改好再 commit。（第 $REPRO_COUNT 次，上限 $MAX_BLOCKS 次）"
             PY_BIN="$REPO/.venv/bin/python"
             [ -x "$PY_BIN" ] || PY_BIN=python3
             "$PY_BIN" -c 'import json,sys; print(json.dumps({"decision":"block","reason":sys.argv[1]}, ensure_ascii=False))' "$REASON"

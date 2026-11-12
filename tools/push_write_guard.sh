@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
 #: role: hook
 # PreToolUse hook (matcher `Write|Edit|MultiEdit|NotebookEdit`): stop a PUSH leg
 # from making its *first* repository write in the main tree, rather than
@@ -31,7 +32,7 @@ set -uo pipefail
 # tree" for **every** leg in **every** worktree. Measured 2026-08-18: every
 # PUSH leg was denied. `push_stop_gate.sh:32` has always kept the `cd` inside
 # the subshell; this is that one difference.
-REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd -P)" || exit 0
+REPO="$(cd "$PROTOCOL_REPO_ROOT" 2>/dev/null && pwd -P)" || exit 0
 [ -n "$REPO" ] || exit 0
 
 # No marker, no check -- exit before touching stdin or forking anything, same
@@ -50,7 +51,7 @@ if [ ! -t 0 ]; then
     IFS= read -r -d '' -t 2 _PAYLOAD || true
 fi
 
-source "$REPO/tools/main_tree_guard.sh"
+source "$PROTOCOL_CORE_ROOT/tools/main_tree_guard.sh"
 
 PY_BIN="$REPO/.venv/bin/python"
 [ -x "$PY_BIN" ] || PY_BIN=python3

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
 #: role: hook
 # Stop hook: refuse to end the turn while someone's inbox holds live work --
 # a ruling the decider owes, or a ticket an implementer is still holding.
@@ -53,7 +54,7 @@
 #     signal. The seen set is keyed by session and lives in the runtime state
 #     directory (session-workflow/issues/59).
 set -uo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 0
+cd "$PROTOCOL_REPO_ROOT" || exit 0
 PY=.venv/bin/python
 [ -x "$PY" ] || PY=python3
 
@@ -74,8 +75,8 @@ PY=.venv/bin/python
 # because "sweep left something for a human to look at" and "this turn must
 # not end" are different claims -- the ticket says as much: a cleanup tool
 # that can block the turn is one turn away from being disabled outright.
-if [ -f tools/sweep_worktrees.sh ]; then
-    SWEEP_OUT="$(bash tools/sweep_worktrees.sh 2>&1)"
+if [ -f "$PROTOCOL_CORE_ROOT/tools/sweep_worktrees.sh" ]; then
+    SWEEP_OUT="$(bash "$PROTOCOL_CORE_ROOT/tools/sweep_worktrees.sh" 2>&1)"
     SWEEP_RC=$?
     [ "$SWEEP_RC" -eq 0 ] || printf '%s\n' "$SWEEP_OUT" >&2
 fi
@@ -92,9 +93,9 @@ fi
 # fired", and the stamp lives under `XDG_RUNTIME_DIR` on purpose -- a reboot
 # clears it, which is fine, the next stop just runs it again.
 PRUNE_STAMP="${XDG_RUNTIME_DIR:-/tmp}/claude-push-one/prune.stamp"
-if [ -f tools/prune_push_sessions.sh ] \
+if [ -f "$PROTOCOL_CORE_ROOT/tools/prune_push_sessions.sh" ] \
    && ! find "$PRUNE_STAMP" -mmin -1440 2>/dev/null | grep -q .; then
-    PRUNE_OUT="$(bash tools/prune_push_sessions.sh --apply --older-than 7 2>&1)"
+    PRUNE_OUT="$(bash "$PROTOCOL_CORE_ROOT/tools/prune_push_sessions.sh" --apply --older-than 7 2>&1)"
     PRUNE_RC=$?
     [ "$PRUNE_RC" -eq 0 ] || printf '%s\n' "$PRUNE_OUT" >&2
     mkdir -p "$(dirname "$PRUNE_STAMP")" && touch "$PRUNE_STAMP"
@@ -105,9 +106,9 @@ fi
 # the prune block above: its exit code never gates the turn, and the stamp
 # throttles it to once per 30 minutes (hardcoded on purpose).
 REINSTALL_STAMP="${XDG_RUNTIME_DIR:-/tmp}/claude-push-one/reinstall.stamp"
-if [ -f tools/auto_reinstall.sh ] \
+if [ -f "$PROTOCOL_CORE_ROOT/tools/auto_reinstall.sh" ] \
    && ! find "$REINSTALL_STAMP" -mmin -30 2>/dev/null | grep -q .; then
-    REINSTALL_OUT="$(bash tools/auto_reinstall.sh 2>&1)"
+    REINSTALL_OUT="$(bash "$PROTOCOL_CORE_ROOT/tools/auto_reinstall.sh" 2>&1)"
     REINSTALL_RC=$?
     [ -z "$REINSTALL_OUT" ] || printf '%s\n' "$REINSTALL_OUT" >&2
     mkdir -p "$(dirname "$REINSTALL_STAMP")" && touch "$REINSTALL_STAMP"
@@ -157,8 +158,8 @@ STOP_HOOK_ACTIVE="$(printf '%s' "$PAYLOAD" | "$PY" -c \
 # have become a second decider. `claim_decider` already does the right thing
 # (live other holder -> no write; dead or absent -> write self; PUSH leg or an
 # explicit implementer -> no-op); this only stops running it just once.
-"$PY" tools/session_role.py --claim-decider >/dev/null 2>&1 || true
-MY_ROLE="$("$PY" tools/session_role.py --role-only 2>/dev/null)"
+"$PY" "$PROTOCOL_CORE_ROOT/tools/session_role.py" --claim-decider >/dev/null 2>&1 || true
+MY_ROLE="$("$PY" "$PROTOCOL_CORE_ROOT/tools/session_role.py" --role-only 2>/dev/null)"
 INBOXES=()
 [ "$MY_ROLE" = "$ROLE" ] && INBOXES+=("$ROLE")
 
@@ -180,7 +181,7 @@ fi
 PENDING=""
 for inbox in "${INBOXES[@]:-}"; do
     [ -n "$inbox" ] || continue
-    hit="$("$PY" tools/inbox_scan.py "$inbox" 2>/dev/null | grep -E 'Status: (needs-triage|needs-review|needs-close)' || true)"
+    hit="$("$PY" "$PROTOCOL_CORE_ROOT/tools/inbox_scan.py" "$inbox" 2>/dev/null | grep -E 'Status: (needs-triage|needs-review|needs-close)' || true)"
     [ -n "$hit" ] && PENDING="${PENDING}${hit}"$'\n'
 done
 
@@ -208,7 +209,7 @@ PENDING="$(printf '%s' "$PENDING" | sed '/^$/d' | sort -u)"
 # state directory, and the CLI exits 2 with no stdout for exactly that reason)
 # -- both take the same action here, which is to filter nothing. The direction
 # for "cannot tell" is the same one this whole gate already picked: block.
-IN_FLIGHT="$("$PY" tools/board.py --in-flight-tickets 2>/dev/null || true)"
+IN_FLIGHT="$("$PY" "$PROTOCOL_CORE_ROOT/tools/board.py" --in-flight-tickets 2>/dev/null || true)"
 if [ -n "$IN_FLIGHT" ]; then
     FILTERED=""
     while IFS= read -r row; do
@@ -242,7 +243,7 @@ MISSING=""
 # them about a poller made the gate block on trees whose subject is something
 # else entirely (measured while writing this: four unrelated files went red).
 if [ -f .env.notify ] \
-   && ! "$PY" tools/watcher_standdown.py --is-down telegram_watch.sh >/dev/null 2>&1; then
+   && ! "$PY" "$PROTOCOL_CORE_ROOT/tools/watcher_standdown.py" --is-down telegram_watch.sh >/dev/null 2>&1; then
     TG_LOCK="${XDG_RUNTIME_DIR:-/tmp}/claude-telegram-watch.lock"
     # `flock -n … true` succeeds when it *can* take the lock, i.e. when nobody is
     # holding it. Asking the lock rather than `ps` is `session-workflow/issues/29`:
@@ -267,10 +268,10 @@ fi
 # `trunk_verify.sh` itself pins the trunk as `master`, so this does too.
 if git rev-parse -q --verify refs/heads/verified >/dev/null 2>&1 \
    && [ "$(git rev-parse refs/heads/verified 2>/dev/null)" != "$(git rev-parse -q --verify refs/heads/master 2>/dev/null)" ] \
-   && [ -f tools/repo_lock_scope.sh ] \
-   && ! "$PY" tools/watcher_standdown.py --is-down trunk_verify.sh >/dev/null 2>&1; then
+   && [ -f "$PROTOCOL_CORE_ROOT/tools/repo_lock_scope.sh" ] \
+   && ! "$PY" "$PROTOCOL_CORE_ROOT/tools/watcher_standdown.py" --is-down trunk_verify.sh >/dev/null 2>&1; then
     # shellcheck source=./repo_lock_scope.sh
-    source tools/repo_lock_scope.sh
+    source "$PROTOCOL_CORE_ROOT/tools/repo_lock_scope.sh"
     TV_REPO="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)")"
     TV_LOCK="${XDG_RUNTIME_DIR:-/tmp}/claude-trunk-verify-$(repo_scope_id "$TV_REPO" 2>/dev/null)/trunk.lock"
     if [ ! -e "$TV_LOCK" ] || flock -n "$TV_LOCK" true 2>/dev/null; then
@@ -284,10 +285,10 @@ fi
 # Predicate: there is a ready-for-agent + Owner: push ticket, and the dispatcher
 # lock is not held by anyone.
 if [ "$MY_ROLE" = "decider" ] \
-   && [ -f tools/push_driver.py ] \
-   && ! "$PY" tools/watcher_standdown.py --is-down push_driver.py >/dev/null 2>&1; then
+   && [ -f "$PROTOCOL_CORE_ROOT/tools/push_driver.py" ] \
+   && ! "$PY" "$PROTOCOL_CORE_ROOT/tools/watcher_standdown.py" --is-down push_driver.py >/dev/null 2>&1; then
     # exit 0 = a ready Owner: push ticket exists and nobody holds the lock
-    if "$PY" tools/push_driver.py --needs-watcher >/dev/null 2>&1; then
+    if "$PY" "$PROTOCOL_CORE_ROOT/tools/push_driver.py" --needs-watcher >/dev/null 2>&1; then
         # There are ready tickets and no dispatcher is running
         MISSING="$MISSING  ./tools/services.sh start    （push_driver：自動派工器：沒有它，ready 票沒人派）"$'\n'
     fi
@@ -302,15 +303,15 @@ fi
 # so they do not need a watcher to wake this session.
 if [ "$MY_ROLE" = "decider" ] \
    && [ -z "${DECIDER_TURN:-}" ] \
-   && [ -f tools/inbox_wait.py ] \
-   && ! "$PY" tools/watcher_standdown.py --is-down inbox_wait.py >/dev/null 2>&1; then
+   && [ -f "$PROTOCOL_CORE_ROOT/tools/inbox_wait.py" ] \
+   && ! "$PY" "$PROTOCOL_CORE_ROOT/tools/watcher_standdown.py" --is-down inbox_wait.py >/dev/null 2>&1; then
     IW_FLYING=""
     # `--in-flight-tickets` hides a lock with no record yet; ask `push_runs()` directly.
-    IW_OUT="$("$PY" -c 'import sys; sys.path.insert(0, "tools"); import board_model as b; r = b.push_runs(); sys.exit(2 if r is None else 0 if any(x.in_flight for x in r) else 1)' 2>/dev/null)" && IW_RC=0 || IW_RC=$?
+    IW_OUT="$("$PY" -c 'import sys; sys.path.insert(0, __import__("os").environ["PROTOCOL_CORE_ROOT"] + "/tools"); import board_model as b; r = b.push_runs(); sys.exit(2 if r is None else 0 if any(x.in_flight for x in r) else 1)' 2>/dev/null)" && IW_RC=0 || IW_RC=$?
     if [ "$IW_RC" -ne 1 ]; then
         IW_FLYING=1
-    elif [ -f tools/push_driver.py ]; then
-        PD_LOCK="$("$PY" -c 'import sys; sys.path.insert(0, "tools"); import push_driver; print(push_driver.watcher_lock_path())' 2>/dev/null || true)"
+    elif [ -f "$PROTOCOL_CORE_ROOT/tools/push_driver.py" ]; then
+        PD_LOCK="$("$PY" -c 'import sys; sys.path.insert(0, __import__("os").environ["PROTOCOL_CORE_ROOT"] + "/tools"); import push_driver; print(push_driver.watcher_lock_path())' 2>/dev/null || true)"
         if [ -n "$PD_LOCK" ] && [ -e "$PD_LOCK" ] && ! flock -n "$PD_LOCK" true 2>/dev/null; then
             IW_FLYING=1
         fi
@@ -328,10 +329,10 @@ fi
 # Blocks once per turn (see the continuation check below), not every stop:
 # waiting for the fix's own verification can take a whole verify run.
 TRUNK_RED=""
-if [ -f tools/repo_lock_scope.sh ] \
+if [ -f "$PROTOCOL_CORE_ROOT/tools/repo_lock_scope.sh" ] \
    && git rev-parse -q --verify refs/heads/verified >/dev/null 2>&1; then
     # shellcheck source=./repo_lock_scope.sh
-    source tools/repo_lock_scope.sh
+    source "$PROTOCOL_CORE_ROOT/tools/repo_lock_scope.sh"
     TR_REPO="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)")"
     TR_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/claude-trunk-verify-$(repo_scope_id "$TR_REPO" 2>/dev/null)/red"
     if [ -s "$TR_FILE" ]; then
@@ -354,9 +355,9 @@ TICKET_ROWS="$(printf '%s\n' "$PENDING" | sed '/^$/d' | sed 's/^/pending\t/' | s
 TURN_ARGS=()
 [ "$STOP_HOOK_ACTIVE" = 1 ] && TURN_ARGS+=(--active)
 TURN_TRACKING=0
-if [ -f tools/stop_gate_turn.py ] \
+if [ -f "$PROTOCOL_CORE_ROOT/tools/stop_gate_turn.py" ] \
     && NEW_TICKETS="$({ printf '%s\n' "$TICKET_ROWS"; } | \
-        "$PY" tools/stop_gate_turn.py "${TURN_ARGS[@]}" 2>/dev/null)"; then
+        "$PY" "$PROTOCOL_CORE_ROOT/tools/stop_gate_turn.py" "${TURN_ARGS[@]}" 2>/dev/null)"; then
     TURN_TRACKING=1
 else
     # Two ways to get here, and they take the same exit for the same reason.
@@ -381,7 +382,7 @@ PENDING="$(printf '%s\n' "$NEW_TICKETS" | sed -n 's/^pending\t//p')"
 # and precisely why something has to say so to the person who made it.
 # `check_queue.py` prints that warning already and nothing runs it automatically;
 # this is the automatic part. It asks git rather than re-deriving anything.
-UNCOMMITTED="$("$PY" tools/protocol_ref.py --uncommitted 2>/dev/null)"
+UNCOMMITTED="$("$PY" "$PROTOCOL_CORE_ROOT/tools/protocol_ref.py" --uncommitted 2>/dev/null)"
 UNCOMMITTED="$(printf '%s' "$UNCOMMITTED" | sed '/^$/d')"
 
 [ -n "$PENDING" ] || [ -n "$MISSING" ] || [ -n "$UNCOMMITTED" ] || [ -n "$TRUNK_RED" ] || exit 0
@@ -411,7 +412,7 @@ fi
 # appear for the same block.
 REASON="tools/stop_gate.sh："
 if [ -n "$TRUNK_RED" ]; then
-    "$PY" tools/rule_hit.py stop_gate.sh trunk-red 2>/dev/null || true
+    "$PY" "$PROTOCOL_CORE_ROOT/tools/rule_hit.py" stop_gate.sh trunk-red 2>/dev/null || true
     REASON="$REASON
 **trunk 紅了**（\`trunk_verify.sh\` 二分出的第一個紅 commit）：
 $TRUNK_RED
@@ -419,14 +420,14 @@ $TRUNK_RED
 **綠之前不要關票、不要派棒**——那些都建立在一個沒驗過的 master 上。"
 fi
 if [ -n "$MISSING" ]; then
-    "$PY" tools/rule_hit.py stop_gate.sh watcher-missing 2>/dev/null || true
+    "$PY" "$PROTOCOL_CORE_ROOT/tools/rule_hit.py" stop_gate.sh watcher-missing 2>/dev/null || true
     REASON="$REASON
 **背景監看沒掛上**，掛回去再結束（背景任務，不要用 shell 的 &）：
 $MISSING
 沒掛上的那條線不會壞掉、也不會有人通知——通知只是不會到、全套測試只是沒人跑，而它們正是為了你不在電腦前的時候存在的。"
 fi
 if [ -n "$PENDING" ]; then
-    "$PY" tools/rule_hit.py stop_gate.sh pending-ticket 2>/dev/null || true
+    "$PY" "$PROTOCOL_CORE_ROOT/tools/rule_hit.py" stop_gate.sh pending-ticket 2>/dev/null || true
     REASON="$REASON
 收件匣有待裁決的票：
 $PENDING
@@ -435,7 +436,7 @@ $PENDING
 fi
 
 if [ -n "$UNCOMMITTED" ]; then
-    "$PY" tools/rule_hit.py stop_gate.sh uncommitted-ticket 2>/dev/null || true
+    "$PY" "$PROTOCOL_CORE_ROOT/tools/rule_hit.py" stop_gate.sh uncommitted-ticket 2>/dev/null || true
     REASON="$REASON
 **這些票只有你這棵樹看得到**（改了但沒 commit）：
 $UNCOMMITTED

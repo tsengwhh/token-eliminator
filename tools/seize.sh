@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
 #: usage: ./tools/seize.sh <票檔> --reason <為什麼比派棒快>
 #: role: cli
 #
@@ -15,7 +16,7 @@
 # 但這支腳本不會替你按下去。
 set -euo pipefail
 
-REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO="$PROTOCOL_REPO_ROOT"
 PY="$REPO/.venv/bin/python"
 [ -x "$PY" ] || PY=python3
 
@@ -45,7 +46,7 @@ esac
 [ -f "$TICKET_FILE" ] || die "找不到票檔：$TICKET"
 
 # shellcheck source=./repo_lock_scope.sh
-source "$REPO/tools/repo_lock_scope.sh"
+source "$PROTOCOL_CORE_ROOT/tools/repo_lock_scope.sh"
 if [ -n "${CLAUDE_PUSH_LEGS_FILE:-}" ]; then
     LEGS_FILE="$CLAUDE_PUSH_LEGS_FILE"
 else

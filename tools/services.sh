@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
 #: usage: ./tools/services.sh start|stop|status [<service>...]
 #: role: cli
 # Detached, bounded services; locks say whether a service is running, while
@@ -17,8 +18,8 @@ if [ "$ACTION" != status ] && [ -n "${CLAUDE_PUSH_TICKET:-}" ]; then
     echo 'PUSH 棒不可以啟停常駐服務；請由裁決端執行。' >&2
     exit 2
 fi
-TOOLS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-COMMON="$(git -C "$TOOLS/.." rev-parse --path-format=absolute --git-common-dir)"
+TOOLS="$PROTOCOL_CORE_ROOT/tools"
+COMMON="$(git -C "$PROTOCOL_REPO_ROOT" rev-parse --path-format=absolute --git-common-dir)"
 REPO="$(dirname "$COMMON")"
 cd "$REPO"
 source "$TOOLS/repo_lock_scope.sh"
@@ -30,7 +31,7 @@ LOOP_LOCK="$RUNTIME/claude-decider-loop-$SCOPE/loop.lock"
 if ! [[ "$DURATION" =~ ^[0-9]+$ ]] || [ "$DURATION" -le 0 ]; then
     echo 'SERVICES_FOR 必須是正整數秒數。' >&2; exit 2
 fi
-PY="$TOOLS/../.venv/bin/python"
+PY="$PROTOCOL_REPO_ROOT/.venv/bin/python"
 [ -x "$PY" ] || PY=python3
 PD_LOCK="$("$PY" -c 'import sys; sys.path.insert(0, sys.argv[1]); import push_driver; print(push_driver.watcher_lock_path())' "$TOOLS")"
 # Named services only: the fixed order wins over argument order, duplicates collapse.

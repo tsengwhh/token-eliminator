@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
 #: usage: ./tools/push_one.sh <票> <階段> [--model M]
 #: role: cli
 # Run **one** stage of **one** ticket in a one-shot session, then exit.
@@ -27,7 +28,7 @@
 main() {
 set -uo pipefail
 
-REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO="$PROTOCOL_REPO_ROOT"
 # Same two lines as `push_stop_gate.sh` and `inbox_watch.sh`. `record_finished`
 # parses the run's JSON with it, and an undefined `$PY` there would fail into
 # `|| true` and drop the three fields **silently** -- which is the failure shape
@@ -45,7 +46,7 @@ die() { printf '%s\n' "$*" >&2; exit 1; }
 # unchanged from before. `tools/board.py`'s `push_state_dir()` computes the
 # same default and must keep agreeing with this line.
 # shellcheck source=./repo_lock_scope.sh
-source "$REPO/tools/repo_lock_scope.sh"
+source "$PROTOCOL_CORE_ROOT/tools/repo_lock_scope.sh"
 if [ -n "${CLAUDE_PUSH_STATE_DIR:-}" ]; then
     STATE_DIR="$CLAUDE_PUSH_STATE_DIR"
 else
@@ -104,8 +105,8 @@ if [ -n "${CLAUDE_PUSH_MAX_CONCURRENT:-}" ]; then
     MAX_CONCURRENT="$CLAUDE_PUSH_MAX_CONCURRENT"
 else
     MAX_CONCURRENT=3
-    if [ -f "$REPO/tools/protocol_config.py" ]; then
-        if ! CONFIGURED_MAX_CONCURRENT="$("$PY" "$REPO/tools/protocol_config.py" get max_concurrent)"; then
+    if [ -f "$PROTOCOL_CORE_ROOT/tools/protocol_config.py" ]; then
+        if ! CONFIGURED_MAX_CONCURRENT="$("$PY" "$PROTOCOL_CORE_ROOT/tools/protocol_config.py" get max_concurrent)"; then
             die 'protocol 設定檔無法讀取；不能安全決定並行上限。'
         fi
         [ -n "$CONFIGURED_MAX_CONCURRENT" ] && MAX_CONCURRENT="$CONFIGURED_MAX_CONCURRENT"
@@ -123,8 +124,8 @@ fi
 # 理由：續棒是已經委派過的同一次調度，再印一次只是噪音。
 if [ -n "${CLAUDE_PUSH_MAX_CONCURRENT:-}" ] && [ "$CHAIN_LEG" -le 1 ]; then
     BASELINE_MAX_CONCURRENT=3
-    if [ -f "$REPO/tools/protocol_config.py" ]; then
-        if CONFIGURED_BASELINE="$("$PY" "$REPO/tools/protocol_config.py" get max_concurrent 2>/dev/null)" \
+    if [ -f "$PROTOCOL_CORE_ROOT/tools/protocol_config.py" ]; then
+        if CONFIGURED_BASELINE="$("$PY" "$PROTOCOL_CORE_ROOT/tools/protocol_config.py" get max_concurrent 2>/dev/null)" \
            && [ -n "$CONFIGURED_BASELINE" ]; then
             BASELINE_MAX_CONCURRENT="$CONFIGURED_BASELINE"
         fi
@@ -253,7 +254,7 @@ if [ "$AGENT_GIVEN" -eq 0 ]; then
         AGENT="$TICKET_AGENT"
         AGENT_REASON='票頭 Agent:'
     else
-        PICK_JSON="$("$PY" "$REPO/tools/agent_pick.py" --json)"
+        PICK_JSON="$("$PY" "$PROTOCOL_CORE_ROOT/tools/agent_pick.py" --json)"
         PICK_STATUS=$?
         if [ "$PICK_STATUS" -ne 0 ]; then
             "$PY" -c 'import json, sys; [print(reason, file=sys.stderr) for reason in json.loads(sys.argv[1])["reasons"]]' "$PICK_JSON"
@@ -294,7 +295,7 @@ esac
 # or via `--premise-unchecked` here), every later leg -- including an
 # `implement` a review bounce routes back to -- finds the section already
 # there and passes silently. Nothing about this check is per-run state.
-if [ "$STAGE" = 'implement' ] && ! "$PY" "$REPO/tools/premise_gate.py" "$REPO/$TICKET" 2>/dev/null; then
+if [ "$STAGE" = 'implement' ] && ! "$PY" "$PROTOCOL_CORE_ROOT/tools/premise_gate.py" "$REPO/$TICKET" 2>/dev/null; then
     if [ "$PREMISE_UNCHECKED_GIVEN" -eq 1 ]; then
         # `session-workflow/issues/198`〈① 附帶〉: a flag named dry-run must not
         # rewrite git history -- only a real run writes the section and commits it.
@@ -420,7 +421,7 @@ elif [ "$AGENT" = 'codex' ]; then
         sonnet|opus|haiku|fable|claude-*) die "--agent codex 不能用 claude 的模型：$MODEL（這是 claude 的模型；codex 請給 codex 的模型名稱，或不給而交給 ~/.codex/config.toml）" ;;
     esac
     if [ -n "$MODEL" ] || [ -n "$EFFORT" ]; then
-        python3 "$REPO/tools/codex_catalog.py" "$MODEL" "$EFFORT" || die 'codex 派工參數預檢未通過'
+        python3 "$PROTOCOL_CORE_ROOT/tools/codex_catalog.py" "$MODEL" "$EFFORT" || die 'codex 派工參數預檢未通過'
     fi
     CODEX_MODEL="$MODEL"
     EFFECTIVE_MODEL="$DEFAULT_MODEL"
@@ -690,14 +691,14 @@ if [ "$CHAIN_LEG" -le 1 ]; then
                 # wall and said it was wrong. Same silent-failure contract as
                 # every other `rule_hit.py` call (`|| true`): writing this line
                 # must never affect whether the override itself goes through.
-                "$PY" "$REPO/tools/rule_hit.py" push_one.sh leg-hit-cap:overridden 2>/dev/null || true
+                "$PY" "$PROTOCOL_CORE_ROOT/tools/rule_hit.py" push_one.sh leg-hit-cap:overridden 2>/dev/null || true
             else
                 printf '[push] 停損：這張票這個階段已經連續撞牆 %s 次（上限 %s）——不派這一棒：%s / %s\n' \
                     "$LEG_HITS" "$LEG_HIT_MAX" "$TICKET" "$STAGE" >&2
                 printf '  要放行：先確認範圍已經改變，把票的 header 改成 Hits: 0 再派（同 issues/168 的 _REARM_NOTE）；\n' >&2
                 printf '  或明說要硬派：加 --override-hits。\n' >&2
                 printf '  退出碼 4。3 是併發上限、2 是同一票同一階段已經有人在跑，三件事不一樣。\n' >&2
-                "$PY" "$REPO/tools/rule_hit.py" push_one.sh leg-hit-cap 2>/dev/null || true
+                "$PY" "$PROTOCOL_CORE_ROOT/tools/rule_hit.py" push_one.sh leg-hit-cap 2>/dev/null || true
                 exit 4
             fi
         fi
@@ -1085,7 +1086,7 @@ EOF
 # same way), so a matcher aimed at Codex's native edit tool would never trigger
 # -- a hook that is registered but never fires is the exact failure this ticket
 # is about, so it stays unwired rather than wired and silently inert.
-source "$REPO/tools/codex_hooks.sh"
+source "$PROTOCOL_CORE_ROOT/tools/codex_hooks.sh"
 
 if [ "$AGENT" = 'claude' ]; then
     # issues/342: every tool definition and MCP server is re-read each call, so a
@@ -1125,7 +1126,7 @@ fi
 # matcher is `run_command`; `agy_hook_adapter.py` translates to the repo's own guards.
 write_agy_hooks_json() {
     local dir="$REPO/.agents" file="$REPO/.agents/hooks.json" tmp adapter
-    adapter="python3 $REPO/tools/agy_hook_adapter.py"
+    adapter="python3 $PROTOCOL_CORE_ROOT/tools/agy_hook_adapter.py"
     tmp="$file.tmp.$$"
     if mkdir -p "$dir" 2>/dev/null &&
        printf '{"protocol-guards":{"PreToolUse":[{"matcher":"run_command","hooks":[{"type":"command","command":"%s pre","timeout":15}]}],"Stop":[{"hooks":[{"type":"command","command":"%s stop","timeout":15}]}]}}\n' \
@@ -1377,7 +1378,7 @@ PYEOF
         transcript="$(compgen -G "$HOME/.claude/projects/*/$session_id_from_payload.jsonl" 2>/dev/null | head -n 1)"
         if [ -z "$transcript" ]; then
             ctx_reason="找不到 transcript（session_id=$session_id_from_payload）"
-        elif ! ctx_fields="$("$PY" "$REPO/tools/context_profile.py" --summary "$transcript" 2>/dev/null)" \
+        elif ! ctx_fields="$("$PY" "$PROTOCOL_CORE_ROOT/tools/context_profile.py" --summary "$transcript" 2>/dev/null)" \
              || [ -z "$ctx_fields" ]; then
             ctx_reason='context_profile.py --summary 沒有輸出'
             ctx_fields=''
@@ -1735,7 +1736,7 @@ if [ "$NEXT_OWNER" = 'push' ] && [ "$NEXT_STAGE" = "$STAGE" ]; then
             "$CLAUDE_PUSH_BRANCH" "$UNMERGED" >&2
         if [ "${CLAUDE_PUSH_DRIVER_CHILD:-0}" != 1 ]; then
             exec 9>&-
-            "$PY" "$REPO/tools/push_driver.py" --run-one || true
+            "$PY" "$PROTOCOL_CORE_ROOT/tools/push_driver.py" --run-one || true
         fi
         exit "$RC"
     fi
@@ -1761,7 +1762,7 @@ if [ "$NEXT_OWNER" != 'push' ]; then
         # call site further down deliberately does not -- see the comment
         # there).
         exec 9>&-
-        "$PY" "$REPO/tools/push_driver.py" --run-one || true
+        "$PY" "$PROTOCOL_CORE_ROOT/tools/push_driver.py" --run-one || true
     fi
     exit "$RC"
 fi
@@ -1783,7 +1784,7 @@ if [ "$NEXT_STAGE" = 'implement' ]; then
             "$BOUNCES" >&2
         if [ "${CLAUDE_PUSH_DRIVER_CHILD:-0}" != 1 ]; then
             exec 9>&-
-            "$PY" "$REPO/tools/push_driver.py" --run-one || true
+            "$PY" "$PROTOCOL_CORE_ROOT/tools/push_driver.py" --run-one || true
         fi
         exit "$RC"
     fi
@@ -1791,7 +1792,7 @@ elif [ "$NEXT_STAGE" != 'review' ]; then
     printf '[push] 鏈到此為止：Stage 現在是 %s，沒有對應的下一棒。\n' "${NEXT_STAGE:-（讀不到）}" >&2
     if [ "${CLAUDE_PUSH_DRIVER_CHILD:-0}" != 1 ]; then
         exec 9>&-
-        "$PY" "$REPO/tools/push_driver.py" --run-one || true
+        "$PY" "$PROTOCOL_CORE_ROOT/tools/push_driver.py" --run-one || true
     fi
     exit "$RC"
 fi
@@ -1823,7 +1824,7 @@ if [ "$CHAIN_LEG" -ge "$MAX_CHAIN_LEGS" ]; then
     # `test_the_chain_stops_at_its_bound_and_says_so` going red when this
     # site got the same `exec 9>&-` as the other three).
     if [ "${CLAUDE_PUSH_DRIVER_CHILD:-0}" != 1 ]; then
-        "$PY" "$REPO/tools/push_driver.py" --run-one || true
+        "$PY" "$PROTOCOL_CORE_ROOT/tools/push_driver.py" --run-one || true
     fi
     exit "$RC"
 fi

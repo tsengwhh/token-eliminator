@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
 #: role: hook
 # PreToolUse/Bash hook: drop the commands that cannot contain a kill, cheaply.
 #
@@ -13,7 +14,7 @@
 # the agent from running commands. The evidence that it ran is the log written by
 # kill_guard.py; this wrapper is silent by design when there is nothing to check.
 set -uo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 0
+cd "$PROTOCOL_REPO_ROOT" || exit 0
 
 # Bounded read: a hook that blocks on stdin blocks every single Bash call.
 # `read -d ''` is a builtin, so the common path forks nothing at all -- the
@@ -59,5 +60,5 @@ fi
 # library, and a worktree without the .venv symlink would otherwise disable it
 # silently -- the exact failure this hook is meant to make impossible.
 command -v python3 >/dev/null 2>&1 || exit 0
-printf '%s' "$PAYLOAD" | timeout 5 python3 tools/kill_guard.py 2>/dev/null || exit 0
+printf '%s' "$PAYLOAD" | timeout 5 python3 "$PROTOCOL_CORE_ROOT/tools/kill_guard.py" 2>/dev/null || exit 0
 exit 0

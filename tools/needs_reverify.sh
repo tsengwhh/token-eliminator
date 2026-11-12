@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
 #: usage: ./tools/needs_reverify.sh <worktree>
 #: role: cli
 # Answer one boolean: does losing the master race actually cost you a rerun of
@@ -100,8 +101,8 @@ die() {
     exit 2
 }
 
-SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SELF="$PROTOCOL_CORE_ROOT/tools/$(basename "${BASH_SOURCE[0]}")"
+REPO_ROOT="$PROTOCOL_REPO_ROOT"
 
 # `--do-integrate` is this script re-entering itself under the verify lock
 # (`issues/77`). It carries the four values the git half needs, so the boolean is
@@ -275,7 +276,7 @@ fi
 # second implementation of a lock is how two tools start disagreeing about who
 # holds it.
 if [ -z "${CLAUDE_VERIFY_LOCK_HELD:-}" ]; then
-    exec bash "$REPO_ROOT/tools/verify_lock.sh" \
+    exec bash "$PROTOCOL_CORE_ROOT/tools/verify_lock.sh" \
         bash "$SELF" --do-integrate "$WT" "$BRANCH" "$MASTER" "$REPO"
 fi
 

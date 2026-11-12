@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
 #: usage: ./tools/premise_backfill.sh <理由> <票檔...>
 #: role: cli
 # Batch amnesty for tickets that predate the premise-checked gate
@@ -18,7 +19,7 @@
 # reason for skipping the check, verbatim, where the next reader can find it.
 
 set -uo pipefail
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+HERE="$PROTOCOL_REPO_ROOT"
 
 die() { printf '%s\n' "$*" >&2; exit 1; }
 

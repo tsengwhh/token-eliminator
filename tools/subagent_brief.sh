@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
 #: role: cli
 # tools/subagent_brief.sh -- print the fixed prompt for a spec-complete
 # ticket's fast-lane subagent. `session-workflow/issues/211`.
@@ -14,8 +15,8 @@
 # `--worktree` 省略時預設 `fix-<票號>`（票號取自路徑裡 `/issues/<N>-`）。
 set -uo pipefail
 
-TOOLS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO="$(cd "$TOOLS_DIR/.." && pwd)"
+TOOLS_DIR="$PROTOCOL_CORE_ROOT/tools"
+REPO="$PROTOCOL_REPO_ROOT"
 
 usage() {
     cat <<'USAGE'

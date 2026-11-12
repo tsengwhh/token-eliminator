@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
 #: usage: ./tools/new_worktree.sh fix-<票號> --branch
 #: role: cli
 # Open a worktree that can actually run `make verify`, in one command.
@@ -134,8 +135,8 @@ git 的硬限制是同一個 branch 只能被一個 worktree 簽出，而主樹�
     fi
     # Reuse ticket attribution before creating either a branch or a directory.
     if [ -z "${CLAUDE_PUSH_TICKET:-}" ]; then
-        TOOLS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-        PY="$TOOLS/../.venv/bin/python"
+        TOOLS="$PROTOCOL_CORE_ROOT/tools"
+        PY="$PROTOCOL_REPO_ROOT/.venv/bin/python"
         [ -x "$PY" ] || PY=python3
         if "$PY" -c 'import sys; sys.path.insert(0, sys.argv[1]); from unmerged_work import branch_slug, fix_branch_number; sys.exit(0 if branch_slug(sys.argv[2]) is not None or fix_branch_number(sys.argv[2]) is not None else 1)' "$TOOLS" "$BRANCH"; then
             :
@@ -238,8 +239,8 @@ link_one() {  # link_one <source under REPO> <destination under WT> <what breaks
 # merge of two lists would silently keep an upstream link that means nothing
 # there and report it as a missing hard dependency.
 CONFIGURED_LINKS=
-if [ -f "$REPO/tools/protocol_config.py" ]; then
-    if ! CONFIGURED_LINKS="$(python3 "$REPO/tools/protocol_config.py" get worktree_links)"; then
+if [ -f "$PROTOCOL_CORE_ROOT/tools/protocol_config.py" ]; then
+    if ! CONFIGURED_LINKS="$(python3 "$PROTOCOL_CORE_ROOT/tools/protocol_config.py" get worktree_links)"; then
         die 'protocol 設定檔無法讀取；不能安全建立 worktree。'
     fi
 fi

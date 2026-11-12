@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
 #: role: cli
 # 消費者端：協定落後上游、而且裝了也安全的時候，自己裝到最新。
 #
@@ -18,8 +19,8 @@
 # 不 push、不跑 make verify（那是 trunk_verify.sh --watch 的事）。
 set -uo pipefail
 
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO="$(cd "$HERE/.." && pwd)"
+HERE="$PROTOCOL_CORE_ROOT/tools"
+REPO="$PROTOCOL_REPO_ROOT"
 
 MSG="$("$HERE/needs_reinstall.sh" 2>/dev/null)"
 STATUS=$?

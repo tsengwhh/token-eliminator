@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
 #: usage: ./tools/decider_turn.sh <agent> <event-file>
 #: role: cli
 # Run one headless decider turn; event selection and leases belong to the caller.
@@ -13,7 +14,7 @@ EVENT_FILE="$2"
 # Read before changing directory, so relative event paths refer to the caller.
 EVENT="$(cat -- "$EVENT_FILE" && printf '.')"
 EVENT="${EVENT%.}"
-SCRIPT_REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SCRIPT_REPO="$PROTOCOL_REPO_ROOT"
 COMMON="$(git -C "$SCRIPT_REPO" rev-parse --path-format=absolute --git-common-dir)"
 REPO="$(cd "$(dirname "$COMMON")" && pwd -P)"
 source "$REPO/tools/repo_lock_scope.sh"

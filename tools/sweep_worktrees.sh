@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
 #: role: internal
 # tools/sweep_worktrees.sh -- sweep .worktrees/ for trees and branches git
 # itself already says are safe to remove, so a leg that never reached
@@ -28,8 +29,8 @@
 # (`board.push_runs()`'s `in_flight`), not a second, divergent one.
 set -uo pipefail
 
-TOOLS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PY="$TOOLS_DIR/../.venv/bin/python"
+TOOLS_DIR="$PROTOCOL_CORE_ROOT/tools"
+PY="$PROTOCOL_REPO_ROOT/.venv/bin/python"
 [ -x "$PY" ] || PY=python3
 
 die() { printf '%s\n' "$1" >&2; exit 2; }

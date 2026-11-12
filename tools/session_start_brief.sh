@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
 #: role: hook
 # Printed into a starting session's context by the SessionStart hook.
 #
@@ -22,7 +23,7 @@
 # Keep it SHORT. It is spent on every session start, forever.
 # Never fail: a broken brief must not block a session from starting.
 set -uo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 0
+cd "$PROTOCOL_REPO_ROOT" || exit 0
 PY=.venv/bin/python
 [ -x "$PY" ] || PY=python3
 
@@ -44,7 +45,7 @@ SOURCE="$(printf '%s' "$PAYLOAD" | "$PY" -c \
 # same function that decides the role.
 ME="$("$PY" -c '
 import sys
-sys.path.insert(0, "tools")
+sys.path.insert(0, __import__("os").environ["PROTOCOL_CORE_ROOT"] + "/tools")
 from session_role import panel_name
 print(panel_name() or "")
 ' 2>/dev/null)"
@@ -88,13 +89,13 @@ printf '%s source=%s me=%s\n' "$(date -Is)" "${SOURCE:-?}" "${ME:-<unnamed>}" \
     # enough: this whole `{ ... }` group's stderr is separately redirected to
     # `/dev/null` a few lines down, so only `2>&1` (folding stderr into the
     # command-substitution's captured stdout) actually reaches the brief.
-    CLAIM_MSG="$("$PY" tools/session_role.py --claim-decider 2>&1)"
+    CLAIM_MSG="$("$PY" "$PROTOCOL_CORE_ROOT/tools/session_role.py" --claim-decider 2>&1)"
     if [ -n "$CLAIM_MSG" ]; then
         printf '%s\n' "$CLAIM_MSG"
     fi
     ROLE_FACTS="$("$PY" -c '
 import sys
-sys.path.insert(0, "tools")
+sys.path.insert(0, __import__("os").environ["PROTOCOL_CORE_ROOT"] + "/tools")
 from session_role import resolve_role
 decision = resolve_role(sys.argv[1] or None)
 print(decision.role)
@@ -114,12 +115,12 @@ print(decision.describe())
         # consumer's is called something else. Default is the line this repo
         # prints; the key is the protocol's word for it (the rulebook a session
         # reads when it needs domain rules), not `coach_file`.
-        if ! DOMAIN_NOTE="$(python3 tools/protocol_config.py get domain_doc_note 2>/dev/null)"; then
+        if ! DOMAIN_NOTE="$(python3 "$PROTOCOL_CORE_ROOT/tools/protocol_config.py" get domain_doc_note 2>/dev/null)"; then
             echo 'protocol 設定檔無法讀取；本次開場提示改用內建安全預設值。'
             DOMAIN_NOTE=
         fi
         echo "${DOMAIN_NOTE:-decider 是工作流角色，不是領域角色。要出功率訓練的處方時才讀 COACH.md（它自己會說何時必須讀）。}"
-        MINE="$("$PY" tools/inbox_scan.py decider 2>/dev/null)"
+        MINE="$("$PY" "$PROTOCOL_CORE_ROOT/tools/inbox_scan.py" decider 2>/dev/null)"
         if [ -n "$MINE" ]; then
             echo "指名給 decider 的票："
             printf '%s\n' "$MINE"
@@ -139,7 +140,7 @@ print(decision.describe())
     # `issues/266`: `auto_reinstall.sh` now does the asking and, when safe, the
     # installing; it prints the same "協定落後上游" lines itself (plus why it did
     # not install), and nothing at all on exit 0 / 3.
-    ./tools/auto_reinstall.sh 2>&1
+    "$PROTOCOL_CORE_ROOT/tools/auto_reinstall.sh" 2>&1
     # session-workflow/issues/138: CLAUDE.md is the one file `install.sh` never
     # touches, and the one file Claude Code auto-loads -- so a consumer's copy
     # of the daily-command table forks the day it is pasted in and nothing
@@ -150,7 +151,7 @@ print(decision.describe())
     # not this brief's job to say more than "can't tell" about it either), loud
     # only on exit 1, and it never edits CLAUDE.md -- that file is the
     # consumer's, same stance `install.sh` already takes.
-    DRIFT_MSG="$("$PY" tools/rulebook_drift.py 2>/dev/null)"
+    DRIFT_MSG="$("$PY" "$PROTOCOL_CORE_ROOT/tools/rulebook_drift.py" 2>/dev/null)"
     DRIFT_STATUS=$?
     if [ "$DRIFT_STATUS" -eq 1 ]; then
         echo "規則書與工具用法不一致："
@@ -174,10 +175,10 @@ print(decision.describe())
         echo "trunk 驗證未啟用（沒有 verified）：先備好驗證環境，再跑 ./tools/trunk_verify.sh --once 與 ./tools/services.sh start"
     fi
     SVC_STATE=""
-    if [ -z "${CLAUDE_PUSH_TICKET:-}" ] && [ -x tools/services.sh ]; then
+    if [ -z "${CLAUDE_PUSH_TICKET:-}" ] && [ -x "$PROTOCOL_CORE_ROOT/tools/services.sh" ]; then
         SVC_STATE="$("$PY" -c '
 import sys
-sys.path.insert(0, "tools")
+sys.path.insert(0, __import__("os").environ["PROTOCOL_CORE_ROOT"] + "/tools")
 from session_role import decider_loop_running
 print("running" if decider_loop_running() else "stopped")
 ' 2>/dev/null || true)"
@@ -191,7 +192,7 @@ print("running" if decider_loop_running() else "stopped")
     echo "  做完最後一筆改動 → Status: needs-review / Owner: decider（P4 之後只剩這一個位址）；"
     echo "  審過通過        → Status: needs-close  / Owner: decider（2026-08-09 起，關票一律由裁決端做）。"
     echo "  但 Resolution 有「只列不裁」那一節時改寫 needs-triage / Owner: decider。"
-    STALE="$($PY tools/push_driver.py --list 2>/dev/null || true)"
+    STALE="$($PY "$PROTOCOL_CORE_ROOT/tools/push_driver.py" --list 2>/dev/null || true)"
     if [ -n "$STALE" ]; then
         echo "PUSH 擱著且尚未路由的票（只列出，不在 SessionStart 啟動）："
         printf '%s\n' "$STALE"
@@ -203,7 +204,7 @@ print("running" if decider_loop_running() else "stopped")
     # nothing -- that ticket is not in the count above (its header *is*
     # routed), so a session reading "0" above could still be looking at a
     # ticket sitting idle. Same "only lists, does not start anything" stance.
-    UNCLAIMED="$($PY tools/push_driver.py --list-unclaimed 2>/dev/null || true)"
+    UNCLAIMED="$($PY "$PROTOCOL_CORE_ROOT/tools/push_driver.py" --list-unclaimed 2>/dev/null || true)"
     if [ -n "$UNCLAIMED" ]; then
         echo "PUSH 已路由但沒有人派下一棒（只列出，不在 SessionStart 啟動）："
         printf '%s\n' "$UNCLAIMED"

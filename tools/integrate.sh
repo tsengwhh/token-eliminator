@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
 #: role: cli
 # tools/integrate.sh -- automate the two hand-typed halves of CLAUDE.md's
 # integration sequence (`session-workflow/issues/120`).
@@ -31,9 +32,10 @@ set -uo pipefail
 
 # Where *this script* lives -- used only to find its sibling tools
 # (`needs_reverify.sh`, `board.py`), never to guess which repo to operate on.
-TOOLS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TOOLS_DIR="$PROTOCOL_CORE_ROOT/tools"
+# These calls run the worktree's own tools on the worktree: pin their root to it.
 NEEDS_REVERIFY="$TOOLS_DIR/needs_reverify.sh"
-PY="$TOOLS_DIR/../.venv/bin/python"
+PY="$PROTOCOL_REPO_ROOT/.venv/bin/python"
 [ -x "$PY" ] || PY=python3
 
 # The repo whose `.worktrees/` this run operates on: the one containing the
@@ -237,7 +239,7 @@ resolve_queue_only_conflict() {  # resolve_queue_only_conflict <worktree>
     [ "$UNMERGED" = '.scratch/QUEUE.md' ] || return 1
     python3 "$TOOLS_DIR/queue_merge.py" "$WT/.scratch/QUEUE.md" "$WT" || return 1
     [ -f "$WT/tools/check_queue.py" ] || return 1
-    python3 "$WT/tools/check_queue.py" --rows-only || return 1
+    PROTOCOL_REPO_ROOT="$WT" python3 "$WT/tools/check_queue.py" --rows-only || return 1
     git -C "$WT" add .scratch/QUEUE.md || return 1
     git -C "$WT" commit --no-edit || return 1
     printf 'QUEUE.md 列衝突已自動解\n'
@@ -332,7 +334,7 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
         if git -c core.quotepath=off -C "$WT" diff --name-only "$MASTER_SHA...HEAD" | grep -q '^\.scratch/'; then
             if [ -f "$WT/tools/check_queue.py" ]; then
                 printf '\n== check_queue.py --rows-only（在 %s）==\n' "$WT"
-                if ! python3 "$WT/tools/check_queue.py" --rows-only; then
+                if ! PROTOCOL_REPO_ROOT="$WT" python3 "$WT/tools/check_queue.py" --rows-only; then
                     printf '\n票頭與 QUEUE.md 不一致：merge commit 留著，master 沒動，不自動 --fix。\n' >&2
                     exit 16
                 fi
@@ -346,7 +348,7 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
         # rerun on every retry. Same exit as a failing covering command.
         local FAST_CHECKS='' CHECK
         if [ -f "$WT/tools/protocol_config.py" ]; then
-            FAST_CHECKS="$(python3 "$WT/tools/protocol_config.py" get premerge_fast_checks)" \
+            FAST_CHECKS="$(PROTOCOL_REPO_ROOT="$WT" python3 "$WT/tools/protocol_config.py" get premerge_fast_checks)" \
                 || die "protocol 設定檔無法讀取（premerge_fast_checks）。"
         fi
         while IFS= read -r CHECK; do
@@ -383,10 +385,10 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
         elif [ -f "$WT/tools/related_tests.py" ] && [ -d "$WT/tests" ] \
                 && "$RPY" -c 'import pytest' >/dev/null 2>&1; then
             local RELATED REL_FILES=() REL T
-            if ! ( cd "$WT" && python3 tools/related_tests.py --enabled ); then
+            if ! ( cd "$WT" && PROTOCOL_REPO_ROOT="$WT" python3 tools/related_tests.py --enabled ); then
                 printf '\n（premerge_related_tests 設為 false，略過相關測試）\n'
             else
-                RELATED="$(python3 "$WT/tools/related_tests.py" "$MASTER_SHA" HEAD)" \
+                RELATED="$(PROTOCOL_REPO_ROOT="$WT" python3 "$WT/tools/related_tests.py" "$MASTER_SHA" HEAD)" \
                     || die "related_tests.py 失敗：$WT"
                 while IFS= read -r REL; do
                     [ -n "$REL" ] || continue

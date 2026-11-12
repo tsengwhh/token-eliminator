@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
 #: usage: ./tools/telegram_watch.sh
 #: role: cli
 # Block until the user sends a message from Telegram, print it, and exit.
@@ -18,7 +19,7 @@
 # with bypassPermissions. That is also why a rejected sender is logged rather than
 # silently dropped: an attempt is something the user should be able to find.
 set -uo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 0
+cd "$PROTOCOL_REPO_ROOT" || exit 0
 
 # Overridable so a test never writes into the real diagnostic log. Forging a
 # REFUSE line there is the same failure `rule_hit.py` guards against: evidence
@@ -52,7 +53,7 @@ trap _cleanup EXIT
 # whoever cleans /tmp, so "has a REFUSE ever happened" had no answer at all
 # (session-workflow/issues/19). Failure here is swallowed by rule_hit.py itself;
 # an observer must never be able to stop the channel from arming.
-_rule_hit() { "$PY" tools/rule_hit.py telegram_watch.sh "$1" 2>/dev/null || true; }
+_rule_hit() { "$PY" "$PROTOCOL_CORE_ROOT/tools/rule_hit.py" telegram_watch.sh "$1" 2>/dev/null || true; }
 
 # Read-only query mode (`session-workflow/issues/29`), answered before the
 # credential check on purpose: "is a poller armed" is a question the stop gate
@@ -220,7 +221,7 @@ fi
 # the lock (issues/19) or the task output, and `timeout` is what bounds its life.
 # `setsid` makes the pid also the process group, which is what yielding signals.
 _start_follower() {
-    CLAUDE_TELEGRAM_FOLLOW_PARENT=$$ setsid timeout "${CLAUDE_TELEGRAM_FOLLOW_MAX:-21600}" bash tools/telegram_watch.sh --follow \
+    CLAUDE_TELEGRAM_FOLLOW_PARENT=$$ setsid timeout "${CLAUDE_TELEGRAM_FOLLOW_MAX:-21600}" bash "$PROTOCOL_CORE_ROOT/tools/telegram_watch.sh" --follow \
         </dev/null >/dev/null 2>&1 8<&- &
     local fpid=$! i=0
     # `issues/257`: write beside it, then rename -- a reader never sees it empty.
@@ -256,9 +257,9 @@ _yield_follower() {
 
 # Acknowledge pending messages to the active consumer, if any.
 _follow_answer() {
-    local qs="tools/quota_state.py" resets="" msg
+    local qs="$PROTOCOL_CORE_ROOT/tools/quota_state.py" resets="" msg
     msg="session 沒有在聽（watcher 沒有重掛）。訊息已收下，session 重掛 watcher 時會交給它。"
-    if "$PY" -c 'import sys; sys.path.insert(0, sys.argv[1]); from session_role import decider_loop_running; sys.exit(0 if decider_loop_running() else 1)' "$(dirname "$(readlink -f tools/telegram_watch.sh)")" 8<&-; then
+    if "$PY" -c 'import sys; sys.path.insert(0, sys.argv[1]); from session_role import decider_loop_running; sys.exit(0 if decider_loop_running() else 1)' "$(dirname "$(readlink -f "$PROTOCOL_CORE_ROOT/tools/telegram_watch.sh")")" 8<&-; then
         msg="訊息已收下，交給 headless 裁決 turn 處理。"
     elif [ -f "$qs" ]; then
         resets="$("$PY" "$qs" --json 2>/dev/null 8<&- | "$PY" -c '
@@ -269,7 +270,7 @@ if d.get("limited") and d.get("resets_at") is not None:
 ' 2>/dev/null 8<&-)" || resets=""
     fi
     [ -n "$resets" ] && msg="$msg 額度 $(date -d "@$resets" +%H:%M) 重置。"
-    timeout 30 bash tools/notify.sh "$msg" 8<&- >/dev/null 2>&1 || true
+    timeout 30 bash "$PROTOCOL_CORE_ROOT/tools/notify.sh" "$msg" 8<&- >/dev/null 2>&1 || true
 }
 
 # Everything before the long poll, for the follower: wait for the delivering
@@ -327,7 +328,7 @@ fi
 # is kept; every child gets `8<&-` for the same reason as the long poll.
 # Prints any messages collected during the hold; the caller appends them.
 _quota_hold() {
-    local qs="tools/quota_state.py" json fields limited resets source now wake rem t
+    local qs="$PROTOCOL_CORE_ROOT/tools/quota_state.py" json fields limited resets source now wake rem t
     local grace="${CLAUDE_TELEGRAM_QUOTA_GRACE:-60}" maxhold="${CLAUDE_TELEGRAM_QUOTA_MAX_HOLD:-21600}"
     [ -f "$qs" ] || return 0
     json="$("$PY" "$qs" --json 2>/dev/null 8<&-)" || return 0
@@ -344,7 +345,7 @@ if d.get("limited") and d.get("resets_at") is not None:
     [ "$wake" -gt $((now + maxhold)) ] && wake=$((now + maxhold))
     [ "$wake" -gt "$now" ] || return 0
     printf '%s QUOTA-HOLD: until %s (source %s)\n' "$(date -Is)" "$(date -d "@$wake" -Is)" "$source" >> "$LOG"
-    timeout 30 bash tools/notify.sh "額度不足，重置時間 $(date -d "@$resets" +%H:%M)（$source）。訊息已收下，重置後交給 session。" 8<&- >/dev/null 2>&1 || true
+    timeout 30 bash "$PROTOCOL_CORE_ROOT/tools/notify.sh" "額度不足，重置時間 $(date -d "@$resets" +%H:%M)（$source）。訊息已收下，重置後交給 session。" 8<&- >/dev/null 2>&1 || true
     while [ "$(date +%s)" -lt "$wake" ]; do
         rem=$((wake - $(date +%s)))
         [ "$rem" -gt 0 ] || break
@@ -356,7 +357,7 @@ if d.get("limited") and d.get("resets_at") is not None:
             -o "$BODY_FILE" 8<&- 2>/dev/null || true
         BODY="$(cat "$BODY_FILE" 2>/dev/null || true)"
         if [ -n "$BODY" ]; then
-            printf '%s' "$BODY" | "$PY" tools/telegram_parse.py "$ALLOWED" "$OFFSET_FILE" "$LOG" "$TOKEN" 8<&-
+            printf '%s' "$BODY" | "$PY" "$PROTOCOL_CORE_ROOT/tools/telegram_parse.py" "$ALLOWED" "$OFFSET_FILE" "$LOG" "$TOKEN" 8<&-
             printf '\n'
         else
             sleep 1 8<&-
@@ -415,7 +416,7 @@ while true; do
         continue
     fi
 
-    RESULT="$(printf '%s' "$BODY" | "$PY" tools/telegram_parse.py "$ALLOWED" "$OFFSET_FILE" "$LOG" "$TOKEN")"
+    RESULT="$(printf '%s' "$BODY" | "$PY" "$PROTOCOL_CORE_ROOT/tools/telegram_parse.py" "$ALLOWED" "$OFFSET_FILE" "$LOG" "$TOKEN")"
     STATUS=$?
     if [ "$STATUS" = 3 ]; then
         # API error already logged. Backing off instead of spinning: a tight loop

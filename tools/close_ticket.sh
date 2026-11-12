@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
 #: usage: ./tools/close_ticket.sh <票檔>
 #: role: cli
 # Close one ticket. The logic is in close_ticket.py; this is the name you type.
@@ -12,9 +13,9 @@
 # Python work -- so the split is deliberate rather than a wrapper for its own sake.
 # `test_the_wrapper_runs_the_module` pins that these two cannot drift apart.
 set -uo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
+cd "$PROTOCOL_REPO_ROOT" || exit 1
 
 PY=.venv/bin/python
 [ -x "$PY" ] || PY=python3
 
-exec "$PY" tools/close_ticket.py "$@"
+exec "$PY" "$PROTOCOL_CORE_ROOT/tools/close_ticket.py" "$@"

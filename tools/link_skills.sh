@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
 #: usage: ./tools/link_skills.sh [<repo>]
 #: role: cli
 # Link every skill in docs/agents/skills/<name>/ into each agent's skill directory
@@ -14,11 +15,13 @@ AGENT_DIRS=(
 )
 
 [ "$#" -le 1 ] || { echo "usage: link_skills.sh [<repo>]" >&2; exit 2; }
-REPO="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+REPO="${1:-$PROTOCOL_REPO_ROOT}"
+# An explicit <repo> carries its own skills; with no argument they come from the core.
+SKILLS_SRC="${1:+$REPO}"; SKILLS_SRC="${SKILLS_SRC:-$PROTOCOL_CORE_ROOT}"
 [ -d "$REPO" ] || { echo "repo 不存在：$REPO" >&2; exit 2; }
 
 CONFLICT=0
-for skill_md in "$REPO"/docs/agents/skills/*/SKILL.md; do
+for skill_md in "$SKILLS_SRC"/docs/agents/skills/*/SKILL.md; do
     [ -f "$skill_md" ] || continue
     name="$(basename "$(dirname "$skill_md")")"
     for dir in "${AGENT_DIRS[@]}"; do

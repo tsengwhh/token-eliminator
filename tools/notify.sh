@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
 #: role: cli
 # Send one short line to the user's phone. Usage: tools/notify.sh "text"
 #
@@ -21,7 +22,7 @@
 # Never fails the caller: a broken notifier must not break the thing it reports
 # on. Every path exits 0.
 set -uo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 0
+cd "$PROTOCOL_REPO_ROOT" || exit 0
 
 TEXT="${1:-}"
 [ -n "$TEXT" ] || exit 0

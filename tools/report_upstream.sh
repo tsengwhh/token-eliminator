@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
+source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
 #: usage: ./tools/report_upstream.sh <草稿檔>
 #: role: cli
 # Submit an explicitly requested report to the installed protocol's upstream.
 set -uo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
+cd "$PROTOCOL_REPO_ROOT" || exit 2
 
 invalid() { echo "$*" >&2; exit 2; }
 failed() { echo "GitHub 回報失敗：$*；草稿：$DRAFT" >&2; exit 3; }
@@ -15,7 +16,7 @@ SLUG="${FIRST#Slug: }"
 [[ "$FIRST" == "Slug: $SLUG" && "$SLUG" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || invalid '草稿 slug 必須符合 ^[a-z0-9]+(-[a-z0-9]+)*$'
 [ "$(sed -n '2p' "$DRAFT")" = '' ] || invalid '草稿第 2 行必須空白'
 tail -n +3 "$DRAFT" | grep '^## 前提查證' >/dev/null || invalid '草稿內文缺少 ## 前提查證'
-VERSION=tools/.protocol-version
+VERSION="$PROTOCOL_CORE_ROOT/tools/.protocol-version"
 [ -f "$VERSION" ] || invalid '缺少 tools/.protocol-version'
 SHA="$(sed -n '1p' "$VERSION")"
 UPSTREAM="$(sed -n '2s/^# 上游：//p' "$VERSION")"

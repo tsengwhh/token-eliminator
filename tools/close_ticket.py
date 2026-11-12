@@ -62,7 +62,7 @@ from unmerged_work import (  # noqa: E402
     unmerged_non_document_commits,
 )
 
-from protocol_roots import repo_root  # noqa: E402
+from protocol_roots import core_root, repo_root  # noqa: E402
 REPO = repo_root()
 
 #: The shape `tests/test_queue_archive_stays_an_index.py` enforces (`issues/67`
@@ -402,7 +402,7 @@ def run_checks(repo: Path = REPO, ticket: str | None = None) -> int:
     python = str(python) if python.exists() else sys.executable
     failures = 0
     checks: list[tuple[str, list[str]]] = [
-        ('check_queue.py', [python, 'tools/check_queue.py',
+        ('check_queue.py', [python, str(core_root() / 'tools' / 'check_queue.py'),
                             *(['--ticket', ticket] if ticket else [])]),
     ]
     archive_guard = repo / ARCHIVE_GUARD
@@ -412,7 +412,8 @@ def run_checks(repo: Path = REPO, ticket: str | None = None) -> int:
         print(f'   archive guard: skipped ({ARCHIVE_GUARD} is not shipped to this tree -- '
               'MANIFEST deliberately excludes tests/, see its own comment)')
     for label, argv in checks:
-        result = subprocess.run(argv, cwd=repo, capture_output=True, text=True)
+        result = subprocess.run(argv, cwd=repo, capture_output=True, text=True,
+                                env={**os.environ, 'PROTOCOL_REPO_ROOT': str(repo)})
         if result.returncode != 0:
             failures += 1
             print(f'\n!! {label} exited {result.returncode} -- the close is not clean:',
