@@ -1655,19 +1655,24 @@ def ticket_status_labels(tickets: list, runs: list[PushRun] | None,
                          plan: DispatchPlan) -> dict[str, str]:
     """Display labels shared by the snapshot and terminal (`issues/295`)."""
     busy = _in_flight_ticket_paths(runs or [])
-    clashes = {row.ticket.full_path: row.blocker[0]
-               for row in plan.rows if row.kind in ('clash', 'after')}
+    # `issues/454`: a blocked ticket names what it waits for. `after` waits for a
+    # landing; `clash` is a `Touches` overlap that clears when that run releases
+    # its lock, so it must not say `等 N 落地`.
+    blocked = {row.ticket.full_path: row for row in plan.rows if row.kind in ('clash', 'after')}
     labels = {}
     for ticket in tickets:
         label = ticket.status_text
-        if ticket.status == 'ready-for-agent':
+        if ticket.status in ('ready-for-agent', 'needs-review'):
+            row = blocked.get(ticket.full_path)
+            number = Path(row.blocker[0]).name.split('-', 1)[0] if row else ''
             if ticket.full_path in busy:
-                label = '開發中'
-            elif ticket.full_path in clashes:
-                number = Path(clashes[ticket.full_path]).name.split('-', 1)[0]
+                label = '開發中' if ticket.status == 'ready-for-agent' else '審核中'
+            elif row is not None and row.kind == 'after':
                 label = f'等 {number} 落地'
+            elif row is not None:
+                label = f'撞到 {number}（{row.blocker[1]}）'
             else:
-                label = '待派'
+                label = '待派' if ticket.status == 'ready-for-agent' else '待審'
         labels[ticket.rel] = label
     return labels
 

@@ -515,8 +515,8 @@ def render(tickets: list[Ticket], runs: list['PushRun'] | None, *, show_all: boo
         for ticket in sorted(shown, key=lambda t: (t.closed, t.rel)):
             note = ''
             extra_lines: list[str] = []
-            if (in_flight is not None and ticket.status == 'ready-for-agent'
-                    and ticket.full_path not in in_flight):
+            # `issues/454`: only rows nothing blocks; a `撞到`／`等 N 落地` row is not dispatchable now.
+            if in_flight is not None and status_labels[ticket.rel] in ('待派', '待審'):
                 note = _NOT_RUNNING_NOTE
             counters = counter_note(ticket.path)
             if counters:
