@@ -73,6 +73,7 @@ tools/push_driver.py
 tools/push_one.sh
 tools/codex_hooks.sh
 tools/push_prompt_marker.txt
+tools/decider_prompt_marker.txt
 tools/push_stop_gate.sh
 tools/push_suite_guard.py
 tools/push_suite_guard.sh

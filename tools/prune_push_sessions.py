@@ -17,9 +17,11 @@ and the same never-blocks-the-turn shape as `sweep_worktrees.sh` applies.
 
 A transcript qualifies only when all three hold (conjunction, Decision two):
 
-1. its first `type: "user"` record's text starts with the shared PUSH prompt
-   marker in `push_prompt_marker.txt` -- the same file `push_one.sh` reads to
-   build that opening line, so the two cannot drift silently out of step.
+1. its first `type: "user"` record's text starts with a shared protocol prompt
+   marker: the PUSH marker in `push_prompt_marker.txt` (the file `push_one.sh`
+   reads) or the decider marker in `decider_prompt_marker.txt` (the file
+   `decider_turn.sh` reads), so neither can drift silently out of step
+   (`issues/450`).
 2. its session id is not currently registered under `~/.claude/sessions/`
    (removed by Claude Code when the process exits; a live client still holds
    it).
@@ -39,12 +41,21 @@ import time
 from pathlib import Path
 
 CLAUDE_HOME = Path.home() / '.claude'
-MARKER_FILE = Path(__file__).resolve().parent / 'push_prompt_marker.txt'
+# PUSH legs first, decider turns second (issues/450). Each file is the one the
+# script that writes that opening line reads, so the two cannot drift apart.
+MARKER_FILES = (
+    Path(__file__).resolve().parent / 'push_prompt_marker.txt',
+    Path(__file__).resolve().parent / 'decider_prompt_marker.txt',
+)
 DEFAULT_OLDER_THAN_DAYS = 7
 
 
 def load_marker() -> str:
-    return MARKER_FILE.read_text(encoding='utf-8').rstrip('\n')
+    return MARKER_FILES[0].read_text(encoding='utf-8').rstrip('\n')
+
+
+def load_markers() -> tuple[str, ...]:
+    return tuple(path.read_text(encoding='utf-8').rstrip('\n') for path in MARKER_FILES)
 
 
 def _first_user_text(path: Path) -> str | None:
@@ -95,7 +106,7 @@ def _live_session_ids(claude_home: Path) -> set[str]:
 
 def candidates(*, older_than_days: int, now: float | None = None,
                 claude_home: Path = CLAUDE_HOME) -> list[dict]:
-    marker = load_marker()
+    markers = load_markers()
     live = _live_session_ids(claude_home)
     cutoff = (now if now is not None else time.time()) - older_than_days * 86400
     out = []
@@ -114,7 +125,7 @@ def candidates(*, older_than_days: int, now: float | None = None,
         if stat.st_mtime >= cutoff:
             continue
         text = _first_user_text(path)
-        if not text or not text.startswith(marker):
+        if not text or not text.startswith(markers):
             continue
         out.append({
             'path': path,

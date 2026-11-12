@@ -1,0 +1,1 @@
+先讀 .scratch/QUEUE.md 的「冷啟動接手」段。
