@@ -56,7 +56,9 @@ git -C "$WT" commit ...                                          # 先提交
   將 pattern 的第一個字元寫成字元類別，例如 `pgrep -f '[i]ntegrate.sh …'`。
 
 守衛只檢查指令字面，巢狀 shell、變數展開與腳本內部的行為不在完整覆蓋範圍；
-`pytest tests/` 刻意放行。選測試範圍與等待上限仍由該棒負責。
+`pytest tests/` 刻意放行。協定 repo 另由 `tests/conftest.py` 依收集到的測試檔數兜底：
+PUSH 棒裡一次 pytest 收到超過 30 個測試檔，就在收集階段以 exit 4 中止（`-k`／`-m` 不會讓它變少），
+調整方式同上；消費者不載入這個 conftest，沒有這一層。選測試範圍與等待上限仍由該棒負責。
 
 ## 自動派工
 
