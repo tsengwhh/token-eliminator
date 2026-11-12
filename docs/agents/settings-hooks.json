@@ -6,17 +6,17 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash tools/kill_guard.sh",
+            "command": "bash .protocol/tools/kill_guard.sh",
             "timeout": 10
           },
           {
             "type": "command",
-            "command": "bash tools/pipeline_guard.sh",
+            "command": "bash .protocol/tools/pipeline_guard.sh",
             "timeout": 10
           },
           {
             "type": "command",
-            "command": "bash tools/push_suite_guard.sh",
+            "command": "bash .protocol/tools/push_suite_guard.sh",
             "timeout": 10
           }
         ]
@@ -26,7 +26,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash tools/push_write_guard.sh",
+            "command": "bash .protocol/tools/push_write_guard.sh",
             "timeout": 10
           }
         ]
@@ -38,7 +38,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash tools/session_start_brief.sh",
+            "command": "bash .protocol/tools/session_start_brief.sh",
             "timeout": 15
           }
         ]
@@ -49,7 +49,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash tools/stop_gate.sh",
+            "command": "bash .protocol/tools/stop_gate.sh",
             "timeout": 15
           }
         ]

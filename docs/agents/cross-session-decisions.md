@@ -26,7 +26,7 @@
 推論：**一張 `resolved` 的票不能包含待裁決的問題。** 若主體做完但有殘留問題，
 拆成新票（或把整張票留在 `needs-triage`），不要把問題埋在已結案的檔案裡。
 
-**動過 `QUEUE.md` 就跑 `.venv/bin/python tools/check_queue.py`。** 它比對表與票 header 兩個方向
+**動過 `QUEUE.md` 就跑 `.venv/bin/python .protocol/tools/check_queue.py`。** 它比對表與票 header 兩個方向
 （已結案卻還在表上、開著卻不在表上）。理由與上一段同源：表裡的列是票的平行摘要，會漂移；
 **而票的 header 是唯一真相，所以漂移是機械可偵測的**——不要用紀律解決能用檢查解決的事。
 
@@ -92,12 +92,12 @@
 （`session-workflow/issues/214`，2026-09-08）：
 
 ```
-Rule: <CLAUDE.md 或 docs/agents/skills/*/SKILL.md 的標題逐字>
+Rule: <CLAUDE.md 或 .protocol/docs/agents/skills/*/SKILL.md 的標題逐字>
 ```
 
 一節一行，可以多行；沒有對應規則就寫 `Rule: none`，那本身是訊號（規則書漏了這個情況）。
 位址是 `CLAUDE.md` 的 `##`／`###` 標題文字逐字，不是行號或發明的規則 ID——行號會動，
-標題不會。`tools/rule_anchor_scan.py` 掃所有還沒關的票，列出 `Bounces: ≥ 1` 但最後一段
+標題不會。`.protocol/tools/rule_anchor_scan.py` 掃所有還沒關的票，列出 `Bounces: ≥ 1` 但最後一段
 Review 沒有這行、或這行指到的標題找不到的票，`board.py` 冷啟動印它的輸出。
 
 理由見稽核：[第二輪拆分 05：② 審票的最低動作](cross-session-decisions-audit.md#second-split-05)。
@@ -203,7 +203,7 @@ Review 沒有這行、或這行指到的標題找不到的票，`board.py` 冷�
 而**有人打一條指令，當場長出一個一次性 session 去做那一階段**：
 
 ```bash
-./tools/push_one.sh <票> implement --agent claude
+./.protocol/tools/push_one.sh <票> implement --agent claude
 ```
 
 理由見稽核：[第二輪拆分 12：票是被推出去的](cross-session-decisions-audit.md#second-split-12)。
@@ -242,7 +242,7 @@ push_driver.py        只從鏈尾被叫起，撿「已經 commit 但沒路由�
 ### 用阻塞，不要用輪詢（P4 之後只剩通知管道還要掛）
 
 ```bash
-./tools/telegram_watch.sh             # P4 之後唯一要掛的；收件匣由閘門自己讀
+./.protocol/tools/telegram_watch.sh             # P4 之後唯一要掛的；收件匣由閘門自己讀
 ```
 
 **收件匣已經不需要掛任何東西**——回合結束時閘門自己讀。這一節現在只適用於
@@ -253,11 +253,11 @@ push_driver.py        只從鏈尾被叫起，撿「已經 commit 但沒路由�
 醒來 = 那個行程已經結束 = 沒有人在聽了。這跟 sleep 迴圈踩過的坑完全相同，只是延遲變短。
 
 **QUEUE 與票 header 的一致性不放進喚醒條件**，改成**醒來時順手跑一次
-`tools/check_queue.py`**。理由：對方改一張票的狀態與搬動 QUEUE 的列是兩個動作，
+`.protocol/tools/check_queue.py`**。理由：對方改一張票的狀態與搬動 QUEUE 的列是兩個動作，
 把不一致當喚醒條件就會在那兩個動作之間誤報 —— 這正是舊監聽 v2 踩過的中間態誤報。
 一致性是**提交／合併前的閘門**，不是通知。
 
-判斷「這張票是不是給我的」**只讀 header 的兩行**（`tools/inbox_scan.py`）。
+判斷「這張票是不是給我的」**只讀 header 的兩行**（`.protocol/tools/inbox_scan.py`）。
 
 
 理由見稽核：[用 `&` 掛的 watcher 會被 harness 漏掉，而閘門偵測不到（2026-08-13，量到八次）](cross-session-decisions-audit.md#用-&-掛的-watcher-會被-harness-漏掉而閘門偵測不到2026-08-13量到八次)、[要驗路由：用測試，不要拿真的 `.scratch/` 當試驗場（這條不變式已經有五個成員）](cross-session-decisions-audit.md#要驗路由用測試不要拿真的-.scratch/-當試驗場這條不變式已經有五個成員)、[到三個以上要開合併鎖](cross-session-decisions-audit.md#到三個以上要開合併鎖)。
@@ -311,7 +311,7 @@ Stage: implement
 **碰票的 session 在 P4 之後也只剩一件事要看，而它不是機制**：
 
 ```bash
-./tools/roster.py     # 現在有哪些 client session 在跑，以及各自的角色依據
+./.protocol/tools/roster.py     # 現在有哪些 client session 在跑，以及各自的角色依據
 ```
 
 **它不再回答「誰在崗」**——沒有槽就沒有那個問題。

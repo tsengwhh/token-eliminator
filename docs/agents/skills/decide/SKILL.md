@@ -28,7 +28,7 @@ description: 裁決——收件匣有 needs-triage／ready-for-human 以外要�
 
 「同一種呼叫、同一個改法」判不出來時，**不算**命中，照舊停放。
 
-**機械後盾**：`tools/stop_gate.sh` 掛在 `Stop` hook 上，收件匣裡只要有
+**機械後盾**：`.protocol/tools/stop_gate.sh` 掛在 `Stop` hook 上，收件匣裡只要有
 `needs-triage`／`needs-review`／`needs-close` 指名給你，**它會擋住這個回合結束**。
 一回合只擋一次，`ready-for-human` 不擋——**那就是「這題該使用者決定」的正式出口**。
 
@@ -70,7 +70,7 @@ description: 裁決——收件匣有 needs-triage／ready-for-human 以外要�
 
 實作端遇到落差**必須**開票；**你寫下一個約束程式行為的決定時，也必須開票**——
 判準是「這個決定要成立，程式需要跟現在不一樣嗎？」。**文件不會執行自己。**
-票可以只有三行。詳見 `docs/agents/cross-session-decisions.md`〈裁決端的對稱義務：自己的決定自己開票〉——只讀那一節，不必整份讀。
+票可以只有三行。詳見 `.protocol/docs/agents/cross-session-decisions.md`〈裁決端的對稱義務：自己的決定自己開票〉——只讀那一節，不必整份讀。
 
 開票照 skill `open-ticket`；派工照 `dispatch`；審票照 `review-ticket`；關票照 `close-ticket`。
 

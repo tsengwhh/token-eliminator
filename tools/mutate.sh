@@ -57,7 +57,7 @@ SLOW_HINT_THRESHOLD_SECONDS="${MUTATE_SLOW_HINT_THRESHOLD_SECONDS:-60}"
 
 usage() {
     cat <<'USAGE'
-usage: tools/mutate.sh <檔案> <old> <new> [--expect-red <測試識別字>]... -- <測試指令...>
+usage: .protocol/tools/mutate.sh <檔案> <old> <new> [--expect-red <測試識別字>]... -- <測試指令...>
 
 反向突變：把 <檔案> 裡唯一命中的 <old> 換成 <new>，跑一次測試指令
 （預期紅），還原，再跑一次（預期綠）。兩次輸出都印出來，還原以逐位元組

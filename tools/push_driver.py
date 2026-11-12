@@ -490,7 +490,7 @@ def _route_refusal_to_decider(ticket: str, code: int, *, repo: Path = REPO) -> N
     text = _set_header(original, {'Status': 'needs-triage', 'Owner': 'decider'})
     if text == original:
         return
-    reason = ('沒有「## 前提查證」那一節（tools/premise_gate.py）' if code == 5
+    reason = ('沒有「## 前提查證」那一節（.protocol/tools/premise_gate.py）' if code == 5
               else '--agent 與票頭 Agent: 不符')
     from datetime import datetime
     text = (text.rstrip('\n') + f'\n\n## 派工被拒（{datetime.now().astimezone().isoformat()}，'

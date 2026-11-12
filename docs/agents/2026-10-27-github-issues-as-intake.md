@@ -95,7 +95,7 @@ PC1 常駐服務 import_issues.py
    PAT 代表的是使用者本人，issue 作者分不出是哪台機器開的，所以內文要帶機器名。
 3. **觸發方式是 session 指示的關鍵字，不是偵測路徑**（使用者 2026-11-11 更正）。遠端機器一定有一份從 GitHub
    拉下來的協定 clone（它就是 `install.sh` 的來源），`.protocol-version` 第 2 行的上游路徑在那裡永遠存在，拿它判斷會誤判。
-4. **要防的靜默失敗**：遠端那份 clone 是 release 歷史，有 `tools/new_issue.sh` 和 open-ticket skill，卻沒有 `.scratch/`。
+4. **要防的靜默失敗**：遠端那份 clone 是 release 歷史，有 `.protocol/tools/new_issue.sh` 和 open-ticket skill，卻沒有 `.scratch/`。
    session 忘了下關鍵字、照一般流程開票，票就會開在那份 clone 裡，永遠不會被拉回來。候選守衛：`new_issue.sh`
    在「有 `MANIFEST`、沒有 `.scratch/QUEUE.md`」的樹上拒絕開票，並指向 Issues 出口。
 5. **匯入順序：先 commit master，再動 GitHub。** 靠 `Source: gh#N` 去重；斷在中間只是下一輪補做。
@@ -113,12 +113,12 @@ PC1 常駐服務 import_issues.py
 
 | 檔案 | 哪一端 | 做什麼 |
 |---|---|---|
-| 新增 `tools/report_upstream.sh` | PC2（進 MANIFEST） | 檢查無票號票格式（含機器名），`gh issue create` |
-| 新增 `tools/import_issues.py` | PC1（不進 MANIFEST） | 匯入、配號、寫 `Source:`、commit；關掉已處理的 issue；`notify.sh` 通知 |
-| `docs/agents/skills/open-ticket/SKILL.md` | 兩端 | 加 Issues 出口：關鍵字、無票號票格式、交給 `report_upstream.sh` |
-| `tools/services.sh` | PC1 | 服務清單加 `import_issues`；沒有 `gh` 或 token 時 `ENABLED=0`（同 `telegram`） |
-| `MANIFEST`、`docs/agents/tools.md` | | 列入新工具 |
-| `tools/new_issue.sh`（選做） | 兩端 | release clone 守衛 |
+| 新增 `.protocol/tools/report_upstream.sh` | PC2（進 MANIFEST） | 檢查無票號票格式（含機器名），`gh issue create` |
+| 新增 `.protocol/tools/import_issues.py` | PC1（不進 MANIFEST） | 匯入、配號、寫 `Source:`、commit；關掉已處理的 issue；`notify.sh` 通知 |
+| `.protocol/docs/agents/skills/open-ticket/SKILL.md` | 兩端 | 加 Issues 出口：關鍵字、無票號票格式、交給 `report_upstream.sh` |
+| `.protocol/tools/services.sh` | PC1 | 服務清單加 `import_issues`；沒有 `gh` 或 token 時 `ENABLED=0`（同 `telegram`） |
+| `MANIFEST`、`.protocol/docs/agents/tools.md` | | 列入新工具 |
+| `.protocol/tools/new_issue.sh`（選做） | 兩端 | release clone 守衛 |
 | 測試 | | 不打 GitHub：在 `PATH` 前放假的 `gh`，回固定 JSON；`test_services_sh.py` 跟著服務清單改 |
 
 不用改：`decider_loop`、`stop_gate`、`check_queue`、`close_ticket.sh`。匯入進來的就是普通的 `needs-triage / decider` 票。

@@ -57,11 +57,11 @@
 - **不要用票的位元組大小當守衛。** 它會優先命中因為累積了真正的否證史而變大的票。
 - **不要重建 `AGENTS.md`**（`.scratch/QUEUE.md`〈不要再提案〉），除非真的要派 codex 棒
   ——判準是「那個 client 現在有沒有在讀它」，見
-  `docs/agents/legacy/2026-08-11-PORTING-pull-era.md` §5.5。
+  `.protocol/docs/agents/legacy/2026-08-11-PORTING-pull-era.md` §5.5。
 
 ## 2026-08-22 量到的：一份沒登記的文件，兩棒各付一次診斷
 
-`3f069cb`（這份文件本身那個 commit）新增 `docs/agents/2026-08-22-leg-latency-program.md`
+`3f069cb`（這份文件本身那個 commit）新增 `.protocol/docs/agents/2026-08-22-leg-latency-program.md`
 而沒有登記進 `tests/test_docs_agents_heading_counts.py` 的 `MINIMUM_HEADING_COUNTS`，
 於是 **master 自己的 `make verify` 是紅的**。代價，全部可以自己核對：
 

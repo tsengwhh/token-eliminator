@@ -4,7 +4,7 @@
 都寫在它自己的 docstring 裡。**docstring 才是準的；這份只幫你找出該打開哪一支。**
 
 **裝進來的工具不會自己被想起來。** 上游在 2026-08-18 量到一個例子：
-`tools/mutate.sh` 交付七小時後，還有兩棒 PUSH 用明文禁止的方式手動還原突變。
+`.protocol/tools/mutate.sh` 交付七小時後，還有兩棒 PUSH 用明文禁止的方式手動還原突變。
 **原因不是它們不守規則，而是它們根本不知道有這支工具。**
 
 ---
@@ -35,7 +35,7 @@
 
 `services.sh` 不帶名稱時操作整組；帶名稱時只操作指定服務，依腳本固定清單順序、重複名稱只算一次。
 任何名稱不認得都會在取鎖與啟停前拒絕整個指令（stderr 列出可用名稱，exit 2）。
-只重啟派工器用 `./tools/services.sh stop push_driver` 再 `./tools/services.sh start push_driver`；
+只重啟派工器用 `./.protocol/tools/services.sh stop push_driver` 再 `./.protocol/tools/services.sh start push_driver`；
 停派工器仍會終止在飛的 PUSH 棒。整組刻意停用的 `stopped` 標記只由不帶名稱的 stop 寫入、start 清除；
 指定名稱的啟停不碰標記。start 只有包含 `decider_loop` 才呼叫 `session_role.py --claim-decider`。
 任何 start（含具名）都先檢查全 repo 的無主未併回程式碼分支；有則 exit 2，列出分支與 worktree，先併回或丟棄後再啟動。stop／status 不受此檢查影響。
@@ -54,7 +54,7 @@
 ### Python 工具的根目錄
 
 寫 Python 工具時，從 `protocol_roots` 匯入 `core_root()`／`repo_root()`，不要各自從 `__file__` 推 repo 根目錄。
-協定檔案用 `core_root()`，消費者 repo 內容用 `repo_root()`；路徑分類見 `tools/protocol_roots.py` 的 docstring。
+協定檔案用 `core_root()`，消費者 repo 內容用 `repo_root()`；路徑分類見 `.protocol/tools/protocol_roots.py` 的 docstring。
 `repo_root()` 以非空的 `PROTOCOL_REPO_ROOT` 經 `Path.resolve()` 後為準；未設或空字串時回傳 `core_root()`。
 這個介面不從 cwd 或 git 偵測 repo，也不驗證目錄存在；import 工具模組時的 `sys.path` 仍相對該模組所在目錄。
 
@@ -70,7 +70,7 @@
 | 上一次驗證還算不算數（這段時間主線有沒有動過） | `needs_reverify.sh <worktree>` |
 | 這棵樹的協定版本是不是舊了 | `needs_reinstall.sh` |
 | 協定的版本目錄快取、每個 repo 的鎖檔、清理舊版（433／435 的底層） | `protocol_core.py` |
-| 各 agent 的 skill 目錄（`.claude/skills`、`.agents/skills`）有沒有指向 `docs/agents/skills/` 的連結 | `link_skills.sh [<repo>]`（只建不刪；衝突 exit 3；install.sh 會跑） |
+| 各 agent 的 skill 目錄（`.claude/skills`、`.agents/skills`）有沒有指向 `.protocol/docs/agents/skills/` 的連結 | `link_skills.sh [<repo>]`（只建不刪；衝突 exit 3；install.sh 會跑） |
 | 哪一支工具沒有任何人會呼叫 | `dead_tool_scan.py` |
 | 文件裡有沒有指向不存在檔案的引用 | `deadref.py` |
 | `CLAUDE.md` 每一節改了幾次、被還原過幾次、引用的事故查不查得到（手動跑，不會出現在 board） | `rulebook_churn.py [--repo <path>] [--file <name>]` |
@@ -125,7 +125,7 @@ SESSION_ROLE=implementer claude
 | `CLAUDE_PUSH_STALL_POLL_SECONDS` | `60` | Claude 進度監看的輪詢間隔（秒） |
 | `CLAUDE_PUSH_STALL_SECONDS` | `660` | Claude transcript mtime 未更新多久後終止（秒）；檔案尚未出現時從啟動起算 |
 | `CLAUDE_PUSH_NO_COMMIT_SECONDS` | `1200` | Claude 沒 commit 的通知門檻（秒）；基準取本棒啟動與 branch 上最新未併入 master 的 commit 的 committer 時間中較晚者 |
-| `CLAUDE_PUSH_NOTIFY_BIN` | `tools/notify.sh` | 覆寫 Claude 監看通知的執行檔，供測試替換 |
+| `CLAUDE_PUSH_NOTIFY_BIN` | `.protocol/tools/notify.sh` | 覆寫 Claude 監看通知的執行檔，供測試替換 |
 
 自動終止會記錄 `terminal_reason=wall_clock` 或 `stalled`；兩者同時發生時以 `stalled` 為準，看板顯示對應提示。
 在飛的棒有 `.no-commit` 標記時，看板顯示「⚠ N 分鐘沒 commit」；新 commit 會清除標記，之後再次超過門檻可再通知。

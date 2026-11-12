@@ -30,7 +30,7 @@ header 各欄位的說明在 [`issue-tracker.md`](issue-tracker.md)。
 
 **為什麼要記這個欄位**：`issues/163` 量到連續 14 棒 review 全部判 `pass`、一次都沒退回，
 後來裁決端自己在其中 6 棒找到缺陷。**當時沒有任何欄位記錄審票棒判了什麼**，
-所以這個落差只能靠記憶發現。`./tools/board.py` 底部會印出 review 判決分佈：通過 pass、退回 bounce、升級 escalate，以及有其他結果時才列的「其他/讀不到」。
+所以這個落差只能靠記憶發現。`./.protocol/tools/board.py` 底部會印出 review 判決分佈：通過 pass、退回 bounce、升級 escalate，以及有其他結果時才列的「其他/讀不到」。
 
 ## `Status:` 八個值，一句話一個
 
@@ -94,4 +94,4 @@ resolved/wontfix → closed
 | 審完要退回 | `ready-for-agent` / `push`，`Bounces` +1 |
 | 審完發現票上有沒裁的事 | `needs-triage` / `decider` |
 | 裁決要求了新工作 | `ready-for-agent`，**不是** `needs-review` |
-| 關票 | 用 `./tools/close_ticket.sh <票檔>`，不要手改 |
+| 關票 | 用 `./.protocol/tools/close_ticket.sh <票檔>`，不要手改 |

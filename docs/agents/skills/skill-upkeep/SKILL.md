@@ -5,7 +5,7 @@ description: 技能維護——一張改了流程的票關掉之後、發現某�
 
 # 技能維護
 
-decider_loop 關掉 `Touches:` 含 `CLAUDE.md`／`docs/agents/` 的票後會自動起一個回合叫它。
+decider_loop 關掉 `Touches:` 含 `CLAUDE.md`／`.protocol/docs/agents/` 的票後會自動起一個回合叫它。
 
 **完成的判準：觸發這次維護的每一項程序變化都有落點，而且已 commit；commit 訊息逐項列出「變化 → 落點」。**
 「不落」也是落點，要寫理由。
@@ -15,10 +15,10 @@ decider_loop 關掉 `Touches:` 含 `CLAUDE.md`／`docs/agents/` 的票後會自�
 
 ## 步驟
 
-1. **列出程序變化**：讀觸發的票的 Decision 與 Resolution，以及它 `Touches:` 裡的 `CLAUDE.md`、`docs/agents/**`
+1. **列出程序變化**：讀觸發的票的 Decision 與 Resolution，以及它 `Touches:` 裡的 `CLAUDE.md`、`.protocol/docs/agents/**`
    在 master 上的現況。沒有觸發的票（自己發現的落差）就從落差本身列。一項一行。
 2. **找現有落點**：每一項取一兩個關鍵字（工具名、旗標、header 名）
-   `grep -rln '<關鍵字>' docs/agents/skills CLAUDE.md docs/agents/*.md`。
+   `grep -rln '<關鍵字>' .protocol/docs/agents/skills CLAUDE.md .protocol/docs/agents/*.md`。
    票的 Decision 已經改過某個 skill → 那一項只核對：skill 寫的與 master 上的程式行為一致。
 3. **分類**，每一項落到下表其中一列：
 
@@ -36,10 +36,10 @@ decider_loop 關掉 `Touches:` 含 `CLAUDE.md`／`docs/agents/` 的票後會自�
    - **skill 與 `CLAUDE.md` 只寫「怎麼做」，不寫稽核式紀錄**：不留事件日期、票號出處、事故經過、量測數字當作理由。
      那些屬於票或 `docs/` 的稽核文件；寫在操作文件裡，讀起來和現行規則一模一樣，過期了也沒有人分得出來。
      要說明「為什麼」，就寫成一句原則，不寫成一段故事。〈入口判準〉要的證據寫在 commit 訊息或票裡，不寫進正文。
-   - 更新：最小改動，一個意思只留一處；細節指向 `docs/agents/tools.md`、`protocol-config.md`，不抄一份。
-   - 新 skill：`docs/agents/skills/<name>/SKILL.md`，frontmatter 只有 `name`、`description`。
+   - 更新：最小改動，一個意思只留一處；細節指向 `.protocol/docs/agents/tools.md`、`protocol-config.md`，不抄一份。
+   - 新 skill：`.protocol/docs/agents/skills/<name>/SKILL.md`，frontmatter 只有 `name`、`description`。
      description 以情境的那個詞開頭，一個觸發情境寫一次。內文最上面是「完成的判準」，接著編號步驟。
-     寫完跑 `./tools/link_skills.sh`（建各 agent 目錄的 symlink），把建出來的 symlink 一起提交（`.agents/` 被 gitignore，既有的連結都是 `git add -f` 進來的，照做）。
+     寫完跑 `./.protocol/tools/link_skills.sh`（建各 agent 目錄的 symlink），把建出來的 symlink 一起提交（`.agents/` 被 gitignore，既有的連結都是 `git add -f` 進來的，照做）。
    - 退役：整個情境已被工具取代、沒有判斷步驟了 → 刪 skill 目錄與各 agent 目錄裡的 symlink，在原本指向它的地方改指向工具。
 6. **提交**：`docs(skills): <主題>`，訊息逐項列「變化 → 落點」。一次維護一個 commit；觸發的票已關，不必再改票。
 

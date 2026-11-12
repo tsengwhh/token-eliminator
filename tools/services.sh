@@ -6,7 +6,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
 # pid + start ticks say whether we are allowed to signal it (issues/297).
 set -euo pipefail
 ACTION="${1:-}"
-case "$ACTION" in start|stop|status) ;; *) echo '用法：./tools/services.sh start|stop|status [<service>...]' >&2; exit 2 ;; esac
+case "$ACTION" in start|stop|status) ;; *) echo '用法：./.protocol/tools/services.sh start|stop|status [<service>...]' >&2; exit 2 ;; esac
 shift
 ALL_SERVICES=(push_driver trunk_verify board_serve telegram decider_loop import_issues)
 for ARG in "$@"; do

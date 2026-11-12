@@ -4,7 +4,7 @@
 
 ## 0. 一個什麼都還沒裝的 repo，怎麼找得到協定
 
-記錄上游路徑的 `tools/.protocol-version` 要投放**之後**才會出現。
+記錄上游路徑的 `.protocol/tools/.protocol-version` 要投放**之後**才會出現。
 所以第一次接觸時，需要在**使用者層級**、每個 repo 都會載入的地方（`~/.claude/CLAUDE.md`）放一段指引。
 那段文字在協定 repo `README.md` 的〈第 0 步〉，貼一次就好。
 `install.sh` 每次執行都會檢查 `~/.claude/CLAUDE.md` 有沒有提到協定，沒有就印出要貼的那段（含這台電腦上的實際路徑）。
@@ -21,7 +21,7 @@
 它**不會**幫你安裝任何東西。
 
 - Debian／Ubuntu：`apt install util-linux coreutils rsync python3`
-- macOS：**目前不支援**。依賴檢查會過，但 `tools/roster.py`、`tools/session_role.py` 直接讀 `/proc`，macOS 沒有。
+- macOS：**目前不支援**。依賴檢查會過，但 `.protocol/tools/roster.py`、`.protocol/tools/session_role.py` 直接讀 `/proc`，macOS 沒有。
   安裝依賴可參考 `brew install flock coreutils rsync python`；coreutils 提供的 `timeout` 叫 `gtimeout`，
   要自己用 alias 或 link 接成 `timeout`；協定沒有相容層。
 - Windows：只支援 WSL。
@@ -51,7 +51,7 @@ git -C <target> rm --cached .scratch/rule-hits.log && git -C <target> commit -m 
 
 之後再跑一次同一條指令就是更新：它會重新投放上游清單上的檔案，沒有另外的「更新」指令。
 
-更新時會用 `tools/.protocol-version` 第 1 行的上次投放 SHA，讀取上游歷史 `MANIFEST`：
+更新時會用 `.protocol/tools/.protocol-version` 第 1 行的上次投放 SHA，讀取上游歷史 `MANIFEST`：
 曾以單檔項投放、現在已移除且未改由目錄項涵蓋的檔案，只有內容與上次投放的版本逐位元組相同才刪除，
 印出 `上游已退役，已移除：<rel>`；`--dry-run` 只印 `[dry-run] 上游已退役，會移除：<rel>`。
 內容不同或歷史檔案取不到時保留，印出 `上游已退役，但目標端的內容與上次投放的不同，沒有刪：<rel>`。
@@ -61,14 +61,14 @@ git -C <target> rm --cached .scratch/rule-hits.log && git -C <target> commit -m 
 ## 2. 在消費者 repo 裡更新
 
 `install.sh` 一定要在協定 repo 那一端執行。如果你的 session 開在消費者 repo 裡，先看
-`tools/.protocol-version` 的第 2 行，格式是 `# 上游：<path>`，那就是協定 repo 的位置。
+`.protocol/tools/.protocol-version` 的第 2 行，格式是 `# 上游：<path>`，那就是協定 repo 的位置。
 到那個路徑底下，再對消費者 repo 跑同一條安裝／更新指令。
 
 想知道手上這份是不是舊了，**在消費者 repo 裡就能查**，不必先跑去協定 repo：
 
 ```bash
-./tools/needs_reinstall.sh                # 讀 .protocol-version 第 2 行找上游
-./tools/needs_reinstall.sh /new/upstream  # 上游被搬走時用這個覆寫
+./.protocol/tools/needs_reinstall.sh                # 讀 .protocol-version 第 2 行找上游
+./.protocol/tools/needs_reinstall.sh /new/upstream  # 上游被搬走時用這個覆寫
 ```
 
 `exit 0` 代表已經是最新的；`exit 1` 代表舊了，會印出落後幾個 commit，以及要在上游執行的那一行；
@@ -81,7 +81,7 @@ git -C <target> rm --cached .scratch/rule-hits.log && git -C <target> commit -m 
 `protected_paths`、`protected_paths_reason`、`document_exemptions` 這三個鍵：鍵不存在時，
 工具會退回內建的預設值（fail-safe）。這個 repo 需要保護哪些檔案，就自己把這三個鍵填上。
 **`protected_paths` 比對的是 basename，不是路徑**：`["saves"]` 擋得住 `rm -rf saves`，
-但擋不住 `rm -f saves/world.dat`。各設定鍵的說明見 [`docs/agents/protocol-config.md`](protocol-config.md)。
+但擋不住 `rm -f saves/world.dat`。各設定鍵的說明見 [`.protocol/docs/agents/protocol-config.md`](protocol-config.md)。
 
 消費者 repo 還必須提供一個叫 `verify` 的指令，讓協定的驗證閘門可以包住它。
 
@@ -104,7 +104,7 @@ git add --chmod=+x -- tools/<name>
 在消費者 repo 裡執行安裝結尾印出的三條指令，三條都應該是 exit 0：
 
 ```bash
-./tools/board.py && python3 tools/check_queue.py && ./tools/roster.py
+./.protocol/tools/board.py && python3 .protocol/tools/check_queue.py && ./.protocol/tools/roster.py
 ```
 
 **全新的 repo 要先建立 `.scratch/QUEUE.md`。** `install.sh` 不會建它，少了它，`check_queue.py` 會 exit 1
@@ -113,7 +113,7 @@ git add --chmod=+x -- tools/<name>
 ## 5. 讓工具被想起來：`install.sh` 會自己問這件事
 
 **投放只是把檔案放進樹裡，不會有任何東西自動去讀它們。** 在 Claude Code 底下，
-**只有消費者自己的 `CLAUDE.md` 會自動載入**；`docs/agents/` 裡的每一份都只是連結。
+**只有消費者自己的 `CLAUDE.md` 會自動載入**；`.protocol/docs/agents/` 裡的每一份都只是連結。
 
 所以 `install.sh` 結束前會**自己檢查目標端的 `CLAUDE.md` 有沒有提到這套協定**
 （找不到這個檔案也算沒有）。沒有的話，它會把該貼的那一段**印出來**，並說明不貼會有什麼後果。
@@ -129,7 +129,7 @@ git add --chmod=+x -- tools/<name>
 **這也是為什麼投放最好由消費者端的 session 來跑**：那段輸出會直接落在**它自己的上下文裡**，
 它當下就知道要補什麼，不必等哪天有人讀到這份文件。
 
-依據（上游 2026-08-18）：`tools/mutate.sh` 交付七小時後，仍有兩棒 PUSH 用規則書明文禁止的方式還原突變。
+依據（上游 2026-08-18）：`.protocol/tools/mutate.sh` 交付七小時後，仍有兩棒 PUSH 用規則書明文禁止的方式還原突變。
 **原因不是它們不守規則，而是它們根本不知道有這支工具。**
 
 ## 6. 從 GitHub 的發佈分支安裝（其他電腦）

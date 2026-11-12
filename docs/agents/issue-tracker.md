@@ -17,10 +17,10 @@
   **寫在其他地方都不算**：工具和冷啟動的 session 都只讀這幾行，**寫在內文裡的狀態，它們看不見。**
 - 討論一律往檔案底部追加（append）。
 
-## 開票用 `tools/new_issue.sh`
+## 開票用 `.protocol/tools/new_issue.sh`
 
 ```bash
-./tools/new_issue.sh <feature> <slug> [owner]   # 印出它建好的路徑
+./.protocol/tools/new_issue.sh <feature> <slug> [owner]   # 印出它建好的路徑
 ```
 
 `owner` 只能是 `decider`（預設）或 `push`，**整個地址空間就這兩個**。
@@ -116,7 +116,7 @@
 | `R3` | 有資料遺失、安全或服務中斷的風險；一律要人類核准，不自動合併 |
 
 `Level` 描述的是複雜度和可以自主修改的範圍，**不等於風險**：一個 20 行的改動可以是 `L1`，同時是 `R3`。
-**兩個欄位都是選填，舊票不補**；沒寫 `Level:` 的票，在 `./tools/agent_scorecard.py` 裡歸到 `L?`。
+**兩個欄位都是選填，舊票不補**；沒寫 `Level:` 的票，在 `./.protocol/tools/agent_scorecard.py` 裡歸到 `L?`。
 `Level: L0`／`L1` 另外還會決定 implement 棒的預設模型（`issues/290`）；`Risk:` 目前沒有任何工具會讀。
 `agent_scorecard.py` 是唯讀的：依 `(agent, model, Level)` 分組，印出票數、一次過、弄紅 trunk、越界、成本與牆鐘的中位數；
 不到 5 張的組會標「（樣本不足）」（`issues/287`）。

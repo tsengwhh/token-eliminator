@@ -57,9 +57,9 @@ MAKE_SUITE_TARGETS = ('verify', 'verify-steps', 'test')
 _REDIRECT = re.compile(r'^\d*(>>?|<)(&\d+|&-)?(.*)$')
 
 DENY_REASON = (
-    'PUSH 棒不跑全套測試：全套由 trunk_verify.sh 在合併後跑（docs/agents/integration.md）。'
-    '改跑覆蓋你那段碼的測試檔（票的驗收條件或 ./tools/ticket_preflight.py <票檔> 列出的那些），'
-    '先 commit，再 tools/integrate.sh --post-merge <worktree> -- <那些測試>。'
+    'PUSH 棒不跑全套測試：全套由 trunk_verify.sh 在合併後跑（.protocol/docs/agents/integration.md）。'
+    '改跑覆蓋你那段碼的測試檔（票的驗收條件或 ./.protocol/tools/ticket_preflight.py <票檔> 列出的那些），'
+    '先 commit，再 .protocol/tools/integrate.sh --post-merge <worktree> -- <那些測試>。'
 )
 
 

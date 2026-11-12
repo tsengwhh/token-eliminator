@@ -46,11 +46,11 @@ def runtime_dir() -> Path:
 
 
 HANDBACK_BOUNDARY = (
-    '只做查表的路由（CLAUDE.md 與 docs/agents/ 已寫明的規則）。'
+    '只做查表的路由（CLAUDE.md 與 .protocol/docs/agents/ 已寫明的規則）。'
     'skill decide〈規則已決定的取捨〉表列的情形不算需要設計或取捨，照表寫 Decision、開票並路由，不停放。'
     '任何需要設計、取捨或使用者決定的事，不要自己裁：'
     '把票改成 Status: ready-for-human / Owner: decider / Stage: parked，'
-    '在票尾寫一行為什麼，commit，然後用 ./tools/notify.sh 通知使用者。'
+    '在票尾寫一行為什麼，commit，然後用 ./.protocol/tools/notify.sh 通知使用者。'
     '通知要帶票號、待決的問題（一句）、可選的答案（若有）；'
     '票尾停放說明與通知都要明示：需要設計或取捨時，啟動互動裁決端 SESSION_ROLE=decider claude；'
     '僅在票尾補授權不會解除本回合的固定查表邊界。'
@@ -65,7 +65,7 @@ def start_turn(prefix: str, content: str) -> bool:
                                      prefix=prefix, suffix='.txt', delete=False) as event:
         event.write(content)
         event_path = event.name
-    turn_bin = os.environ.get('DECIDER_LOOP_TURN_BIN') or str(CORE / 'tools/decider_turn.sh')
+    turn_bin = os.environ.get('DECIDER_LOOP_TURN_BIN') or str(CORE / 'tools/decider_turn.sh')  # mount-literal
     if 'DECIDER_LOOP_AGENT' in os.environ:
         agent = os.environ['DECIDER_LOOP_AGENT']
     else:
@@ -75,7 +75,7 @@ def start_turn(prefix: str, content: str) -> bool:
         if agent is None:
             message = f'沒有有額度的裁決端：{event_path}：' + '；'.join(reasons)
             print(message, flush=True)
-            notify_bin = os.environ.get('DECIDER_LOOP_NOTIFY_BIN') or str(CORE / 'tools/notify.sh')
+            notify_bin = os.environ.get('DECIDER_LOOP_NOTIFY_BIN') or str(CORE / 'tools/notify.sh')  # mount-literal
             try:
                 subprocess.run([notify_bin, message], cwd=REPO)
             except OSError as error:
@@ -93,7 +93,7 @@ def start_turn(prefix: str, content: str) -> bool:
 
 
 TELEGRAM_BOUNDARY = (
-    'a. 回覆一律用 ./tools/notify.sh（從 Telegram 進來就回 Telegram）。'
+    'a. 回覆一律用 ./.protocol/tools/notify.sh（從 Telegram 進來就回 Telegram）。'
     '狀態查詢、D0／D1 的查表路由可以直接做。\n'
     'b. 使用者的裁示：訊息裡有票號（數字，對應 .scratch/*/issues/<號>-*.md），'
     '且唯一對應票的 Status 是 ready-for-human、needs-triage 或 needs-info 時，'
@@ -101,8 +101,8 @@ TELEGRAM_BOUNDARY = (
     '## Decision（使用者 Telegram 裁示，<日期>），逐字引用原文，照裁示路由。'
     '要做事 → Status: ready-for-agent / Owner: push / Stage: implement；'
     '票缺 ## 前提查證 或「明確不要做的」時，依票內既有內容與裁示補上，補不出來就走 c 回問。'
-    '不做 → 用 ./tools/close_ticket.sh 關成 wontfix。'
-    '然後 .venv/bin/python tools/check_queue.py && git commit，用 notify.sh 回報新狀態。\n'
+    '不做 → 用 ./.protocol/tools/close_ticket.sh 關成 wontfix。'
+    '然後 .venv/bin/python .protocol/tools/check_queue.py && git commit，用 notify.sh 回報新狀態。\n'
     'c. 回問，不擱置：沒有票號、票號對到不只一張或不存在、票不在上述三種狀態，'
     '或裁示沒有回答票上待決的問題 → 用 notify.sh 回問缺什麼（列出候選票號與待決問題），'
     '不改任何票、不 append QUEUE.md。'
@@ -167,7 +167,7 @@ def handle_flake_alerts() -> None:
             continue
         content = (f'事件：trunk flake 累積 {count} 次\n'
                    f'測試：{node}\n最近的 tip：{tip}\n'
-                   '照 skill `trunk-red`（docs/agents/skills/trunk-red/SKILL.md）的 flake 告警分支開票。\n')
+                   '照 skill `trunk-red`（.protocol/docs/agents/skills/trunk-red/SKILL.md）的 flake 告警分支開票。\n')
         if start_turn('flake-', content):
             with handled_path.open('a', encoding='utf-8') as output:
                 output.write(key + '\n')
@@ -241,9 +241,9 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
                        '事件：trunk 紅，沒有票指名 culprit\n'
                        f"culprit: {culprit} {trunk['culprit_subject']}\n"
                        + '\n'.join(trunk['red_tests']) + '\n'
-                       '依 docs/agents/integration.md〈master 紅了〉開票指名 culprit 前 7 碼；\n'
+                       '依 .protocol/docs/agents/integration.md〈master 紅了〉開票指名 culprit 前 7 碼；\n'
                        '開的票票頭要有 Red: <culprit 前 7 碼>（看板與派工器只認這個）。\n'
-                       '開完跑 ./tools/services.sh start 讓驗證者重新驗。\n')
+                       '開完跑 ./.protocol/tools/services.sh start 讓驗證者重新驗。\n')
         print('trunk 紅，這一輪跳過', flush=True)
     handle_flake_alerts()
     if trunk['state'] == 'red':
@@ -282,9 +282,9 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
                 print(f'關票 {ticket}：已不是 needs-close（快照過時），略過', flush=True)
                 continue
             processed.add(line)
-            process_change = any(t == 'CLAUDE.md' or t.startswith('docs/agents/')
+            process_change = any(t == 'CLAUDE.md' or t.startswith('docs/agents/')  # mount-literal
                                  for t in touches_declared(REPO, ticket))
-            close_bin = os.environ.get('DECIDER_LOOP_CLOSE_BIN') or str(CORE / 'tools/close_reproduced.py')
+            close_bin = os.environ.get('DECIDER_LOOP_CLOSE_BIN') or str(CORE / 'tools/close_reproduced.py')  # mount-literal
             fingerprint = _close_fingerprint(ticket)
             attempted_at = time.monotonic()
             result = subprocess.run([close_bin, ticket], cwd=REPO, capture_output=True, text=True)
@@ -306,7 +306,7 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
                            f'stdout:\n{result.stdout}\nstderr:\n{result.stderr}\n')
             elif process_change:
                 start_turn('skills-', f'事件：流程變更的票已關，做一次技能維護\n票：{ticket}\n'
-                           '照 skill `skill-upkeep`（docs/agents/skills/skill-upkeep/SKILL.md）。\n')
+                           '照 skill `skill-upkeep`（.protocol/docs/agents/skills/skill-upkeep/SKILL.md）。\n')
                 print(f'技能維護 {ticket}：已排一個回合', flush=True)
             continue
         else:

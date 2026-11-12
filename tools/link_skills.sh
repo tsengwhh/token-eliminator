@@ -34,7 +34,7 @@ for skill_md in "$SKILLS_SRC"/docs/agents/skills/*/SKILL.md; do
         if [ -L "$link" ] && [ "$(readlink "$link")" = "$target" ]; then
             continue
         elif [ -e "$link" ] || [ -L "$link" ]; then
-            printf '略過 %s/%s：已存在，不是指向 docs/agents/skills/%s 的連結\n' "$dir" "$name" "$name"
+            printf '略過 %s/%s：已存在，不是指向 .protocol/docs/agents/skills/%s 的連結\n' "$dir" "$name" "$name"
             CONFLICT=1
         else
             mkdir -p "$REPO/$dir" && ln -s "$target" "$link" || exit 1

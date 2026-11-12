@@ -51,7 +51,7 @@ usage: new_worktree.sh <name> --branch [<branch>]
   --detach <SHA>        審票用。釘在那個 SHA，不簽出任何 branch。SHA 不可省略。
 
 它只建樹：不 merge、不跑 verify、不 commit、沒有 --remove、不用 --force。
-收尾會印出照 docs/agents/integration.md 該打的下一條指令（一律絕對路徑）。
+收尾會印出照 .protocol/docs/agents/integration.md 該打的下一條指令（一律絕對路徑）。
 USAGE
 }
 
@@ -147,7 +147,7 @@ git 的硬限制是同一個 branch 只能被一個 worktree 簽出，而主樹�
             if [ -e "$STATE/stopped" ]; then
                 echo "服務停著所以允許臨時分支 $BRANCH；services.sh start 之前要先併回或丟棄" >&2
             else
-                die '服務在跑時，分支要對應一張票：用 fix-<票號>（快車道）；或先 ./tools/services.sh stop'
+                die '服務在跑時，分支要對應一張票：用 fix-<票號>（快車道）；或先 ./.protocol/tools/services.sh stop'
             fi
         fi
     fi
@@ -290,7 +290,7 @@ for line in "${STATUS_LINES[@]}"; do printf '%s\n' "$line"; done
 # path>` for this whole sequence, because standing in the wrong tree makes
 # `git merge --ff-only` merge a branch into itself and report `Already up to
 # date.` -- indistinguishable from the "you forgot to commit" red flag.
-printf '\n%s\n' '下一步（docs/agents/integration.md，一律絕對路徑）：'
+printf '\n%s\n' '下一步（.protocol/docs/agents/integration.md，一律絕對路徑）：'
 printf '%s\n' "  git -C $WT commit ..."
 printf '%s\n' "  $REPO/tools/integrate.sh --post-merge $WT -- <覆蓋測試指令>"
 

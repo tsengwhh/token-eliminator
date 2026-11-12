@@ -150,7 +150,7 @@ staged 但未 commit 的檔案：
 **輪替規則刻意不加機械後盾**：曾考慮擋「`needs-review` 的 `Owner:` 不可以是 `decider`」，
 否決是它要讀 `roster`，而 `issues/28` 剛裁定檢查器不依賴行程狀態；
 而且**這條的失敗形狀本來就看得見**——交錯的票會出現在裁決端收件匣，看到就改派，
-與「散文擋不住」的那些靜默形狀不同。（`tools/stop_gate.sh` 不用改：`needs-review` 早就
+與「散文擋不住」的那些靜默形狀不同。（`.protocol/tools/stop_gate.sh` 不用改：`needs-review` 早就
 在它掃自己槽位的那條 `grep` 裡，**tests/test_stop_gate_slots.py** 兩條 e2e 釘住它。）
 
 **迴圈的終點：關票是一個不帶內容的動作。** 關 = 「讀過、同意、沒有要補的」，
@@ -255,7 +255,7 @@ poller 偵測到票就 `codex exec`）。它的論證是：歸屬判定要從行
 
 **① 路由邏輯一律用測試驗，不要打在真的 `.scratch/` 上。**
 
-「票檔放對地方會不會叫到對的槽」是**純函數式的問題**：`tools/inbox_scan.py` 只讀檔案系統
+「票檔放對地方會不會叫到對的槽」是**純函數式的問題**：`.protocol/tools/inbox_scan.py` 只讀檔案系統
 （`glob('*/issues/*.md')`，只看 header 兩行），所以一棵假的 repo 樹餵得出一模一樣的答案，
 **真環境給不了任何額外保證**。現成的形狀在 **tests/test_stop_gate_slots.py**：`tmp_path` 造樹、
 寫一個假的 `list_claude_sessions.py`、跑**真的** shell。它不碰真的 `.scratch/`、
@@ -264,7 +264,7 @@ poller 偵測到票就 `codex exec`）。它的論證是：歸屬判定要從行
 **② 測試唯一蓋不到的是「`inotifywait` 真的會醒」——那一項只准打你自己持有的槽。**
 
 阻塞式喚醒需要真的行程與真的檔案事件，測試不跑它。所以那一項可以在真環境做，
-但先跑 `./tools/roster.py` 確認你是哪一槽，**只打那一槽**。
+但先跑 `./.protocol/tools/roster.py` 確認你是哪一槽，**只打那一槽**。
 
 **不要打「沒有 watcher 在聽的槽」。** 2026-08-09（`issues/46`）之前這句話寫的是「空著的槽」，
 而那時 `roster.py` 只有一個欄位，「空著」同時表示無主與「主人的 watcher 剛 exit」——
@@ -329,7 +329,7 @@ Agent Teams、Message Bus、**Shared State**。本協定同時命中三種：
 **session 會退化，所以鼓勵常開新的，而且新的也能正常接單。**
 
 **兩邊都對，因為講的不是同一個東西：長壽的是團隊與角色，不是成員。**
-`decider` 這個角色定義在 `docs/agents/decider-role.md`、槽位定義在 **inbox_watch.sh**、
+`decider` 這個角色定義在 `.protocol/docs/agents/decider-role.md`、槽位定義在 **inbox_watch.sh**、
 在飛的工作在 `.scratch/`，**這些活得跟 repo 一樣久**；坐在 `implementer-1` 位子上的 session
 換過幾次，團隊沒有變。
 
@@ -380,7 +380,7 @@ orchestrator 的記憶體傳狀態（上表「跨多個任務共享上下文」�
 
 ```
 前七次   問 → merge → ff-only，每次之間 30–60 秒往返    全部輸掉
-第八次   ./tools/needs_reverify.sh --integrate          一次過
+第八次   ./.protocol/tools/needs_reverify.sh --integrate          一次過
 ```
 
 **鎖再買到的只剩「兩個人同時 `--ff-only` 時排隊」,而 `--ff-only` 本來就會大聲失敗**,
@@ -428,7 +428,7 @@ orchestrator 的記憶體傳狀態（上表「跨多個任務共享上下文」�
 ## 原本的兩格（已失效，保留推理）
 
 **目前的位置**:`${XDG_RUNTIME_DIR:-/tmp}/claude-inbox-watch`
-(`tools/inbox_watch.sh:132`、`tools/roster.py:44`,**兩處必須是同一個推導**)。
+(`.protocol/tools/inbox_watch.sh:132`、`.protocol/tools/roster.py:44`,**兩處必須是同一個推導**)。
 
 `two-clients/issues/04` 曾裁決把它搬到 `<主樹>/.scratch/.slots/`,**當天撤回**。
 兩個支撐搬遷的理由仍然成立,而它們都**還沒有付出過代價**,所以照本 repo 的開票節制寫在這裡:
@@ -505,7 +505,7 @@ repo-anchored 之後 `XDG_RUNTIME_DIR` 不再隔離任何東西:`roster.py` 從�
 
 ## 同一個成因先被量到過一次：**usage_report.py**（2026-08-09，該檔已移除）
 
-**這兩個負面結果都是量出來的，不是推的**，原本只寫在 **tools/usage_report.py** 的
+**這兩個負面結果都是量出來的，不是推的**，原本只寫在 **.protocol/tools/usage_report.py** 的
 docstring 裡——而**沒有人會去讀一支沒接上的工具**，所以 2026-08-17 裁決端又花了一輪
 重新查一次「board 為什麼印不出額度」。搬到這裡就是為了不再付第三次。
 
@@ -550,10 +550,10 @@ hook payload 與 transcript 都沒有（兩邊都查過）——所以在擴充�
   **2026-08-09 的實測，這一行指令就把 loop 指出來了**（而四天沒有人跑過它）：
 
   ```
-  28  tools/inbox_watch.sh          ← 同一個子系統
-  12  tools/session_start_brief.sh     合計 62 個 commit
-  11  tools/stop_gate.sh
-  11  tools/roster.py
+  28  .protocol/tools/inbox_watch.sh          ← 同一個子系統
+  12  .protocol/tools/session_start_brief.sh     合計 62 個 commit
+  11  .protocol/tools/stop_gate.sh
+  11  .protocol/tools/roster.py
   ─────
   18  app/services/planner_service.py  ← 產品核心，它的 18 是合理的
   ```
@@ -615,9 +615,9 @@ hook payload 與 transcript 都沒有（兩邊都查過）——所以在擴充�
   **~~`AGENTS.md`（下一個第二 client 的入口）~~ 已由使用者刪除（2026-08-13）**，
   而理由不是合作結束，是**它反覆被寫錯**：「又有人誤觸，把他砍掉，不然一直寫錯東西進來」。
   一份手寫的摘要在失去讀者之後**只剩編輯者**，而它每一次被順手補規則都是一次分岔。
-  **那次 32KB 截斷的量測留在 `CLAUDE.md` 與 `docs/agents/PORTING.md` §5.5**
+  **那次 32KB 截斷的量測留在 `CLAUDE.md` 與 `.protocol/docs/agents/PORTING.md` §5.5**
   ——**不要重新建立那個檔案**，而如果將來真要給第二個 client 一份入口，那兩處寫著為什麼不能用 symlink。
-  帳單與那個沒被驗證的「位置 vs 廠牌」假設見 `docs/agents/README.md` 最後一節。
+  帳單與那個沒被驗證的「位置 vs 廠牌」假設見 `.protocol/docs/agents/README.md` 最後一節。
 
 
 <a id="second-split-01"></a>
@@ -719,7 +719,7 @@ hook payload 與 transcript 都沒有（兩邊都查過）——所以在擴充�
 
 Resolution 常常只寫一個 SHA 當「驗證的 commit」，而那個 SHA 往往是**merge commit**。
 `git show --stat <merge>` 印的是合併後的差集，**裡面有別人的檔案**
-——實例：`d4b8e85` 的 stat 含 `docs/agents/decider-role.md` 與 **tests/test_session_slots.py**，
+——實例：`d4b8e85` 的 stat 含 `.protocol/docs/agents/decider-role.md` 與 **tests/test_session_slots.py**，
 **那不是實作端動的，但一個只看那個 stat 的審票者會以為是。**
 
 **這一格是審票者自己繞過去的，而繞過去要多花一步——寫兩個 SHA 的成本是零。**
@@ -761,7 +761,7 @@ Resolution 常常只寫一個 SHA 當「驗證的 commit」，而那個 SHA 往�
 **三次之後它不是例外,是結構。**
 
 **為什麼是「濾掉註解之後 diff 為空」而不是「我覺得這只是註解」**:
-`issues/73` 的審票者已經示範過那個檢查（`git diff … -- tools/board.py` → `+37 / -2`,
+`issues/73` 的審票者已經示範過那個檢查（`git diff … -- .protocol/tools/board.py` → `+37 / -2`,
 濾掉 docstring／註解／空行之後為空,並逐行分類 37 個新增行）。
 **判準要是機械的,否則「只是註解」會慢慢長出行為。**
 

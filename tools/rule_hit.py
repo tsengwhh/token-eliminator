@@ -61,7 +61,7 @@ ENV_OVERRIDE = 'RULE_HIT_LOG'
 
 HEADER = (
     '# 有機械後盾的檢查「實際擋下或警告」的那一刻，一行一次。格式：時間\\t工具\\t代號\n'
-    '# 由 tools/rule_hit.py 寫入，只在觸發時 append，全綠的執行不留下任何一行。\n'
+    '# 由 .protocol/tools/rule_hit.py 寫入，只在觸發時 append，全綠的執行不留下任何一行。\n'
     '# 用途：2026-08-14 的協定規則回看（判準是「哪一條從來沒攔下任何東西」），\n'
     '# 以及 session-workflow/issues/12 的退役判斷（常攔到 = 官方沒在做這件事）。\n'
     '# 合併衝突時**兩邊都留**——這是 append-only 的證據，不是狀態。\n'

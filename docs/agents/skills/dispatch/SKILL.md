@@ -6,13 +6,13 @@ description: 派工——派 PUSH 棒（push_one.sh 的 exit 碼、併發與預�
 # 派工
 
 規則書（CLAUDE.md）只留每一節的一行結論；這裡是派工那一刻才需要的細節。完整的參數表在
-[`docs/agents/decider-role.md`](../../decider-role.md)。
+[`.protocol/docs/agents/decider-role.md`](../../decider-role.md)。
 
 ## PUSH 棒：`push_one.sh`
 
 ```bash
-./tools/push_one.sh <票檔> implement --agent claude|codex
-./tools/push_one.sh <票檔> review    --agent claude|codex
+./.protocol/tools/push_one.sh <票檔> implement --agent claude|codex
+./.protocol/tools/push_one.sh <票檔> review    --agent claude|codex
 ```
 
 - **`push_one.sh` 會立刻回傳 run id，棒在背景獨立執行，關掉 session 不影響它；要同步看輸出用 `--foreground`。**拒派（exit 2/3/5/9…）仍同步回傳原本的 exit 碼。
@@ -33,7 +33,7 @@ description: 派工——派 PUSH 棒（push_one.sh 的 exit 碼、併發與預�
 
 ## 派工參數
 
-- `--agent` 由使用者指定時照指定；手動 `push_one.sh` 沒給時讀票頭，票頭也空著時用 `push_agent_weights`，與 driver 相同；要先看會選到誰與理由，加 `--dry-run`。driver 在票頭 `Agent:` 空著時先繼承同票上一棒，否則由 `push_agent_weights` 依權重與額度選（`tools/agent_pick.py`）。選到的 agent 停派中或額度低於 `decider_min_quota_percent` 時，driver 這一棒改派 `push_agent_weights` 裡下一個有額度的；票頭不改。手動 `push_one.sh --agent X` 照指定，不改派。
+- `--agent` 由使用者指定時照指定；手動 `push_one.sh` 沒給時讀票頭，票頭也空著時用 `push_agent_weights`，與 driver 相同；要先看會選到誰與理由，加 `--dry-run`。driver 在票頭 `Agent:` 空著時先繼承同票上一棒，否則由 `push_agent_weights` 依權重與額度選（`.protocol/tools/agent_pick.py`）。選到的 agent 停派中或額度低於 `decider_min_quota_percent` 時，driver 這一棒改派 `push_agent_weights` 裡下一個有額度的；票頭不改。手動 `push_one.sh --agent X` 照指定，不改派。
 - `--model` 按階段與票頭 `Level:` 自動給值；**Fable 不派任何一棒**。
 - 成本或牆鐘逼近上限就是票太大：下次切小，不要調高預算。
 
@@ -45,8 +45,8 @@ description: 派工——派 PUSH 棒（push_one.sh 的 exit 碼、併發與預�
 - 派 subagent 用 `subagent_type: build-to-spec`（Sonnet；規格已完整正是它的定義）。
 - subagent 只跑覆蓋那段碼的測試檔，不跑 `make verify`；全套由 `trunk_verify.sh` 在合併後於背景跑。
 - 使用者在旁時：自己重跑一發突變後直接關，關票段寫明「審的人不是獨立棒」（skill `close-ticket`）。
-- 工具：`tools/subagent_brief.sh`（給 subagent 的提示詞）；併回走 [integration.md](../../integration.md) 的 `integrate.sh --post-merge`。
-- 開工作樹用 `./tools/new_worktree.sh fix-<票號> --branch`；建樹與重啟服務被無主分支守衛拒絕時，依 [tools.md](../../tools.md) 的建樹／服務說明處理。
+- 工具：`.protocol/tools/subagent_brief.sh`（給 subagent 的提示詞）；併回走 [integration.md](../../integration.md) 的 `integrate.sh --post-merge`。
+- 開工作樹用 `./.protocol/tools/new_worktree.sh fix-<票號> --branch`；建樹與重啟服務被無主分支守衛拒絕時，依 [tools.md](../../tools.md) 的建樹／服務說明處理。
 
 ## 臨時 subagent（不是票）
 

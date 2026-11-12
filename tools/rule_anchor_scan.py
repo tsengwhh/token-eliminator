@@ -95,7 +95,7 @@ def claude_md_headings(repo_root: Path | None = None, *, core_root: Path | None 
 
 #: Skill files whose headings are also valid `Rule:` anchors (`issues/324`):
 #: sections moved out of `CLAUDE.md` into a skill keep their old tickets valid.
-_SKILL_GLOB = 'docs/agents/skills/*/SKILL.md'
+_SKILL_GLOB = 'docs/agents/skills/*/SKILL.md'  # mount-literal
 _SKILL_HEADING_RE = re.compile(r'^#{1,3}\s+(.*?)\s*$', re.MULTILINE)
 
 

@@ -69,11 +69,11 @@ def review_commands(text: str) -> list[tuple[str, list[str]]]:
             argv = shlex.split(command)
         except ValueError as error:
             raise Refused(f'重現指令無法解析：{error}') from error
-        if not argv or argv[0] != './tools/mutate.sh':
-            raise Refused('重現指令必須以 ./tools/mutate.sh 開頭。')
+        if not argv or argv[0] not in ('./.protocol/tools/mutate.sh', './tools/mutate.sh'):  # mount-literal
+            raise Refused('重現指令必須以 ./.protocol/tools/mutate.sh 開頭。')
         commands.append((command, argv))
     if not commands:
-        raise Refused('最後一個 Review 沒有重現：./tools/mutate.sh 指令。')
+        raise Refused('最後一個 Review 沒有重現：./.protocol/tools/mutate.sh 指令。')
     return commands
 
 
@@ -130,7 +130,7 @@ def close_reproduced(spec: str) -> None:
             f'重現審票棒的 {len(commands)} 發突變，全部被殺（腳本重現，不是關票者自己的突變）：\n'
             + '\n'.join(evidence) + '\n')
     ticket.write_bytes(original + note.encode('utf-8'))
-    result = run(['./tools/close_ticket.sh', str(ticket)])
+    result = run(['./tools/close_ticket.sh', str(ticket)])  # mount-literal
     print(result.stdout, end='')
     print(result.stderr, end='', file=sys.stderr)
     if result.returncode != 0:

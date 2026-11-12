@@ -16,14 +16,14 @@
 
 1. **領域規則書 + 領域狀態檔**（消費者 repo 有的話；這棵樹沒有領域檔，所以這一步跳過）——
    含「待決事項與觸發條件」表，那是唯一寫著「什麼時候該重新決定」的地方。
-2. **`.scratch/QUEUE.md`** —— 隊列現況；跑 `tools/check_queue.py` 確認一致。
-3. **`docs/agents/cross-session-decisions.md`** —— 裁決／收尾／指派協定；用標題找要的那一節，不必整份讀。
+2. **`.scratch/QUEUE.md`** —— 隊列現況；跑 `.protocol/tools/check_queue.py` 確認一致。
+3. **`.protocol/docs/agents/cross-session-decisions.md`** —— 裁決／收尾／指派協定；用標題找要的那一節，不必整份讀。
 4. **session 不必掛任何背景任務。** `decider_loop`、`push_driver`、`trunk_verify`、`telegram`、`board_serve`
    都是常駐服務，不綁 session（`issues/297`）：
 
    ```bash
-   ./tools/services.sh status    # 哪個活著；沒列「活著」的就是沒在跑
-   ./tools/services.sh start     # 拉起沒在跑的那幾個（已在跑的不重複起）
+   ./.protocol/tools/services.sh status    # 哪個活著；沒列「活著」的就是沒在跑
+   ./.protocol/tools/services.sh start     # 拉起沒在跑的那幾個（已在跑的不重複起）
    ```
 
    每個服務跑滿 `SERVICES_FOR`（預設 86400 秒）就結束，到期要再 `start`；`trunk_verify` 遇到新紅燈也會退出，
@@ -50,8 +50,8 @@
 - 要確定某個 session 不裁決：`SESSION_ROLE=implementer claude`（或 codex；啟動那一行設，跑起來就改不了）。
 
 ```bash
-./tools/roster.py                              # 現在有哪些 client session 在跑（只回答「誰在跑」，不回答「誰有權裁決」）
-.venv/bin/python tools/inbox_scan.py decider   # 指名給裁決端、還沒被處理的票
+./.protocol/tools/roster.py                              # 現在有哪些 client session 在跑（只回答「誰在跑」，不回答「誰有權裁決」）
+.venv/bin/python .protocol/tools/inbox_scan.py decider   # 指名給裁決端、還沒被處理的票
 ```
 
 ### 遠端時換手：`--take-over`（`session-workflow/issues/252`，2026-10-25）
@@ -59,7 +59,7 @@
 decider 卡住（例如撞每週額度停在等輸入）、而使用者只能遠端操作時，換手走這一條，**它不殺任何行程**：
 
 ```bash
-.venv/bin/python tools/session_role.py --take-over --reason "<使用者授權的原因>"
+.venv/bin/python .protocol/tools/session_role.py --take-over --reason "<使用者授權的原因>"
 ```
 
 - 允許的條件（任一）：沒有活著的持有者；持有者的 transcript 閒置 ≥ `${CLAUDE_DECIDER_STALE_HOURS:-2}` 小時；
@@ -141,7 +141,7 @@ decider 卡住（例如撞每週額度停在等輸入）、而使用者只能遠
 
 ## 裁決端可以搶下一張票，而搶的條件是列舉的
 
-一張票來回派棒的成本可能超過裁決端自己做完（使用者 2026-08-22 裁決）。搶的時候用 `./tools/seize.sh` 留紀錄。
+一張票來回派棒的成本可能超過裁決端自己做完（使用者 2026-08-22 裁決）。搶的時候用 `./.protocol/tools/seize.sh` 留紀錄。
 
 **可以搶的條件，三個裡任一個成立**（都是機械可判定的）：
 
@@ -180,7 +180,7 @@ decider 卡住（例如撞每週額度停在等輸入）、而使用者只能遠
 
 ## trunk 紅：判定與開票
 
-先跑 `./tools/trunk_red_report.py`：印出紅燈、culprit 改動與單跑 3 次的查表報告。
+先跑 `./.protocol/tools/trunk_red_report.py`：印出紅燈、culprit 改動與單跑 3 次的查表報告。
 
 程序是 skill [`skills/trunk-red/SKILL.md`](skills/trunk-red/SKILL.md)（投放給消費者；`issues/318`、`issues/320`）。
 

@@ -824,7 +824,7 @@ def trunk_lines(repo: Path = REPO, *, now: float, runtime: Path | None = None,
     facts = _trunk_facts(repo, now=now, runtime=runtime, state=state)
     lines = ['', '合併後驗證（trunk_verify.sh）']
     if facts['state'] == 'disabled':
-        lines.append('  未啟用（沒有 verified ref；第一次用 ./tools/trunk_verify.sh --once 建立）')
+        lines.append('  未啟用（沒有 verified ref；第一次用 ./.protocol/tools/trunk_verify.sh --once 建立）')
         return lines
 
     # `issues/229`: first line under the heading, so `grep -A1` already shows it.
@@ -848,7 +848,7 @@ def trunk_lines(repo: Path = REPO, *, now: float, runtime: Path | None = None,
     if facts['verifier_armed']:
         lines.append(f"  驗證者：掛著（pid {facts['verifier_pid']}）")
     else:
-        lines.append('  驗證者：沒掛 —— ./tools/trunk_verify.sh --watch（背景任務）')
+        lines.append('  驗證者：沒掛 —— ./.protocol/tools/trunk_verify.sh --watch（背景任務）')
 
     if facts['running_sha'] is not None:
         expected = facts['expected_seconds']
@@ -895,7 +895,7 @@ def dispatchable_lines(tickets: list, runs: list[PushRun] | None, *, repo: Path 
         return lines + ['  （沒有 Red: 票可派）' if plan.red else '  （沒有待派的票）']
     for row in rows:
         path = row.ticket.full_path
-        command = f'./tools/push_one.sh {path} implement'
+        command = f'./.protocol/tools/push_one.sh {path} implement'
         if row.kind == 'undeclared':
             lines.append(f'  不會自動派（缺 Touches:）  {path}  {command}')
         elif row.kind == 'after':
@@ -1104,7 +1104,7 @@ def render_pretty(snap: dict) -> list[str]:
          for f in snap['in_flight']])]
     dispatchable = snap['dispatchable']
     labels = {'ok': '可派', 'uncertain': '不會自動派（缺 Touches:）'}
-    rows = [[labels[k], path, f'./tools/push_one.sh {path} implement']
+    rows = [[labels[k], path, f'./.protocol/tools/push_one.sh {path} implement']
             for k in ('ok', 'uncertain') for path in dispatchable[k]]
     rows += [[f"撞到 {_short_ticket(c['blocker'])}（{c['mine']} ~ {c['theirs']}）",
               c['ticket'], ''] for c in dispatchable['clash']]

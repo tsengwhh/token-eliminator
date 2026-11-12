@@ -23,7 +23,7 @@ CLI；skill 說何時該用。量到 bulk-read 平均省 90% token。作者自�
    的 docstring 明文「Every deny hands back a way through」，DB 拒絕理由裡給了 `cp` 那條路。
    **沒有要補的。**
 2. **量「讀」而不是只量「棒」。** 08-30 量的是牆鐘；這次量 context 組成才看見前綴才是大項。
-   → `issues/221`：`tools/context_profile.py`。
+   → `issues/221`：`.protocol/tools/context_profile.py`。
 3. **PUSH 棒的冷啟動就是它說的 bulk-read。** 每棒重讀 `CLAUDE.md` 加整張票是 $6 裡最大一條。
    對策不是換模型，是 `subagent_brief.sh` 那種「只給必要段落」的形狀延伸到 PUSH prompt。
    **等 221 的數字出來再裁**——如果前綴裡 `CLAUDE.md` 佔比不高，這一刀不值得。

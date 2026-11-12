@@ -201,7 +201,7 @@ def panel_name() -> str | None:
         return override or None
     try:
         out = subprocess.run(
-            ['.venv/bin/python', 'tools/list_claude_sessions.py', '--me'],
+            ['.venv/bin/python', 'tools/list_claude_sessions.py', '--me'],  # mount-literal
             cwd=REPO, capture_output=True, text=True, timeout=10,
         )
     except (OSError, subprocess.SubprocessError):

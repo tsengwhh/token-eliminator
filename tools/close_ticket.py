@@ -451,7 +451,7 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(1)
 
     parser = argparse.ArgumentParser(
-        prog='tools/close_ticket.sh',
+        prog='.protocol/tools/close_ticket.sh',
         description='Close one ticket: header, QUEUE.md row, archive index row.')
     parser.add_argument('ticket', help='<feature>/<NN>, or the path to the ticket')
     parser.add_argument('--commit', default=None,
@@ -478,7 +478,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f'QUEUE.md: row removed, {result["queue_rows_left"]} row(s) renumbered from 1')
     else:
         print('QUEUE.md: no row for this ticket '
-              '(open tickets are listed by ./tools/board.py)')
+              '(open tickets are listed by ./.protocol/tools/board.py)')
     print(f'QUEUE-archive.md: {result["row"]}')
     if result['unattributed']:
         print()

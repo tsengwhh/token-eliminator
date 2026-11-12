@@ -33,15 +33,15 @@ PYTHON_BIN=.venv/bin/python
 [ -x "$PYTHON_BIN" ] || PYTHON_BIN=python3
 if [ -z "$FEATURE" ] || [ -z "$SLUG" ]; then
     OWNER_VALUES="$($PYTHON_BIN "$PROTOCOL_CORE_ROOT/tools/session_role.py" --owner-values 2>/dev/null || true)"
-    echo "usage: tools/new_issue.sh <feature> <slug> [owner]" >&2
-    echo "  e.g. tools/new_issue.sh session-workflow the-gate-answers-itself" >&2
+    echo "usage: .protocol/tools/new_issue.sh <feature> <slug> [owner]" >&2
+    echo "  e.g. .protocol/tools/new_issue.sh session-workflow the-gate-answers-itself" >&2
     echo "  owner: ${OWNER_VALUES:-decider push} (default: decider)" >&2
     exit 2
 fi
 
 if [ -f "$PROTOCOL_CORE_ROOT/MANIFEST" ] && [ ! -f .scratch/QUEUE.md ]; then
     echo "這是協定的 release clone（有 MANIFEST、沒有 .scratch/QUEUE.md），在這裡開的票永遠不會被拉回去。" >&2
-    echo "要回報協定的問題，請在消費者 repo 說「回報上游GITHUB」，或跑 ./tools/report_upstream.sh <草稿檔>。" >&2
+    echo "要回報協定的問題，請在消費者 repo 說「回報上游GITHUB」，或跑 ./.protocol/tools/report_upstream.sh <草稿檔>。" >&2
     exit 2
 fi
 
@@ -49,7 +49,7 @@ fi
 # command is deliberately run before the lock: this is validation, not ticket
 # allocation, and a missing Python environment should fail closed.
 OWNER_VALUES="$($PYTHON_BIN "$PROTOCOL_CORE_ROOT/tools/session_role.py" --owner-values 2>/dev/null)" || {
-    echo "cannot read legal owners from tools/session_role.py" >&2
+    echo "cannot read legal owners from .protocol/tools/session_role.py" >&2
     exit 2
 }
 

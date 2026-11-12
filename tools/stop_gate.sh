@@ -249,7 +249,7 @@ if [ -f .env.notify ] \
     # holding it. Asking the lock rather than `ps` is `session-workflow/issues/29`:
     # a process list matches the very command that is asking.
     if [ ! -e "$TG_LOCK" ] || flock -n "$TG_LOCK" true 2>/dev/null; then
-        MISSING="  ./tools/services.sh start    （telegram）"$'\n'
+        MISSING="  ./.protocol/tools/services.sh start    （telegram）"$'\n'
     fi
 fi
 
@@ -275,7 +275,7 @@ if git rev-parse -q --verify refs/heads/verified >/dev/null 2>&1 \
     TV_REPO="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)")"
     TV_LOCK="${XDG_RUNTIME_DIR:-/tmp}/claude-trunk-verify-$(repo_scope_id "$TV_REPO" 2>/dev/null)/trunk.lock"
     if [ ! -e "$TV_LOCK" ] || flock -n "$TV_LOCK" true 2>/dev/null; then
-        MISSING="$MISSING  ./tools/services.sh start    （trunk_verify：合併後驗證者：沒有它，全套測試沒有人跑）"$'\n'
+        MISSING="$MISSING  ./.protocol/tools/services.sh start    （trunk_verify：合併後驗證者：沒有它，全套測試沒有人跑）"$'\n'
     fi
 fi
 
@@ -290,7 +290,7 @@ if [ "$MY_ROLE" = "decider" ] \
     # exit 0 = a ready Owner: push ticket exists and nobody holds the lock
     if "$PY" "$PROTOCOL_CORE_ROOT/tools/push_driver.py" --needs-watcher >/dev/null 2>&1; then
         # There are ready tickets and no dispatcher is running
-        MISSING="$MISSING  ./tools/services.sh start    （push_driver：自動派工器：沒有它，ready 票沒人派）"$'\n'
+        MISSING="$MISSING  ./.protocol/tools/services.sh start    （push_driver：自動派工器：沒有它，ready 票沒人派）"$'\n'
     fi
 fi
 
@@ -318,7 +318,7 @@ if [ "$MY_ROLE" = "decider" ] \
     fi
     IW_LOCK="${XDG_RUNTIME_DIR:-/tmp}/claude-inbox-wait.lock"
     if [ -n "$IW_FLYING" ] && { [ ! -e "$IW_LOCK" ] || flock -n "$IW_LOCK" true 2>/dev/null; }; then
-        MISSING="$MISSING  ./tools/inbox_wait.py    （收件匣喚醒：棒交回 decider 時叫醒這個 session）"$'\n'
+        MISSING="$MISSING  ./.protocol/tools/inbox_wait.py    （收件匣喚醒：棒交回 decider 時叫醒這個 session）"$'\n'
     fi
 fi
 
@@ -410,13 +410,13 @@ fi
 # gate actually blocked -- a continuation with only already-seen tickets falls
 # through above and is not a firing (session-workflow/issues/13). Both codes can
 # appear for the same block.
-REASON="tools/stop_gate.sh："
+REASON=".protocol/tools/stop_gate.sh："
 if [ -n "$TRUNK_RED" ]; then
     "$PY" "$PROTOCOL_CORE_ROOT/tools/rule_hit.py" stop_gate.sh trunk-red 2>/dev/null || true
     REASON="$REASON
 **trunk 紅了**（\`trunk_verify.sh\` 二分出的第一個紅 commit）：
 $TRUNK_RED
-先開票指名它、修好或 revert（docs/agents/integration.md〈master 紅了〉）。
+先開票指名它、修好或 revert（.protocol/docs/agents/integration.md〈master 紅了〉）。
 **綠之前不要關票、不要派棒**——那些都建立在一個沒驗過的 master 上。"
 fi
 if [ -n "$MISSING" ]; then

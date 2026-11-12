@@ -60,7 +60,7 @@ if [ "${#MISSING_DEPS[@]}" -gt 0 ]; then
     printf '\n  Debian／Ubuntu：apt install util-linux coreutils rsync python3\n' >&2
     printf '  macOS：        brew install flock coreutils rsync python\n' >&2
     printf '                 （coreutils 的 timeout 叫 gtimeout，要自己 alias 或 link 成 timeout）\n' >&2
-    printf '\n見 docs/agents/install.md〈依賴與平台〉。\n' >&2
+    printf '\n見 .protocol/docs/agents/install.md〈依賴與平台〉。\n' >&2
     exit 2
 fi
 
@@ -104,7 +104,7 @@ SOURCE_DIRTY="$(git -C "$HERE" status --porcelain -- "${ENTRIES[@]}" 2>/dev/null
 if [ -n "$SOURCE_DIRTY" ] && [ "$DRY_RUN" -eq 0 ]; then
     printf '來源端（協定 repo 自己）在 MANIFEST 會投放的路徑上有未提交的變更：\n\n%s\n\n' "$SOURCE_DIRTY" >&2
     printf '拒絕投放：投放出去的內容會對不上等一下要寫進\n' >&2
-    printf 'tools/.protocol-version 的那個 HEAD SHA。先在協定 repo commit，再重跑。\n' >&2
+    printf '.protocol/tools/.protocol-version 的那個 HEAD SHA。先在協定 repo commit，再重跑。\n' >&2
     exit 2
 fi
 
@@ -130,7 +130,7 @@ if [ -f "$TARGET/tools/push_one.sh" ] && ! grep -q '前提查證' "$TARGET/tools
     cat <<'EOF'
 [遷移] push_one.sh 現在要求票有 `## 前提查證` 那一節才能派 implement 棒（issues/196），
        沒有這一節的既有票會 exit 5。批次補上：
-         ./tools/premise_backfill.sh '<理由>' <票檔...>
+         ./.protocol/tools/premise_backfill.sh '<理由>' <票檔...>
 
 EOF
 fi
@@ -223,6 +223,18 @@ if [ "$TARGET_FILEMODE" = "false" ]; then
     done
 fi
 
+# ---- `.protocol` 橋接連結（issues/431）---------------------------------------
+# 文件與 hook 都用 `.protocol/tools/x` 寫法；在複製模式下它指向消費者根目錄自己。
+if [ "$DRY_RUN" -eq 0 ]; then
+    if [ -L "$TARGET/.protocol" ] && [ "$(readlink "$TARGET/.protocol")" = "." ]; then
+        :
+    elif [ -e "$TARGET/.protocol" ] || [ -L "$TARGET/.protocol" ]; then
+        printf '衝突：%s/.protocol 已存在但不是指向 . 的連結，沒有覆寫。\n' "$TARGET"
+    else
+        ln -s . "$TARGET/.protocol" && printf '建立了 .protocol -> .（橋接連結）\n'
+    fi
+fi
+
 # ---- skill 連結（issues/323）-------------------------------------------------
 # skill 本體隨 docs/agents/ 投放；各 agent 的 skill 目錄由 link_skills.sh 建相對 symlink。
 # exit 3＝有衝突被略過（消費者自己決定），繼續；其他非 0 才中止。
@@ -230,7 +242,7 @@ if [ "$DRY_RUN" -eq 0 ] && [ -x "$TARGET/tools/link_skills.sh" ]; then
     LINK_OUT="$("$TARGET/tools/link_skills.sh" "$TARGET" 2>&1)"; LINK_RC=$?
     [ -z "$LINK_OUT" ] || printf '%s\n' "$LINK_OUT"
     if [ "$LINK_RC" -ne 0 ] && [ "$LINK_RC" -ne 3 ]; then
-        die "tools/link_skills.sh 失敗（exit $LINK_RC）"
+        die ".protocol/tools/link_skills.sh 失敗（exit $LINK_RC）"
     fi
 fi
 
@@ -277,7 +289,7 @@ def git(*args):
     return subprocess.run(['git', '-C', str(here), *args], capture_output=True)
 
 
-version = target / 'tools/.protocol-version'
+version = target / 'tools/.protocol-version'  # mount-literal
 try:
     old_sha = version.read_text().splitlines()[0]
 except (OSError, UnicodeError, IndexError):
@@ -335,7 +347,7 @@ merge_settings() {
 import json, pathlib, sys
 
 target, here, dry = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3] == '1'
-want = json.loads((here / 'docs/agents/settings-hooks.json').read_text(encoding='utf-8'))
+want = json.loads((here / 'docs/agents/settings-hooks.json').read_text(encoding='utf-8'))  # mount-literal
 path = target / '.claude/settings.json'
 
 cur = {}
@@ -351,6 +363,7 @@ if path.exists():
         sys.exit(3)
 
 added = []
+rewritten = []
 hooks = cur.setdefault('hooks', {})
 for event, entries in want.get('hooks', {}).items():
     have = hooks.setdefault(event, [])
@@ -358,13 +371,23 @@ for event, entries in want.get('hooks', {}).items():
         # 判準是「這條指令已經註冊了嗎」，不是整個條目相等——消費者可能改過
         # timeout 或 matcher，而那是他的決定，不該被投放覆蓋回去。
         cmds = {h.get('command') for h in entry.get('hooks', [])}
+        # 舊寫法 `bash tools/x.sh` 與 `bash .protocol/tools/x.sh` 是同一個 hook：原地改寫，不並存。
+        for e in have:
+            for h in e.get('hooks', []):
+                c = h.get('command') or ''
+                if c.startswith('bash tools/') and 'bash .protocol/' + c[5:] in cmds:
+                    h['command'] = 'bash .protocol/' + c[5:]
+                    rewritten.append(f'{event}: {c} -> {h["command"]}')
         seen = {h.get('command') for e in have for h in e.get('hooks', [])}
         if cmds & seen:
             continue
         have.append(entry)
         added.append(f'{event}: ' + ', '.join(sorted(c for c in cmds if c)))
 
-if not added:
+for line in rewritten:
+    print(f'{"[dry-run] 會改寫" if dry else "改寫了"} hook  {line}')
+
+if not added and not rewritten:
     print('hook 已經都註冊過了，settings.json 沒有動。')
     sys.exit(0)
 
@@ -408,7 +431,7 @@ if [ ! -e "$TARGET/.protocol.json" ] && [ "$DRY_RUN" -eq 0 ]; then
     printf '\n寫了一份 .protocol.json 骨架。它刻意沒寫 protected_paths / protected_paths_reason /\n'
     printf 'document_exemptions 這三個鍵——鍵不存在時工具會退回內建預設（fail-safe）。\n'
     printf '這個 repo 需要保護哪些檔案，就自己填上這三個鍵。鍵表與可以抄的範例：\n'
-    printf 'docs/agents/protocol-config.md\n'
+    printf '.protocol/docs/agents/protocol-config.md\n'
 elif [ -e "$TARGET/.protocol.json" ]; then
     printf '\n.protocol.json 已經在了，沒有動它。**設定是你的，不是上游的。**\n'
 fi
@@ -454,13 +477,13 @@ for queue_file in QUEUE.md QUEUE-archive.md; do
         cat > "$TARGET/.scratch/$queue_file" <<'EOF'
 # 未結的票
 
-未結的票：`./tools/board.py`（從票 header 現算）。
+未結的票：`./.protocol/tools/board.py`（從票 header 現算）。
 EOF
     else
         cat > "$TARGET/.scratch/$queue_file" <<'EOF'
 # 已結案的票
 
-由 `tools/close_ticket.sh` 維護，不要手動編輯這張表。
+由 `.protocol/tools/close_ticket.sh` 維護，不要手動編輯這張表。
 
 | 票 | 結案日 | commit | 一句話（該票自己的標題） |
 |---|---|---|---|
@@ -499,7 +522,7 @@ if [ "${#RENAMED_DOCS[@]}" -gt 0 ]; then
     printf '  %s\n' "${RENAMED_DOCS[@]}"
     printf '舊檔會留在目標端（install 不刪），列在上面的「目標端有、上游沒有」清單。\n'
     printf '這支工具不改寫目標端的 CLAUDE.md。\n'
-elif ! grep -Fq 'docs/agents/tools.md' "$TARGET/CLAUDE.md" 2>/dev/null; then
+elif ! grep -Fq 'docs/agents/tools.md' "$TARGET/CLAUDE.md" 2>/dev/null; then  # mount-literal: 新舊寫法都算貼過
     cat <<EOF
 
 **目標端的 CLAUDE.md 沒有提到這套協定**（找不到那個檔案也算這一種）。
@@ -510,13 +533,13 @@ elif ! grep -Fq 'docs/agents/tools.md' "$TARGET/CLAUDE.md" 2>/dev/null; then
 
   ## 這個 repo 用的跨 session 協定
 
-  工具索引在 \`docs/agents/tools.md\`——**要動手之前先看那一份，**
-  **不要自己手打它已經包起來的流程。** 票的規格在 \`docs/agents/issue-tracker.md\`。
+  工具索引在 \`.protocol/docs/agents/tools.md\`——**要動手之前先看那一份，**
+  **不要自己手打它已經包起來的流程。** 票的規格在 \`.protocol/docs/agents/issue-tracker.md\`。
 
-  - **反向突變用 \`./tools/mutate.sh\`**，不要手打，也不要用 \`git checkout --\` 還原。
-  - **整合 worktree 用 \`./tools/integrate.sh --post-merge <worktree> -- <覆蓋測試>\`**，
-    規則在 \`docs/agents/integration.md\`；全套測試由背景的 \`./tools/trunk_verify.sh --watch\` 跑。
-  - **關票只有一種寫法**：\`./tools/close_ticket.sh <票檔>\`。
+  - **反向突變用 \`./.protocol/tools/mutate.sh\`**，不要手打，也不要用 \`git checkout --\` 還原。
+  - **整合 worktree 用 \`./.protocol/tools/integrate.sh --post-merge <worktree> -- <覆蓋測試>\`**，
+    規則在 \`.protocol/docs/agents/integration.md\`；全套測試由背景的 \`./.protocol/tools/trunk_verify.sh --watch\` 跑。
+  - **關票只有一種寫法**：\`./.protocol/tools/close_ticket.sh <票檔>\`。
   - **手開第二個常駐 session 要給它 \`SESSION_ROLE=implementer\`**，
     否則角色解析的預設值會讓它也變成裁決端，而沒有任何東西會說。
 
@@ -533,9 +556,9 @@ if grep -q '先併入、再驗證' "$TARGET/CLAUDE.md" 2>/dev/null; then
     cat <<EOF
 
 **目標端的 CLAUDE.md 還留著舊的整合順序**（「先併入、再驗證、最後 \`--ff-only\`」那一節）。
-整合規則現在跟著工具投放：\`docs/agents/integration.md\`（合併後驗證：\`integrate.sh --post-merge\`
+整合規則現在跟著工具投放：\`.protocol/docs/agents/integration.md\`（合併後驗證：\`integrate.sh --post-merge\`
 + 背景的 \`trunk_verify.sh --watch\`），PUSH 提示詞指向的也是那一份。
-舊那一節會跟它互相矛盾——請把它換成一行指向 \`docs/agents/integration.md\` 的說明。
+舊那一節會跟它互相矛盾——請把它換成一行指向 \`.protocol/docs/agents/integration.md\` 的說明。
 （這支工具不改 CLAUDE.md；改好之後再跑一次投放，這段就不會再出現。）
 EOF
 fi
@@ -556,7 +579,7 @@ if ! grep -q '跨 session 工作流協定' "$GLOBAL_RULEBOOK" 2>/dev/null; then
 
 **這台機器的 $GLOBAL_RULEBOOK 沒有指向這套協定。**
 下一個還沒裝過的 repo，它的 session 會沒有任何方式知道協定在哪
-（記著上游路徑的 tools/.protocol-version 是投放之後才有的）。
+（記著上游路徑的 .protocol/tools/.protocol-version 是投放之後才有的）。
 貼一次就好，之後每個 repo 都吃得到：
 
   ## 跨 session 工作流協定（所有 repo 共用）
@@ -565,8 +588,8 @@ if ! grep -q '跨 session 工作流協定' "$GLOBAL_RULEBOOK" 2>/dev/null; then
 
   - **這個 repo 還沒裝過** → cd 到協定 repo，跑 \`./install.sh <這個 repo 的絕對路徑>\`
     （先 --dry-run 看會改什麼）。安裝與更新是同一條指令。
-  - **已經裝過、想知道是不是舊的** → 在本 repo 跑 \`./tools/needs_reinstall.sh\`。
-  - 裝完之後怎麼用：\`docs/agents/tools.md\`（工具索引）。
+  - **已經裝過、想知道是不是舊的** → 在本 repo 跑 \`./.protocol/tools/needs_reinstall.sh\`。
+  - 裝完之後怎麼用：\`.protocol/docs/agents/tools.md\`（工具索引）。
 
 （投放不會替你寫這個檔案：它會套到你每一個 repo。）
 EOF
@@ -587,7 +610,7 @@ fi
 if git -C "$TARGET" show-ref --verify --quiet refs/heads/verified; then
     printf '  ✓ verified\n'
 else
-    printf '  ✗ verified：./tools/trunk_verify.sh --once（綠了才建立），接著 ./tools/services.sh start\n'
+    printf '  ✗ verified：./.protocol/tools/trunk_verify.sh --once（綠了才建立），接著 ./.protocol/tools/services.sh start\n'
 fi
 if [ -f "$TARGET/tools/protocol_config.py" ] && BOOTSTRAP_LINKS="$(python3 "$TARGET/tools/protocol_config.py" get worktree_links 2>/dev/null)"; then
     if [ -z "$BOOTSTRAP_LINKS" ]; then
@@ -606,4 +629,4 @@ else
 fi
 
 printf '\n然後在目標端跑一次，三個都要 exit 0：\n'
-printf '   ./tools/board.py && python3 tools/check_queue.py && ./tools/roster.py\n'
+printf '   ./.protocol/tools/board.py && python3 .protocol/tools/check_queue.py && ./.protocol/tools/roster.py\n'

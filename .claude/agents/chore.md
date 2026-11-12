@@ -38,7 +38,7 @@ backend, all        make test-backend
 frontend            npm --prefix frontend run test -- --run     ← from the tree you changed
 ```
 
-`make verify` takes a named `flock` (`tools/verify_lock.sh`), so it may wait for
+`make verify` takes a named `flock` (`.protocol/tools/verify_lock.sh`), so it may wait for
 another session. Waiting is expected and it prints how long it has waited.
 
 ## Reporting

@@ -19,21 +19,21 @@ description: 開票——把一件要做的事寫成實作端不必問就能做�
 
 1. 照上面的「先問要不要開」判準確認回報有可指名的代價。
 2. 在 session 的暫存目錄寫草稿：第 1 行 `Slug: <slug>`（`^[a-z0-9]+(-[a-z0-9]+)*$`）、第 2 行空行，之後是 Markdown 內文。
-   用 `## 前提查證` 寫消費者那邊親手看到的事實，標明 `tools/.protocol-version` 第 1 行的協定版本；不必寫 Decision，收件端會落 `needs-triage` 交裁決端裁。
+   用 `## 前提查證` 寫消費者那邊親手看到的事實，標明 `.protocol/tools/.protocol-version` 第 1 行的協定版本；不必寫 Decision，收件端會落 `needs-triage` 交裁決端裁。
    草稿不寫進任何 `.scratch/`，也不跑 `new_issue.sh`。
-3. 在消費者 repo 跑 `./tools/report_upstream.sh <草稿檔>`，把成功印出的 issue URL 回報給使用者。
+3. 在消費者 repo 跑 `./.protocol/tools/report_upstream.sh <草稿檔>`，把成功印出的 issue URL 回報給使用者。
    exit 2 表示草稿或上游設定檢查失敗，尚未呼叫 `gh`；exit 3 表示回報失敗，錯誤會附草稿路徑。
    fine-grained PAT 缺 `Contents: Read-only` 時，錯誤會出現 `defaultBranchRef`。
    失敗時保留草稿，依錯誤修好後重跑；`gh` 認證用 `gh auth login`，不自動重試或排隊。
 
 ## 步驟
 
-1. `./tools/new_issue.sh <feature> <slug> [decider|push]` 配號建檔（原子的）。
+1. `./.protocol/tools/new_issue.sh <feature> <slug> [decider|push]` 配號建檔（原子的）。
    - 要派 PUSH 棒、或不是這個 turn 當場做 → `push`；這個 turn 當場派 subagent 做完（CLAUDE.md〈規格完整的票走快車道〉）→ `decider`。
    - 若工具以 release clone 訊息拒絕（exit 2），回到消費者 repo 操作；要送 GitHub 仍須使用者說「回報上游GITHUB」，再走上面的分支。
 2. header（第 1–3 行機器讀）：`Status: ready-for-agent`、`Owner:`、`Stage: implement`；接著 `Priority:`（開頭寫 `高`／`中`／`低`，driver 依它排派工順序，同級照票號；後面一句：為什麼現在、代價是什麼）、`After:`（依賴的票號；那張落地之前 driver 不派這張。Touches 只擋在飛的票，擋不住兩棒之間的）、`Touches:`、`Agent:`（使用者有指定才寫；空著交給 `push_agent_weights`）、`Level:`、`Risk:`。
 3. **前提查證**：以行首 `## 前提查證` 作標題（後面可加日期），寫你親手查過的事實——檔名與行號、現在的行為、實際輸出。實作端不會再查一次，這裡錯了整張票錯。
-   `check_queue.py` 對 `ready-for-agent / push / implement` 與 `push_one.sh implement` 共用 `tools/premise_gate.py` 的標題判準；其他標題如「獨立查證」不算。閘門只檢查標題，查證內容仍由開票者負責。
+   `check_queue.py` 對 `ready-for-agent / push / implement` 與 `push_one.sh implement` 共用 `.protocol/tools/premise_gate.py` 的標題判準；其他標題如「獨立查證」不算。閘門只檢查標題，查證內容仍由開票者負責。
 4. **Decision**：每一個設計選擇都在這裡裁掉。實作端還要選的東西，就是會變成 `escalate` 的東西。
    **票要加守衛時，先回答：它擋的是性質，還是寫法？** 性質是有上限的量（時間、成本、負載、資源）；寫法是列舉出來的幾種指令或字串。
    只擋寫法的守衛，Decision 裡要另外有一個以性質為界的兜底，或者寫明為什麼不需要——下一種沒列到的寫法照樣會過。
@@ -41,8 +41,8 @@ description: 開票——把一件要做的事寫成實作端不必問就能做�
 5. **驗收條件**：
    - 測試寫在哪個檔、每一條斷言什麼（a、b、c…）。
    - **反向突變表**：每一發改什麼、哪一條會紅（見 skill `reverse-mutation`）。純文件可以不要突變，但要寫明。
-   - 要跑哪些既有測試（`./tools/ticket_preflight.py <票檔>` 列出的那些）。
+   - 要跑哪些既有測試（`./.protocol/tools/ticket_preflight.py <票檔>` 列出的那些）。
 6. **前端視覺的票**：版面或元素開始複雜時，先照 skill `svg-mockup` 畫設計稿、給使用者確認，把路徑寫進 Decision。
 7. **明確不要做的**：實作端會順手做的事，具名寫出來。沒有這一節就還不是 `ready-for-agent`。
-8. `./tools/ticket_preflight.py <票檔>`：照它列的守衛（usage 字串、tools.md、MANIFEST、+x）補進 Decision。
-9. 提交：`.venv/bin/python tools/check_queue.py && git add <票> && git commit ...`（用 `&&`，不要 `;`）。
+8. `./.protocol/tools/ticket_preflight.py <票檔>`：照它列的守衛（usage 字串、tools.md、MANIFEST、+x）補進 Decision。
+9. 提交：`.venv/bin/python .protocol/tools/check_queue.py && git add <票> && git commit ...`（用 `&&`，不要 `;`）。

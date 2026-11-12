@@ -83,7 +83,7 @@ exit 0 是「不必重跑」而工具叫 needs_reverify，讀起來是反的；�
 「不必重跑」才是要繼續往下走的那條路徑，於是它能直接 `&&` 接後面的 merge。
 
 它不會替你動 git，只印出接下來要打什麼。它也不知道你上一次 verify 跑在哪個
-commit 上——那是 `tools/verify_head_guard.sh` 的問題。
+commit 上——那是 `.protocol/tools/verify_head_guard.sh` 的問題。
 
   <worktree path>   預設為當前目錄。主樹與 master 由它自己從 git 推導。
   --integrate       答「不必重跑」時，接著在**同一次執行裡**做 merge 與 --ff-only

@@ -71,7 +71,7 @@ BARE_NAME_SEARCH_DIRS = ('tools', 'docs/agents', '.scratch')
 #: where the doc writes one); matched with the slash stripped on both sides.
 NAMED_FALSE_POSITIVES: dict[str, str] = {
     '.protocol.json': 'consumer-only config file; this repo intentionally has none (MANIFEST excludes it)',
-    'tools/.protocol-version': "written only on a consumer's tree, never on the protocol's own",
+    '.protocol/tools/.protocol-version': "written only on a consumer's tree, never on the protocol's own",
     '.scratch/merge.lock': 'runtime artifact -- exists only while the merge lock is held',
     'claude-push-one/': 'runtime artifact under $XDG_RUNTIME_DIR, created only while PUSH is running',
     '.git/objects': 'git internal; content-addressed, not guaranteed resolvable as an ordinary path',
@@ -93,7 +93,7 @@ NAMED_FALSE_POSITIVES: dict[str, str] = {
     'inbox_watch.sh': 'tool deleted in P4; the audit doc names it as the thing that was removed',
     'three-actor-models.md': 'same as docs/plans/',
     'turn/start': 'a hook event name in the audit doc, not a path',
-    'docs/agents/PORTING.md': 'moved to docs/agents/legacy/2026-08-11-PORTING-pull-era.md; the audit doc cites the old name as history',
+    '.protocol/docs/agents/PORTING.md': 'moved to .protocol/docs/agents/legacy/2026-08-11-PORTING-pull-era.md; the audit doc cites the old name as history',
 }
 
 
@@ -117,6 +117,12 @@ def _candidate_tokens(path: Path):
 
 def _resolves(token: str) -> bool:
     stripped = token.rstrip('/')  # a trailing slash alone does not make it a full path
+    # `.protocol/` is the mount point (issues/431): it names the protocol root, so it
+    # resolves the same whether or not the symlink exists in this tree.
+    if stripped.startswith('./.protocol/'):
+        stripped = stripped[2:]
+    if stripped.startswith('.protocol/'):
+        stripped = stripped[len('.protocol/'):]
     if (REPO_ROOT / stripped).exists():
         return True
     if '/' in stripped:

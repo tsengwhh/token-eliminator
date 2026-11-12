@@ -34,8 +34,8 @@ git -C "$WT" commit ...                                          # 先提交
 - **`trunk_verify.sh --watch` 遇到新的紅燈時，只報一次（紅檔＋通知），不退出。** `decider_loop` 從紅檔讀到紅燈就起回合開票、指名 culprit，不再需要重掛驗證者。
   如果 `red` 檔記錄的 tip 就是目前的 master，它不會重驗同一個紅燈，而是等 master 往前走；新 tip 驗綠後推進 `verified` 並清紅檔。
 - **驗證者由 `services.sh` 管理，不必用 `run_in_background` 掛著。** 它跑滿 `SERVICES_FOR`（預設 24 小時）就會結束，
-  到期後再執行一次 `./tools/services.sh start`。repo 有了 `verified` ref 之後，驗證者沒在跑時，裁決端的收尾閘門會提醒你。
-  第一次使用時，用 `./tools/trunk_verify.sh --once` 建立 `verified`。
+  到期後再執行一次 `./.protocol/tools/services.sh start`。repo 有了 `verified` ref 之後，驗證者沒在跑時，裁決端的收尾閘門會提醒你。
+  第一次使用時，用 `./.protocol/tools/trunk_verify.sh --once` 建立 `verified`。
 - 依據：2026-08-30 六張票共 8.8 小時的牆鐘時間裡，排隊等 verify 鎖花了 2.0h、verify 本身 1.9h，全都在各棒的關鍵路徑上
   （`session-workflow/issues/223`、`224`；做法參考 Anthropic 的 Scion）。
 
@@ -44,7 +44,7 @@ git -C "$WT" commit ...                                          # 先提交
 `push_suite_guard.sh` 在 `CLAUDE_PUSH_RUN` 非空時生效；互動 session 與裁決端不受這道閘門限制。
 被拒絕時依下列方式調整指令：
 
-- **測試指定覆蓋的檔案**：從票的驗收條件或 `./tools/ticket_preflight.py <票檔>` 選測試檔，
+- **測試指定覆蓋的檔案**：從票的驗收條件或 `./.protocol/tools/ticket_preflight.py <票檔>` 選測試檔，
   例如 `python -m pytest -q tests/test_x.py`。閘門擋下 `make verify`、`make verify-steps`、`make test`
   與不帶測試目標的 pytest（只帶 `-k` 也會擋）；`integrate.sh -- …` 後的 pytest 同樣檢查。
 - **等待要有上限**：含 `sleep` 的頂層 `until`／`while` 迴圈改包成
@@ -68,10 +68,10 @@ git -C "$WT" commit ...                                          # 先提交
 使用方式：
 
 ```bash
-./tools/push_driver.py --watch [--interval 60] [--for 28800]    # 預設 60 秒檢查一次，跑 8 小時
+./.protocol/tools/push_driver.py --watch [--interval 60] [--for 28800]    # 預設 60 秒檢查一次，跑 8 小時
 ```
 
-**平常不必直接跑它。** `./tools/services.sh start` 會把它當成常駐服務啟動，不綁在任何 session 上；不要在指令列上等它結束。
+**平常不必直接跑它。** `./.protocol/tools/services.sh start` 會把它當成常駐服務啟動，不綁在任何 session 上；不要在指令列上等它結束。
 
 ## 不變的規則
 
@@ -101,8 +101,8 @@ git -C "$REPO" merge --ff-only <branch>
 ### 輸掉 race 之後：先問一個機械問題，不一定要重跑
 
 ```bash
-./tools/needs_reverify.sh <worktree>               # exit 0 不必重跑；exit 1 要重跑並列出檔案；exit 3 什麼都沒整合
-./tools/needs_reverify.sh --integrate <worktree>   # 答「不必」時，把 merge 與 --ff-only 一次做完
+./.protocol/tools/needs_reverify.sh <worktree>               # exit 0 不必重跑；exit 1 要重跑並列出檔案；exit 3 什麼都沒整合
+./.protocol/tools/needs_reverify.sh --integrate <worktree>   # 答「不必」時，把 merge 與 --ff-only 一次做完
 ```
 
 它問的是「master 在這段期間有沒有動到非文件的檔案」：

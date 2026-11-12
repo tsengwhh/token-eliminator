@@ -60,7 +60,7 @@ usage: integrate.sh <worktree path | run id>
        integrate.sh --prune [--dry-run] [--yes]
        integrate.sh --post-merge <worktree> [-- <測試指令...>]   （樂觀路徑，issues/223）
 
-一行做完 舊路徑（docs/agents/integration.md〈舊路徑〉）的中後兩段：merge master、（需要時）make verify、
+一行做完 舊路徑（.protocol/docs/agents/integration.md〈舊路徑〉）的中後兩段：merge master、（需要時）make verify、
 --ff-only、worktree remove、branch -d。中段是 needs_reverify.sh --integrate，
 不是第二份實作。
 
@@ -339,7 +339,7 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
                     exit 16
                 fi
             else
-                printf '\n（%s 沒有 tools/check_queue.py，略過票頭與 QUEUE.md 的一致性檢查）\n' "$WT"
+                printf '\n（%s 沒有 .protocol/tools/check_queue.py，略過票頭與 QUEUE.md 的一致性檢查）\n' "$WT"
             fi
         fi
         # `issues/237`: consumer-configured seconds-level static checks
@@ -385,7 +385,7 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
         elif [ -f "$WT/tools/related_tests.py" ] && [ -d "$WT/tests" ] \
                 && "$RPY" -c 'import pytest' >/dev/null 2>&1; then
             local RELATED REL_FILES=() REL T
-            if ! ( cd "$WT" && PROTOCOL_REPO_ROOT="$WT" python3 tools/related_tests.py --enabled ); then
+            if ! ( cd "$WT" && PROTOCOL_REPO_ROOT="$WT" python3 tools/related_tests.py --enabled ); then  # mount-literal
                 printf '\n（premerge_related_tests 設為 false，略過相關測試）\n'
             else
                 RELATED="$(PROTOCOL_REPO_ROOT="$WT" python3 "$WT/tools/related_tests.py" "$MASTER_SHA" HEAD)" \
@@ -416,7 +416,7 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
                 fi
             fi
         else
-            printf '\n（%s 沒有 tools/related_tests.py、tests/ 或 .venv，略過相關測試）\n' "$WT"
+            printf '\n（%s 沒有 .protocol/tools/related_tests.py、tests/ 或 .venv，略過相關測試）\n' "$WT"
         fi
         [ "$SKIP_TESTS" -eq 1 ] || TESTED_MASTER="$MASTER_SHA"
         BEFORE="$(git -C "$REPO" rev-parse master)"
@@ -464,9 +464,9 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
     # could not tell why. Name the lock that was asked and what it answered, so
     # a false report explains itself instead of teaching people to ignore it.
     if [ ! -e "$lock" ]; then
-        printf '沒有驗證者在跑（%s 不存在）：./tools/trunk_verify.sh --watch\n' "$lock"
+        printf '沒有驗證者在跑（%s 不存在）：./.protocol/tools/trunk_verify.sh --watch\n' "$lock"
     elif ( exec 8<"$lock" && flock -n 8 ); then
-        printf '沒有驗證者在跑（%s 沒有人持有）：./tools/trunk_verify.sh --watch\n' "$lock"
+        printf '沒有驗證者在跑（%s 沒有人持有）：./.protocol/tools/trunk_verify.sh --watch\n' "$lock"
     fi
 }
 

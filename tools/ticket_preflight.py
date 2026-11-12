@@ -38,7 +38,7 @@ def preflight(ticket: Path, root: Path = ROOT) -> int:
         section for section in re.split(r'^##\s+', text, flags=re.MULTILINE)[1:]
         if section.splitlines()[0].strip() == '明確不要做的'
     )
-    conflicts = [name for name in ('CLAUDE.md', 'docs/agents/tools.md')
+    conflicts = [name for name in ('CLAUDE.md', 'docs/agents/tools.md')  # mount-literal
                  if new_tools and name in exclusions]
 
     print('合併前會跑的相關測試')
@@ -46,7 +46,7 @@ def preflight(ticket: Path, root: Path = ROOT) -> int:
     print('\n新工具要登記用法')
     for path in new_tools:
         print(f'{path}：CLAUDE.md 要有它的 #: usage: 字串（rulebook_drift.py）；'
-              'docs/agents/tools.md 要登記。')
+              '.protocol/docs/agents/tools.md 要登記。')
     if not new_tools:
         print('（無）')
     print('\n與「明確不要做的」衝突')
@@ -59,7 +59,7 @@ def preflight(ticket: Path, root: Path = ROOT) -> int:
 
 def main(argv: list[str]) -> int:
     if len(argv) != 1:
-        print('usage: ./tools/ticket_preflight.py <票檔>', file=sys.stderr)
+        print('usage: ./.protocol/tools/ticket_preflight.py <票檔>', file=sys.stderr)
         return 2
     try:
         return preflight(Path(argv[0]).resolve())

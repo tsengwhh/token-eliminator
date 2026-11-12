@@ -24,12 +24,12 @@ usage() {
 usage: needs_reinstall.sh [上游路徑]
 
 問一個機械問題：這份協定是不是落後上游了？判準是兩個 SHA
-（tools/.protocol-version 記下的那個，與上游 repo 現在的 HEAD）。
+（.protocol/tools/.protocol-version 記下的那個，與上游 repo 現在的 HEAD）。
 
   exit 0  已經是最新的
   exit 1  舊了，印出落後幾個 commit，以及要在上游跑的那一行
   exit 3  答不出來——三種成因，各自印出是哪一種：
-            tools/.protocol-version 不存在（沒裝過，或有人手抄過去）
+            .protocol/tools/.protocol-version 不存在（沒裝過，或有人手抄過去）
             上游路徑不存在（repo 被搬走或改名了）
             上游不是 git repo
           第四種也回 3：上游不認得記下的那個 SHA

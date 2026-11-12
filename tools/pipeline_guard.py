@@ -340,7 +340,7 @@ _REASON = """{label} 的 exit code 被 {receiver} 吃掉了——pipeline 的 ex
 
 這兩種都是 `CLAUDE.md` 那一節教的寫法，而它們不會被這個閘門擋。
 擋不到的形狀（巢狀 shell、展開後才出現的管線、不在清單上的指令）見
-`tools/pipeline_guard.py` 的 docstring：**清單是列舉的，散文仍然是主要防線。**"""
+`.protocol/tools/pipeline_guard.py` 的 docstring：**清單是列舉的，散文仍然是主要防線。**"""
 
 
 def evaluate(command: str) -> Decision | None:

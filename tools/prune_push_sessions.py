@@ -142,7 +142,7 @@ def _format_row(row: dict) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog='tools/prune_push_sessions.sh', description=__doc__)
+    parser = argparse.ArgumentParser(prog='.protocol/tools/prune_push_sessions.sh', description=__doc__)
     parser.add_argument('--apply', action='store_true',
                         help='刪除 dry-run 列出的那些檔案（預設只列不刪）')
     parser.add_argument('--older-than', type=int, default=DEFAULT_OLDER_THAN_DAYS,

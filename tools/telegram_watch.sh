@@ -379,7 +379,7 @@ _deliver() {
     # moment it is needed. 2026-08-08: the user asked from their phone and the
     # answer was written into the VSCode panel, where someone who is out
     # cannot read it -- the channel was connected and still useless.
-    printf '[telegram]\n%s\n\n(回覆請用 ./tools/notify.sh "..."，問題從哪個管道進來就回哪個管道)\n' "$RESULT"
+    printf '[telegram]\n%s\n\n(回覆請用 ./.protocol/tools/notify.sh "..."，問題從哪個管道進來就回哪個管道)\n' "$RESULT"
     exit 0
 }
 

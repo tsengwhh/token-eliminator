@@ -53,7 +53,7 @@ ADDED_FILE_TESTS: dict[str, tuple[str, ...]] = {
         'test_session_brief_flags_rulebook_drift.py',
         'test_venv_python_fallback.py',
     ),
-    'docs/agents/': ('test_docs_agents_heading_counts.py',),
+    'docs/agents/': ('test_docs_agents_heading_counts.py',),  # mount-literal
 }
 
 

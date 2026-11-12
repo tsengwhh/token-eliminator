@@ -59,17 +59,17 @@ hits="$(grep -m1 '^Hits:' "$TICKET_FILE" 2>/dev/null | sed 's/^Hits:[[:space:]]*
 [ -n "$hits" ] || hits=0
 
 cat >&2 <<EOF
-可以搶的條件（docs/agents/decider-role.md〈裁決端可以搶下一張票，而搶的條件是列舉的〉），三個裡任一個成立就可以搶
+可以搶的條件（.protocol/docs/agents/decider-role.md〈裁決端可以搶下一張票，而搶的條件是列舉的〉），三個裡任一個成立就可以搶
 ——要不要搶仍然是人的判斷，這支腳本不會替你決定：
 
   1. Bounces: ${bounces}（要 ≥ 1，且退回的理由已被審票棒寫成具體驗收條件，
      例如三格突變表——那時候剩下的是打字，不是設計）
   2. Hits: ${hits}（要 ≥ 1，有一棒撞牆）
   3. 這張票的累計棒數 ≥ max_landed_legs 的一半——這支腳本不重算，
-     見 ./tools/board.py 的成本段（PUSH 執行成本／PUSH 棒 那幾行）
+     見 ./.protocol/tools/board.py 的成本段（PUSH 執行成本／PUSH 棒 那幾行）
 
 搶完不可以無聲關票：路由到 needs-review，第二雙眼睛的兩個選項見
-docs/agents/decider-role.md 同一節（一棒只驗突變輸出的 review，或使用者在場時由使用者說一句）。
+.protocol/docs/agents/decider-role.md 同一節（一棒只驗突變輸出的 review，或使用者在場時由使用者說一句）。
 EOF
 
 RUN_ID="seize-$(date +%Y%m%dT%H%M%S)-$$"

@@ -27,9 +27,9 @@ Rich Sutton：災難性遺忘可治，條件是每個權重各有自己的步長
 ## 三支工具各量什麼
 
 ```bash
-./tools/rule_anchor_scan.py          # 未結票裡 Bounces ≥ 1 卻沒寫 Rule: 或指錯標題的；board 冷啟動也印
-./tools/board.py                     # 對每個有 <代號>:overridden 配對的守衛，印「否決 N / 命中 M」
-./tools/rulebook_churn.py            # CLAUDE.md 每一節：改動次數、還原次數、最後改動、引用的事故解不解得到
+./.protocol/tools/rule_anchor_scan.py          # 未結票裡 Bounces ≥ 1 卻沒寫 Rule: 或指錯標題的；board 冷啟動也印
+./.protocol/tools/board.py                     # 對每個有 <代號>:overridden 配對的守衛，印「否決 N / 命中 M」
+./.protocol/tools/rulebook_churn.py            # CLAUDE.md 每一節：改動次數、還原次數、最後改動、引用的事故解不解得到
 ```
 
 - **`Rule:` 行**是歸因的落點。退回或升級的 Review 段、改規則的 Decision 段各加一行 `Rule: <CLAUDE.md 標題逐字>`，

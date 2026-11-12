@@ -804,7 +804,7 @@ if [ "$STAGE" = 'implement' ]; then
 `## Resolution` 或 `## Review` 這兩個標題（`issues/140`：票 `137` 那一棒寫了
 完整證據卻掛在 `## Implement（…）` 底下，閘門擋下，裁決端得手改別人寫的標題）。
 
-路由的寫法：照 `docs/agents/integration.md` 併回 master，把票檔的 header 改成
+路由的寫法：照 `.protocol/docs/agents/integration.md` 併回 master，把票檔的 header 改成
 
     Status: needs-review
     Owner: push
@@ -827,18 +827,18 @@ EOF
 )"
 elif [ "$STAGE" = 'review' ]; then
     ROUTING_INSTRUCTIONS="$(cat <<'EOF'
-**審票的下限,而它不是「讀一遍」**（`docs/agents/cross-session-decisions.md` §②）:
+**審票的下限,而它不是「讀一遍」**（`.protocol/docs/agents/cross-session-decisions.md` §②）:
 
   1. **自己重跑覆蓋那段碼的測試檔**,並確認**驗證前後 HEAD 相同**
      （全套由 `trunk_verify.sh` 在合併後跑,不要跑 `make verify`；整合用 `integrate.sh --post-merge`）。
   2. **自己重算對方報的關鍵數字**（測試數、覆蓋範圍、`grep` 的結果）。
-  3. **對它新加的守衛做一次突變**（`./tools/mutate.sh`):把它該擋的東西塞回去,
+  3. **對它新加的守衛做一次突變**（`./.protocol/tools/mutate.sh`):把它該擋的東西塞回去,
      確認會紅,再還原。
 
 **做不到這三件就不是審票。** 而要貼實際輸出,不是結論——「突變過了」不算,
 要有那幾行 `FAILED`。理由:這三件的價值全在於**它們無法靠讀報告偽造**。
 
-每一發突變在 Review 段另寫一行，以 `重現：` 開頭，後面是可以原樣貼進 shell 的 `./tools/mutate.sh …` 指令（含 `--expect-red`、`--` 與測試指令）。
+每一發突變在 Review 段另寫一行，以 `重現：` 開頭，後面是可以原樣貼進 shell 的 `./.protocol/tools/mutate.sh …` 指令（含 `--expect-red`、`--` 與測試指令）。
 
 **審票的上限,而它是列舉的**（`CLAUDE.md`〈退回的判準是列舉的〉):
 **退回只有三種理由**——
@@ -857,7 +857,7 @@ elif [ "$STAGE" = 'review' ]; then
 同一個判準（`issues/140`；`check_queue.py` 的 `handoffs_with_no_record` 只認
 `## Resolution` 或 `## Review`）。
 
-路由的寫法：照 `docs/agents/integration.md` 併回 master，依審查結果把票檔的 header 路由到下一個階段：
+路由的寫法：照 `.protocol/docs/agents/integration.md` 併回 master，依審查結果把票檔的 header 路由到下一個階段：
 
     審過通過：
     Status: needs-close
@@ -888,12 +888,12 @@ elif [ "$STAGE" = 'close' ]; then
     ROUTING_INSTRUCTIONS="$(cat <<'EOF'
 你這一棒要做的事，依序：
 
-  1. **獨立複驗**：自己下一發反向突變（`./tools/mutate.sh`），不要重跑票上任何
+  1. **獨立複驗**：自己下一發反向突變（`./.protocol/tools/mutate.sh`），不要重跑票上任何
      一發已經貼過的突變——那是別人的量測，不是你的。
   2. 在票檔寫 `## 關票` 段落（貼上你自己這發突變的紅綠輸出）。
-  3. 跑 `./tools/close_ticket.sh <這張票>`。
+  3. 跑 `./.protocol/tools/close_ticket.sh <這張票>`。
 
-**票上仍有「只列不裁」時不可以關**（`docs/agents/cross-session-decisions.md`
+**票上仍有「只列不裁」時不可以關**（`.protocol/docs/agents/cross-session-decisions.md`
 〈審票通過 ≠ 可以關〉那張表已經裁過）：把票檔的 header 改成
 
     Status: needs-triage
@@ -995,7 +995,7 @@ __MARKER__
 冷啟動入口照 .scratch/QUEUE.md 的「冷啟動接手」段走，但那張票本身不要整張讀
 （`session-workflow/issues/150`：票會被前面幾棒的散文養大，讀成本比 CLAUDE.md 貴）——
 只讀 header、所有 `## Decision`、所有 `## 已否證`（如果有）、最後一次 `## Resolution`／`## Review`。
-CLAUDE.md 照舊整份讀。`docs/agents/cross-session-decisions.md` **只讀下面這幾節**（以標題開頭比對），
+CLAUDE.md 照舊整份讀。`.protocol/docs/agents/cross-session-decisions.md` **只讀下面這幾節**（以標題開頭比對），
 其餘是背景，這一棒不必讀：
 
 __READING__
@@ -1017,9 +1017,9 @@ __PREVIOUS_BRANCH_NOTE__
 **順序很重要，而它不是「做完才 commit」**：在自己的 branch 上小步 commit 是秒級、
 不需要跑 `make verify`，一旦手上有一個能站得住的最小成果就先 commit。
 **整合留在你真的要交棒的那一刻，整棒只做一次**：
-`tools/integrate.sh --post-merge <你的 worktree> -- <覆蓋你那段碼的測試指令>`
+`.protocol/tools/integrate.sh --post-merge <你的 worktree> -- <覆蓋你那段碼的測試指令>`
 （merge master、跑那幾個測試、`--ff-only`，輸了自動重試）。**不要跑 `make verify`**（不帶路徑的 `pytest`、`make test` 一樣，`push_suite_guard.sh` 會擋）——
-全套由背景的 `trunk_verify.sh` 在合併後對 master 跑（`docs/agents/integration.md`）。
+全套由背景的 `trunk_verify.sh` 在合併後對 master 跑（`.protocol/docs/agents/integration.md`）。
 不要為了搶在被砍之前而提前重複做它。
 理由是可量測的：這個 session 有預算上限，撞到就當場停，
 而「在自己的 branch 上連 commit 都沒有」正是這套協定要避免的半完成狀態
@@ -1040,9 +1040,9 @@ __CLOSE_AUTHORITY_NOTE__
 
 **兩件明白告知你不要做的事**：
 
-1. **不要跑 ./tools/inbox_watch.sh，不要認領任何槽位。** 線上有四個常駐 session
+1. **不要跑 ./.protocol/tools/inbox_watch.sh，不要認領任何槽位。** 線上有四個常駐 session
    持有那些槽，你認領會偷走其中一個，而被偷的那一個不會收到任何訊號。
-2. **不要跑 ./tools/roster.py --record-claim。** 它目前沒有 already-owned 檢查
+2. **不要跑 ./.protocol/tools/roster.py --record-claim。** 它目前沒有 already-owned 檢查
    （那正是 session-workflow/issues/74 這張票在講的事），呼叫它會直接覆寫別人的槽。
 
 你沒有槽位，也不需要槽位——你的工作是這張票的這個階段，做完就結束。
@@ -1061,7 +1061,7 @@ PROMPT="${PROMPT//__PREVIOUS_BRANCH_NOTE__/$PREVIOUS_BRANCH_NOTE}"
 PROMPT="${PROMPT//__CLOSE_AUTHORITY_NOTE__/$CLOSE_AUTHORITY_NOTE}"
 
 SETTINGS="$(cat <<'EOF'
-{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"bash tools/push_stop_gate.sh","timeout":15}]}]}}
+{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"bash .protocol/tools/push_stop_gate.sh","timeout":15}]}]}}
 EOF
 )"
 
@@ -1569,7 +1569,7 @@ project = re.sub(r'[^a-zA-Z0-9]', '-', repo)
 transcript = Path(os.environ.get('CLAUDE_CONFIG_DIR', str(Path.home() / '.claude'))) / 'projects' / project / (session + '.jsonl')
 stalled = Path(marker + '.stalled')
 warning = Path(marker + '.no-commit')
-notify = os.environ.get('CLAUDE_PUSH_NOTIFY_BIN', str(Path(repo) / 'tools/notify.sh'))
+notify = os.environ.get('CLAUDE_PUSH_NOTIFY_BIN', str(Path(repo) / 'tools/notify.sh'))  # mount-literal
 last_commit = None
 
 def alive():

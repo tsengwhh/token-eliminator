@@ -21,7 +21,7 @@
 codex 棒（`~/.codex/sessions/` 的 rollout，2026-11-02 四棒）：輸入總量 0.69M／1.2M／1.9M／5.3M，
 呼叫 14／22／33／73 次，快取命中 94–99%。
 
-量法：`legs.tsv` 的 `prefix_first_turn`、`ctx_last_turn`、`prefix_x_turns`、`num_turns`（由 `tools/context_profile.py --summary` 在收棒時寫入）；
+量法：`legs.tsv` 的 `prefix_first_turn`、`ctx_last_turn`、`prefix_x_turns`、`num_turns`（由 `.protocol/tools/context_profile.py --summary` 在收棒時寫入）；
 codex 看 rollout 裡 `event_msg` / `token_count` 的 `last_token_usage`。
 
 ## 推論：能下手的三個地方

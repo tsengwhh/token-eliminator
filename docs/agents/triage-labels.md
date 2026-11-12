@@ -20,7 +20,7 @@ These exist here because this tracker also carries the *close* of a ticket, whic
 
 | Label | Meaning |
 | --- | --- |
-| `draft` | **Created but not written yet.** `tools/new_issue.sh` sets this on every ticket it makes, whatever the `Owner:` says. It is the only open status `inbox_scan.py` never routes, so nobody is woken by a file that so far contains a header and a title (`session-workflow/issues/39`). Promote it by hand — to `needs-triage` for the decider, `ready-for-agent` for an implementer — once the body is there. **`check_queue.py` still requires a QUEUE row for it**, so forgetting costs "nobody was woken", not "nobody can find it". |
+| `draft` | **Created but not written yet.** `.protocol/tools/new_issue.sh` sets this on every ticket it makes, whatever the `Owner:` says. It is the only open status `inbox_scan.py` never routes, so nobody is woken by a file that so far contains a header and a title (`session-workflow/issues/39`). Promote it by hand — to `needs-triage` for the decider, `ready-for-agent` for an implementer — once the body is there. **`check_queue.py` still requires a QUEUE row for it**, so forgetting costs "nobody was woken", not "nobody can find it". |
 | `needs-review` | Whoever made the last change finished. **Set `Owner:` to somebody else — never yourself.** The work is done and committed, but the ticket is not closed. |
 | `needs-close` | **Reviewed and passed.** What a reviewer writes instead of closing it themselves (`session-workflow/issues/55`, the user's decision, 2026-08-09). `Owner: decider`. Still **open**: it blocks the decider's turn from ending, which is the point — the change exists because a phase finished and the decider did not learn it had. |
 | `resolved` | Closed. **The decider sets this**, on receiving a `needs-close`. |
@@ -31,7 +31,7 @@ These exist here because this tracker also carries the *close* of a ticket, whic
 
 Why the extra round trip: a Resolution can be honest, complete, and still contain a fact that contradicts the Decision — `issues/24` shipped a floor whose own report said `measurable: False`, i.e. "done, and it did not achieve what you asked for". Under implementer-closes, nothing routed that back; the gap surfaced only because the user asked. Routing every finished ticket through one review is unconditional, and unconditional beats "notice when it matters" — noticing is a judgement, and a judgement that fails leaves no trace.
 
-`needs-review` and `needs-close` both count as **open**: they block the addressed session's turn from ending (`tools/stop_gate.sh` reads the inbox itself at the end of every turn -- P4 deleted the watcher that used to carry this, and the gate is now the only delivery mechanism), and `tools/check_queue.py` still requires a `QUEUE.md` row for each.
+`needs-review` and `needs-close` both count as **open**: they block the addressed session's turn from ending (`.protocol/tools/stop_gate.sh` reads the inbox itself at the end of every turn -- P4 deleted the watcher that used to carry this, and the gate is now the only delivery mechanism), and `.protocol/tools/check_queue.py` still requires a `QUEUE.md` row for each.
 
 `needs-review` now means exactly one thing — *somebody changed something, review that change* — and `check_queue.py` enforces it: a `needs-review` ticket whose last section is a `## Decision` is a ruling nobody was asked to implement, and it fails. That check was refused in `issues/51` and became possible only once `needs-close` took the second meaning away.
 

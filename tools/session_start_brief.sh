@@ -172,7 +172,7 @@ print(decision.describe())
     # it is absent this session is the interactive decider by default. Print
     # only, never start anything; any failure is "unknown" and stays silent.
     if [ -z "${CLAUDE_PUSH_TICKET:-}" ] && ! git show-ref --verify --quiet refs/heads/verified; then
-        echo "trunk 驗證未啟用（沒有 verified）：先備好驗證環境，再跑 ./tools/trunk_verify.sh --once 與 ./tools/services.sh start"
+        echo "trunk 驗證未啟用（沒有 verified）：先備好驗證環境，再跑 ./.protocol/tools/trunk_verify.sh --once 與 ./.protocol/tools/services.sh start"
     fi
     SVC_STATE=""
     if [ -z "${CLAUDE_PUSH_TICKET:-}" ] && [ -x "$PROTOCOL_CORE_ROOT/tools/services.sh" ]; then
@@ -184,9 +184,9 @@ print("running" if decider_loop_running() else "stopped")
 ' 2>/dev/null || true)"
     fi
     if [ "$SVC_STATE" = "stopped" ]; then
-        echo "常駐服務沒在跑（decider_loop 不在）：跑 ./tools/services.sh start（已在跑的會跳過）"
+        echo "常駐服務沒在跑（decider_loop 不在）：跑 ./.protocol/tools/services.sh start（已在跑的會跳過）"
     fi
-    echo "現在在跑哪些 session（以及各自角色的依據）：./tools/roster.py"
+    echo "現在在跑哪些 session（以及各自角色的依據）：./.protocol/tools/roster.py"
     echo "上工入口：.scratch/QUEUE.md 的「冷啟動接手」段（不需要讀對話紀錄）。"
     echo "收尾規則：兩段路由，而做完最後一筆改動的人不自己關票。"
     echo "  做完最後一筆改動 → Status: needs-review / Owner: decider（P4 之後只剩這一個位址）；"
