@@ -118,12 +118,12 @@ docs/agents/
 # 消費者從來沒有跑過那個機制。**已裁決（使用者，2026-08-17）：一定沒有推送必要**
 # （session-workflow/issues/108 Q2、issues/109）。留在這裡當歷史，不投放。
 !docs/agents/legacy/
-# 下面五份是協定自己的開發稽核軌跡與拆 repo 殘留，不是消費者操作協定需要的東西
+# 下面三份是協定自己的開發稽核軌跡與拆 repo 殘留，不是消費者操作協定需要的東西
 # ——判準是「消費者要操作協定需不需要它」，不是「文件大不大」或「消費者想不想要」
 # （使用者，2026-08-17，session-workflow/issues/110）。留在這裡當這個 repo 的歷史，不投放。
-!docs/agents/cross-session-decisions.md
+# `cross-session-decisions.md` 與 `decider-role.md` 不在此列：投放的提示詞與 skill
+# 當操作規格引用它們（session-workflow/issues/427），所以它們必須跟著投放。
 !docs/agents/architecture.md
-!docs/agents/decider-role.md
 !docs/agents/decider-role-audit.md
 !docs/agents/README.md
 
