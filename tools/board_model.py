@@ -29,6 +29,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from ticket_header import block as _header_block, field as _header_value  # noqa: E402
+
 import repo_scope  # noqa: E402
 import roster  # noqa: E402
 import unmerged_work  # noqa: E402
@@ -1450,12 +1452,7 @@ _LANDED = ('needs-review', 'needs-close', 'resolved')
 def header_value(text: str, key: str) -> str:
     """Raw `Key: value` from the ticket header block (line 4 on, to the first
     blank line -- the same rule as `touches.declared`); '' when absent."""
-    for line in text.splitlines()[3:]:
-        if not line.strip():
-            break
-        if line.startswith(key + ':'):
-            return line[len(key) + 1:].strip()
-    return ''
+    return _header_value('\n'.join(_header_block(text)[3:]), key) or ''
 
 
 def priority_rank(value: str) -> int:

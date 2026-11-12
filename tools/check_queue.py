@@ -18,6 +18,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import ticket_header  # noqa: E402
+
 from premise_gate import has_premise  # noqa: E402
 from rule_hit import record  # noqa: E402
 from session_role import OWNER_VALUES, STAGES, STATUS_TO_STAGE  # noqa: E402
@@ -37,17 +39,6 @@ CLOSED = {'resolved', 'wontfix'}
 ROW = re.compile(r'^\|\s*\*\*(?P<num>[^*]+)\*\*\s*\|\s*`(?P<path>[^`]+)`')
 
 
-def ticket_owner(path: Path) -> str | None:
-    """The `Owner:` value from line 2, or None when the file has no such line."""
-    try:
-        lines = path.read_text().split('\n', 2)[:2]
-    except OSError:
-        return None
-    if len(lines) < 2 or not lines[1].lower().startswith('owner:'):
-        return None
-    return lines[1].split(':', 1)[1].strip().lower()
-
-
 def _header_field(path: Path, key: str) -> str | None:
     """A `Key: value` from the header block, or None.
 
@@ -58,19 +49,18 @@ def _header_field(path: Path, key: str) -> str | None:
     rule for what comes after it could not survive its own growth.
     """
     try:
-        lines = path.read_text().split('\n')
+        text = path.read_text()
     except OSError:
         return None
-    wanted = key.lower() + ':'
-    for line in lines:
-        if not line.strip():
-            break
+    # Preserve the caller's case-insensitive keys and malformed-header boundary.
+    valid = []
+    for line in ticket_header.block(text):
         head, sep, value = line.partition(':')
         if not sep or ' ' in head.strip():
             break
-        if head.strip().lower() + ':' == wanted:
-            return value.strip().lower()
-    return None
+        valid.append(head.strip().lower() + ':' + value)
+    value = ticket_header.field('\n'.join(valid), key.lower())
+    return value.lower() if value is not None else None
 
 
 def ticket_stage(path: Path) -> str | None:
@@ -98,14 +88,7 @@ def ticket_actors(path: Path) -> list[str]:
 
 def ticket_header_text(text: str) -> tuple[str | None, str | None]:
     """Status and Owner from their required first and second lines."""
-    lines = text.split('\n', 2)[:2]
-    values = []
-    for index, prefix in ((0, 'status:'), (1, 'owner:')):
-        value = None
-        if index < len(lines) and lines[index].lower().startswith(prefix):
-            value = lines[index].split(':', 1)[1].strip().lower()
-        values.append(value)
-    return values[0], values[1]
+    return ticket_header.status(text), ticket_header.owner(text)
 
 
 def ticket_status(path: Path) -> str | None:

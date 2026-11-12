@@ -29,6 +29,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import ticket_header  # noqa: E402
+
 from protocol_ref import (  # noqa: E402
     NoTransportBranch,
     ticket_paths,
@@ -70,12 +72,7 @@ NEVER_WAKES = {'ready-for-human', 'draft', 'needs-info'}
 
 def header(text: str) -> tuple[str | None, str | None]:
     """`(status, owner)` from lines 1-2, lowercased; `None` where absent."""
-    lines = text.split('\n', 2)[:2]
-    out: list[str | None] = [None, None]
-    for index, prefix in ((0, 'status:'), (1, 'owner:')):
-        if index < len(lines) and lines[index].lower().startswith(prefix):
-            out[index] = lines[index].split(':', 1)[1].strip().lower()
-    return out[0], out[1]
+    return ticket_header.status(text), ticket_header.owner(text)
 
 
 def main() -> int:

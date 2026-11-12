@@ -13,18 +13,16 @@ from __future__ import annotations
 import fnmatch
 from pathlib import Path
 
+import ticket_header
+
 
 def declared(repo: Path, rel: str) -> list[str]:
     try:
-        lines = (Path(repo) / rel).read_text(encoding='utf-8', errors='replace').splitlines()
+        text = (Path(repo) / rel).read_text(encoding='utf-8', errors='replace')
     except OSError:
         return []
-    for line in lines[3:]:
-        if not line.strip():
-            break
-        if line.startswith('Touches:'):
-            return [p.strip() for p in line[len('Touches:'):].split(',') if p.strip()]
-    return []
+    value = ticket_header.field('\n'.join(ticket_header.block(text)[3:]), 'Touches')
+    return [p.strip() for p in value.split(',') if p.strip()] if value else []
 
 
 def overlaps(a: str, b: str) -> bool:

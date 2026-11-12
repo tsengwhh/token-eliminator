@@ -97,6 +97,7 @@ tools/subagent_brief.sh
 tools/sweep_worktrees.sh
 tools/telegram_parse.py
 tools/telegram_watch.sh
+tools/ticket_header.py
 tools/ticket_preflight.py
 tools/touches.py
 tools/trunk_red_report.py

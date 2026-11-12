@@ -33,6 +33,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import ticket_header  # noqa: E402
 from protocol_roots import core_root, repo_root  # noqa: E402
 REPO = repo_root()
 CORE = core_root()
@@ -57,12 +59,8 @@ def _header(path: str) -> dict[str, str]:
 
 
 def _parse_header(text: str) -> dict[str, str]:
-    fields: dict[str, str] = {}
-    for line in text.splitlines():
-        key, sep, value = line.partition(':')
-        if sep and key in {'Status', 'Owner', 'Stage', 'Bounces', 'Hits', 'Agent'}:
-            fields[key] = value.strip().lower()
-    return fields
+    return {key: value.lower() for key, value in ticket_header.fields(text).items()
+                if key in {'Status', 'Owner', 'Stage', 'Bounces', 'Hits', 'Agent'}}
 
 
 def _bounces(header: dict[str, str]) -> int:

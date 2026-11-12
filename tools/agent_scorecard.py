@@ -21,6 +21,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import ticket_header  # noqa: E402
 import repo_scope  # noqa: E402
 import touches  # noqa: E402
 from protocol_roots import repo_root  # noqa: E402
@@ -46,17 +48,10 @@ def fields(line: str) -> dict[str, str]:
 
 def header(repo: Path, rel: str) -> dict[str, str] | None:
     try:
-        lines = (repo / rel).read_text(encoding='utf-8', errors='replace').splitlines()
+        text = (repo / rel).read_text(encoding='utf-8', errors='replace')
     except OSError:
         return None
-    out: dict[str, str] = {}
-    for line in lines:
-        if not line.strip():
-            break
-        k, sep, v = line.partition(':')
-        if sep:
-            out.setdefault(k.strip(), v.strip())
-    return out
+    return ticket_header.fields(text)
 
 
 @dataclass
