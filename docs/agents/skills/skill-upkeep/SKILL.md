@@ -33,6 +33,9 @@ decider_loop 關掉 `Touches:` 含 `CLAUDE.md`／`docs/agents/` 的票後會自�
    `grep -oE 'tools/[a-z_]+\.(sh|py)' <SKILL.md> | sort -u | xargs ls`；exit 碼與旗標對照該工具的 `#: usage:` 與原始碼。
    對不上 → **程式是事實，改 skill 去配合它**。程式看起來才是錯的 → 照 CLAUDE.md〈不一致要說出來〉開 `needs-triage` 票，skill 先不動。
 5. **改**：
+   - **skill 與 `CLAUDE.md` 只寫「怎麼做」，不寫稽核式紀錄**：不留事件日期、票號出處、事故經過、量測數字當作理由。
+     那些屬於票或 `docs/` 的稽核文件；寫在操作文件裡，讀起來和現行規則一模一樣，過期了也沒有人分得出來。
+     要說明「為什麼」，就寫成一句原則，不寫成一段故事。〈入口判準〉要的證據寫在 commit 訊息或票裡，不寫進正文。
    - 更新：最小改動，一個意思只留一處；細節指向 `docs/agents/tools.md`、`protocol-config.md`，不抄一份。
    - 新 skill：`docs/agents/skills/<name>/SKILL.md`，frontmatter 只有 `name`、`description`。
      description 以情境的那個詞開頭，一個觸發情境寫一次。內文最上面是「完成的判準」，接著編號步驟。
