@@ -34,7 +34,9 @@ from repo_scope import repo_scope_id
 from session_role import _decider_holder
 from touches import declared as touches_declared
 
-REPO = Path(__file__).resolve().parent.parent
+from protocol_roots import core_root, repo_root  # noqa: E402
+REPO = repo_root()
+CORE = core_root()
 CLOSE_RETRY_SECONDS = 600
 INFO_RECHECK_SECONDS = 1800
 
@@ -62,7 +64,7 @@ def start_turn(prefix: str, content: str) -> bool:
                                      prefix=prefix, suffix='.txt', delete=False) as event:
         event.write(content)
         event_path = event.name
-    turn_bin = os.environ.get('DECIDER_LOOP_TURN_BIN') or str(REPO / 'tools/decider_turn.sh')
+    turn_bin = os.environ.get('DECIDER_LOOP_TURN_BIN') or str(CORE / 'tools/decider_turn.sh')
     if 'DECIDER_LOOP_AGENT' in os.environ:
         agent = os.environ['DECIDER_LOOP_AGENT']
     else:
@@ -72,7 +74,7 @@ def start_turn(prefix: str, content: str) -> bool:
         if agent is None:
             message = f'沒有有額度的裁決端：{event_path}：' + '；'.join(reasons)
             print(message, flush=True)
-            notify_bin = os.environ.get('DECIDER_LOOP_NOTIFY_BIN') or str(REPO / 'tools/notify.sh')
+            notify_bin = os.environ.get('DECIDER_LOOP_NOTIFY_BIN') or str(CORE / 'tools/notify.sh')
             try:
                 subprocess.run([notify_bin, message], cwd=REPO)
             except OSError as error:
@@ -281,7 +283,7 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
             processed.add(line)
             process_change = any(t == 'CLAUDE.md' or t.startswith('docs/agents/')
                                  for t in touches_declared(REPO, ticket))
-            close_bin = os.environ.get('DECIDER_LOOP_CLOSE_BIN') or str(REPO / 'tools/close_reproduced.py')
+            close_bin = os.environ.get('DECIDER_LOOP_CLOSE_BIN') or str(CORE / 'tools/close_reproduced.py')
             fingerprint = _close_fingerprint(ticket)
             attempted_at = time.monotonic()
             result = subprocess.run([close_bin, ticket], cwd=REPO, capture_output=True, text=True)

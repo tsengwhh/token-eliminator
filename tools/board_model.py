@@ -45,7 +45,8 @@ except ImportError:
         return default
 from check_queue import CLOSED, ISSUES, _header_field, ticket_owner, ticket_stage, ticket_status  # noqa: E402
 
-REPO = Path(__file__).resolve().parent.parent
+from protocol_roots import repo_root  # noqa: E402
+REPO = repo_root()
 
 #: `Status:` values in the words the person reading this board thinks in. A value
 #: that is not here is printed raw rather than hidden: `check_queue.py` is where

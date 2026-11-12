@@ -38,7 +38,8 @@ import re
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+from protocol_roots import repo_root  # noqa: E402
+REPO_ROOT = repo_root()
 
 #: A heading line in `CLAUDE.md`: `##` or `###` only, the two levels the
 #: ticket's own front matter names as the stable address ("行號會動，沒有

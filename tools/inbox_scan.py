@@ -36,7 +36,8 @@ from protocol_ref import (  # noqa: E402
     transport_branch,
 )
 
-REPO = Path(__file__).resolve().parent.parent
+from protocol_roots import repo_root  # noqa: E402
+REPO = repo_root()
 CLOSED = {'resolved', 'wontfix'}
 #: Open, but never something an agent should be woken for. `ready-for-human`
 #: means the next move is the user's; waking an agent for it would ask it to do

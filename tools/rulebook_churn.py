@@ -101,7 +101,8 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+from protocol_roots import repo_root  # noqa: E402
+REPO_ROOT = repo_root()
 
 #: Heading lines: exactly `## ` or `### ` (not `#`, not `####`) followed by
 #: at least one non-blank character. The heading text is kept verbatim,

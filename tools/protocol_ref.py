@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import subprocess
 from pathlib import Path
+from protocol_roots import repo_root  # noqa: E402
 
 
 class NoTransportBranch(RuntimeError):
@@ -127,7 +128,7 @@ def uncommitted_tickets(repo: Path) -> list[str]:
 
 if __name__ == '__main__':
     import sys
-    repo = Path(__file__).resolve().parent.parent
+    repo = repo_root()
     if '--branch' in sys.argv[1:]:
         print(transport_branch(repo))
     elif '--reflog-path' in sys.argv[1:]:

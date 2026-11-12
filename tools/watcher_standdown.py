@@ -37,7 +37,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import repo_scope  # noqa: E402
 
-REPO = Path(__file__).resolve().parent.parent
+from protocol_roots import repo_root  # noqa: E402
+REPO = repo_root()
 DECLARATION_PATH = REPO / '.scratch' / 'WATCHER-STANDDOWN.md'
 
 

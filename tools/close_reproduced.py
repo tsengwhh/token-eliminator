@@ -18,7 +18,8 @@ import subprocess
 import sys
 import tempfile
 
-REPO = Path(__file__).resolve().parent.parent
+from protocol_roots import repo_root  # noqa: E402
+REPO = repo_root()
 
 
 class Refused(Exception):

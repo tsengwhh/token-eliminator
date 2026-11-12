@@ -46,7 +46,8 @@ from session_role import resolve_role  # noqa: E402
 #: answers "is anything holding this lock right now".
 STATE_DIR = Path((os.environ.get('XDG_RUNTIME_DIR') or '/tmp').rstrip('/')) / 'claude-inbox-watch'
 SESSION_REGISTRY = Path.home() / '.claude' / 'sessions'
-REPO_ROOT = Path(__file__).resolve().parent.parent
+from protocol_roots import repo_root  # noqa: E402
+REPO_ROOT = repo_root()
 
 
 #: The `comm` of a process that *is* a session. Named, never inferred: "any CLI

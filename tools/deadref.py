@@ -40,7 +40,8 @@ import re
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+from protocol_roots import core_root  # noqa: E402
+REPO_ROOT = core_root()
 DOCS_DIR = REPO_ROOT / 'docs' / 'agents'
 
 #: Ticket IDs look like `<feature>/issues/NN` or `<feature>/NN` -- a number,

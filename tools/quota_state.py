@@ -21,8 +21,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-REPO = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO / 'tools'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from protocol_roots import repo_root  # noqa: E402
+REPO = repo_root()
 
 import board_model  # noqa: E402
 

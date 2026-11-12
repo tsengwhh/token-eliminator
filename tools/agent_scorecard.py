@@ -23,6 +23,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import repo_scope  # noqa: E402
 import touches  # noqa: E402
+from protocol_roots import repo_root  # noqa: E402
 
 #: Same list as `needs_reverify.sh` (`tests/test_agent_scorecard.py` compares them).
 DOC_EXEMPT_PATTERN = r'^(\.scratch/|docs/|CLAUDE\.md$|COACH\.md$|CONTEXT\.md$|FITTER\.md$|TRAINING_STATE\.md$)'
@@ -261,7 +262,7 @@ def render_decider(rows: list[DeciderRow]) -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument('--repo', default=str(Path(__file__).resolve().parent.parent))
+    ap.add_argument('--repo', default=str(repo_root()))
     ap.add_argument('--legs')
     ap.add_argument('--red-history')
     a = ap.parse_args()

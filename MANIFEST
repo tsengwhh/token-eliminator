@@ -65,6 +65,7 @@ tools/premise_gate.py
 tools/premise_backfill.sh
 tools/protocol_config.py
 tools/protocol_ref.py
+tools/protocol_roots.py
 tools/prune_push_sessions.py
 tools/prune_push_sessions.sh
 tools/push_driver.py

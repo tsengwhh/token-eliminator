@@ -23,7 +23,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+from protocol_roots import repo_root  # noqa: E402
+ROOT = repo_root()
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
     from protocol_config import configured  # noqa: E402

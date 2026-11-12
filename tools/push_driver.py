@@ -32,8 +32,10 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
-REPO = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO / 'tools'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from protocol_roots import core_root, repo_root  # noqa: E402
+REPO = repo_root()
+CORE = core_root()
 
 import board_model  # noqa: E402
 import agent_pick  # noqa: E402
@@ -574,7 +576,7 @@ def run_one(records: list[board_model.PushRecord],
             route_ticket(record.ticket)
             return 0
         command = [
-            'bash', str(REPO / 'tools' / 'push_one.sh'),
+            'bash', str(CORE / 'tools' / 'push_one.sh'),
             record.ticket, record.stage, '--agent', record.agent,
         ]
         env = _driver_env(previous_branch=record.branch)
@@ -600,7 +602,7 @@ def run_one(records: list[board_model.PushRecord],
     agent = _agent_for(ticket, records, header_reader(ticket))
     if agent is None:
         return 0
-    command = ['bash', str(REPO / 'tools' / 'push_one.sh'), ticket, stage, '--agent', agent]
+    command = ['bash', str(CORE / 'tools' / 'push_one.sh'), ticket, stage, '--agent', agent]
     env = _driver_env(previous_branch=_dead_leg_branch(REPO, ticket, records, stage=stage))
     completed = subprocess.run(command, cwd=REPO, env=env)
     return completed.returncode

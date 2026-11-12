@@ -9,6 +9,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from protocol_roots import repo_root  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -493,7 +494,7 @@ def format_report(commits: list[UnmergedCommit]) -> str:
 
 
 def main() -> int:
-    repo = Path(__file__).resolve().parent.parent
+    repo = repo_root()
     commits = unmerged_non_document_commits(repo)
     if commits:
         print(format_report(commits))

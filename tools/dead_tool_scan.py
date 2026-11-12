@@ -82,7 +82,8 @@ import re
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+from protocol_roots import core_root  # noqa: E402
+REPO_ROOT = core_root()
 
 #: Named, reasoned exemptions -- keyed by exact filename (acceptance
 #: criterion 5: an entry must not exempt anything by prefix). Each one is a

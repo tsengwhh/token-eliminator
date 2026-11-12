@@ -62,7 +62,8 @@ from unmerged_work import (  # noqa: E402
     unmerged_non_document_commits,
 )
 
-REPO = Path(__file__).resolve().parent.parent
+from protocol_roots import repo_root  # noqa: E402
+REPO = repo_root()
 
 #: The shape `tests/test_queue_archive_stays_an_index.py` enforces (`issues/67`
 #: ruling three). Restated here rather than imported, because a tool importing

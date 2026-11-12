@@ -45,7 +45,9 @@ import sys
 import time
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parent.parent
+from protocol_roots import core_root, repo_root  # noqa: E402
+REPO = repo_root()
+CORE = core_root()
 #: Whether a poller holds the lock changes only when one is armed or dies, so a short
 #: TTL is plenty and keeps the common path off the process table entirely.
 ARMED_TTL_SECONDS = 10
@@ -74,7 +76,7 @@ def _armed(session_id: str) -> str:
         pass
     try:
         code = subprocess.run(
-            ['bash', str(REPO / 'tools' / 'telegram_watch.sh'), '--armed'],
+            ['bash', str(CORE / 'tools' / 'telegram_watch.sh'), '--armed'],
             capture_output=True, text=True, timeout=3, cwd=REPO,
         ).returncode
     except (OSError, subprocess.SubprocessError):

@@ -22,7 +22,8 @@ from pathlib import Path
 from related_tests import related_changes
 from touches import declared
 
-ROOT = Path(__file__).resolve().parents[1]
+from protocol_roots import repo_root  # noqa: E402
+ROOT = repo_root()
 
 
 def preflight(ticket: Path, root: Path = ROOT) -> int:

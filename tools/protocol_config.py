@@ -56,7 +56,8 @@ from typing import Any
 #: config rather than the main tree's -- the same reason `app/db.py` compares
 #: basenames: a tool that silently consults another tree's settings is a tool
 #: whose behaviour cannot be reproduced from the tree you are looking at.
-ROOT = Path(__file__).resolve().parent.parent
+from protocol_roots import repo_root  # noqa: E402
+ROOT = repo_root()
 
 #: Dot-prefixed and at the repo root, beside `.worktreeinclude`: it is
 #: infrastructure the protocol reads, not a document anyone edits daily.

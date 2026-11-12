@@ -49,6 +49,7 @@ import os
 import sys
 from datetime import datetime
 from pathlib import Path
+from protocol_roots import repo_root  # noqa: E402
 
 #: Where to write instead of the repo's log. Set by `tests/conftest.py` for every
 #: test, because a test that exercises a guard would otherwise append a fake
@@ -76,7 +77,7 @@ def _repo_root() -> Path:
     sat in a worktree that got removed before its commit -- which is precisely
     the data this file exists to accumulate.
     """
-    here = Path(__file__).resolve().parent.parent
+    here = repo_root()
     dotgit = here / '.git'
     try:
         if dotgit.is_file():

@@ -63,7 +63,8 @@ import re
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+from protocol_roots import core_root  # noqa: E402
+REPO_ROOT = core_root()
 
 #: `#: usage: <form>` -- the `#:` prefix (not a bare `#`) is deliberate, so
 #: an ordinary comment that happens to contain the word "usage" is never

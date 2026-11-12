@@ -55,7 +55,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parent.parent
+from protocol_roots import repo_root  # noqa: E402
+REPO = repo_root()
 
 DECIDER = 'decider'
 IMPLEMENTER = 'implementer'
