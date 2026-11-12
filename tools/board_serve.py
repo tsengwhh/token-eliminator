@@ -224,6 +224,7 @@ button { font: inherit; border: 1px solid var(--line); background: var(--bg); co
   border-radius: 6px; padding: 2px 10px; cursor: pointer; }
 .dispatch-tag { display: inline-block; margin-top: 6px; padding: 0 6px; border: 1px solid; border-radius: 4px; font-size: 11px; }
 .dispatch-tag.amber, .decision-result.amber { color: var(--amber); }
+.dispatch-tag.red { color: var(--red); }
 .dispatch-tag.blue, .decision-result.blue { color: var(--blue); }
 .decision-result.green { color: var(--green); }
 .decision-result.red, .decision-note.red { color: var(--red); }
@@ -431,8 +432,11 @@ function table(headers, rows) {
 
 // Column order lives here and only here; a status outside it gets its own last column.
 const KANBAN_COLUMNS = ['待派', '開發中', '審核中', '待關票', '退回待裁', '等資訊', '等使用者', '草稿'];
-function columnOf(status) {
+const CLASH_LABEL = /^撞到 \d+（.*）$/;
+function columnOf(status, stage) {
   if (KANBAN_COLUMNS.includes(status)) return status;
+  if (status === '待審') return '審核中';
+  if (CLASH_LABEL.test(status)) return stage === 'review' ? '審核中' : KANBAN_COLUMNS[0];
   return /^等 .* 落地$/.test(status) ? KANBAN_COLUMNS[0] : status;
 }
 function ticketKey(rel) { return String(rel).replace(/^\.scratch\//, ''); }
@@ -442,6 +446,7 @@ function kanbanCard(t, leg, label, dispatchable) {
   card.appendChild(el('div', 'cardnum', '#' + shortTicket(t.ticket)));
   card.appendChild(el('div', 'title', t.title || baseName(t.ticket).replace(/\.md$/, '')));
   card.appendChild(el('div', 'meta', (t.agent ? t.agent + ' · ' : '') + t.owner + ' · ' + t.stage + ' · 停 ' + t.age));
+  if (CLASH_LABEL.test(t.status)) card.appendChild(el('span', 'dispatch-tag red', t.status));
   if (label === '待派') {
     if (dispatchable.uncertain.some((rel) => ticketKey(rel) === ticketKey(t.ticket)))
       card.appendChild(el('span', 'dispatch-tag amber', '缺 Touches'));
@@ -463,7 +468,7 @@ function renderKanban(snap) {
   const names = KANBAN_COLUMNS.slice();
   const placed = {};
   snap.open.forEach((t) => {
-    const name = columnOf(t.status);
+    const name = columnOf(t.status, t.stage);
     if (!names.includes(name)) names.push(name);
     (placed[name] = placed[name] || []).push(t);
   });
