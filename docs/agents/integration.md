@@ -39,6 +39,22 @@ git -C "$WT" commit ...                                          # 先提交
 - 依據：2026-08-30 六張票共 8.8 小時的牆鐘時間裡，排隊等 verify 鎖花了 2.0h、verify 本身 1.9h，全都在各棒的關鍵路徑上
   （`session-workflow/issues/223`、`224`；做法參考 Anthropic 的 Scion）。
 
+## PUSH 棒的測試與等待守衛
+
+`push_suite_guard.sh` 在 `CLAUDE_PUSH_RUN` 非空時生效；互動 session 與裁決端不受這道閘門限制。
+被拒絕時依下列方式調整指令：
+
+- **測試指定覆蓋的檔案**：從票的驗收條件或 `./tools/ticket_preflight.py <票檔>` 選測試檔，
+  例如 `python -m pytest -q tests/test_x.py`。閘門擋下 `make verify`、`make verify-steps`、`make test`
+  與不帶測試目標的 pytest（只帶 `-k` 也會擋）；`integrate.sh -- …` 後的 pytest 同樣檢查。
+- **等待要有上限**：含 `sleep` 的頂層 `until`／`while` 迴圈改包成
+  `timeout <秒數> bash -c '<迴圈>'`。等整合完成時，直接在前景跑 `integrate.sh --post-merge`。
+- **程序 pattern 避免比對到外層 shell**：`pgrep -f`／`pkill -f`（含 `-af` 等合併旗標）
+  將 pattern 的第一個字元寫成字元類別，例如 `pgrep -f '[i]ntegrate.sh …'`。
+
+守衛只檢查指令字面，巢狀 shell、變數展開與腳本內部的行為不在完整覆蓋範圍；
+`pytest tests/` 刻意放行。選測試範圍與等待上限仍由該棒負責。
+
 ## 自動派工
 
 `push_driver.py --watch` 在背景輪詢 `Owner: push` 的票，在容量允許的範圍內自動派工；救援、ready 與斷鏈續棒的定義及優先序見 [dispatch skill](skills/dispatch/SKILL.md)。
@@ -73,7 +89,8 @@ git -C "$WT" commit ...                                          # 先提交
 
 ## 舊路徑（仍然可用）
 
-改動橫跨很多檔案，或 master 正紅著、而你想確定自己沒有讓它更糟時，用這條：
+互動 session 或裁決端改動橫跨很多檔案，或 master 正紅著、而想確定沒有讓它更糟時，可用這條；
+PUSH 棒仍走上面的預設路徑：
 
 ```bash
 git -C "$WT" merge master
