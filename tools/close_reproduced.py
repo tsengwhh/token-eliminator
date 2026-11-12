@@ -5,7 +5,8 @@
 
 Commands belong to the reviewer. Parse them as argv, never select a mutation or
 run a shell. Failed reproduction leaves closing files untouched.
-Exit 3 means the master worktree is dirty; retry after it is committed.
+Exit 3 means retry later: the master worktree is dirty, or the ticket's last
+commit is not yet inside `verified` (when that ref exists).
 """
 from __future__ import annotations
 
@@ -28,6 +29,10 @@ class Refused(Exception):
 
 class DirtyTree(Refused):
     """The master worktree has pending changes; closing can be retried."""
+
+
+class NotVerified(DirtyTree):
+    """The ticket's last commit is not yet in `verified`; closing can be retried."""
 
 
 def run(argv: list[str]) -> subprocess.CompletedProcess:
@@ -90,6 +95,16 @@ def require_clean_master() -> None:
             raise DirtyTree(f'工作樹不乾淨：{entry}')
 
 
+def require_verified(spec: str) -> None:
+    # No `verified` ref means the consumer does not run trunk_verify: no check.
+    if run(['git', 'rev-parse', '--verify', '-q', 'verified^{commit}']).returncode:
+        return
+    last = git('log', '-1', '--format=%H', 'master', '--', spec)
+    if last and run(['git', 'merge-base', '--is-ancestor', last, 'verified']).returncode:
+        raise NotVerified(f'票的最後一個 commit {last[:8]} 還不在 verified'
+                          f'（{git("rev-parse", "verified")[:8]}）之內。')
+
+
 def close_reproduced(spec: str) -> None:
     ticket = (REPO / spec).resolve()
     if not ticket.is_relative_to(REPO / '.scratch') or not ticket.is_file():
@@ -97,6 +112,7 @@ def close_reproduced(spec: str) -> None:
     original = ticket.read_bytes()
     commands = review_commands(original.decode('utf-8'))
     require_clean_master()
+    require_verified(spec)
     evidence = []
     for command, argv in commands:
         result = run(argv)

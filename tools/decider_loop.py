@@ -290,7 +290,7 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
             result = subprocess.run([close_bin, ticket], cwd=REPO, capture_output=True, text=True)
             record_close(ticket, result.returncode)
             if result.returncode == 3:
-                print(f'關票 {ticket}：主樹不乾淨，下一輪再試', flush=True)
+                print(f'關票 {ticket}：可重試（主樹不乾淨或尚未 verified），下一輪再試', flush=True)
                 processed.discard(line)
                 continue
             if result.returncode != 0:
