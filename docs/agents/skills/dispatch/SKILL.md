@@ -36,6 +36,7 @@ description: 派工——派 PUSH 棒（push_one.sh 的 exit 碼、併發與預�
 - `--agent` 由使用者指定時照指定；手動 `push_one.sh` 沒給時讀票頭，票頭也空著時用 `push_agent_weights`，與 driver 相同；要先看會選到誰與理由，加 `--dry-run`。driver 在票頭 `Agent:` 空著時先繼承同票上一棒，否則由 `push_agent_weights` 依權重與額度選（`.protocol/tools/agent_pick.py`）。選到的 agent 停派中或額度低於 `decider_min_quota_percent` 時，driver 這一棒改派 `push_agent_weights` 裡下一個有額度的；票頭不改。手動 `push_one.sh --agent X` 照指定，不改派。
 - `--model` 按階段與票頭 `Level:` 自動給值；**Fable 不派任何一棒**。
 - 成本或牆鐘逼近上限就是票太大：下次切小，不要調高預算。
+- 改全 repo 字樣的票，覆蓋測試會接近全套：PUSH 棒只跑新加的測試，加上 grep 舊字串命中的測試檔（上限 30 個檔，`tests/conftest.py` 會擋），其餘交給 `trunk_verify.sh`；這種票不必為此切小。
 
 ## 快車道（subagent，不派棒）
 

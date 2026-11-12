@@ -36,6 +36,9 @@ WHAT THIS GATE CANNOT SEE (same honesty as `pipeline_guard.py`):
   * a path that covers all of `tests/` (`pytest tests/`) -- deliberately allowed;
   * a `pgrep -f` pattern that comes from a variable (`pgrep -f "$P"`), a loop that
     lives in a script file, a loop with a `break` condition but no `sleep`.
+Scripts and file lists are also bounded by the collected test-file count in
+`tests/conftest.py`. This fallback protects only the protocol repo: consumers
+do not load that conftest, so their Bash hook remains the only layer.
 """
 
 from __future__ import annotations
@@ -44,11 +47,14 @@ import json
 import os
 import re
 import sys
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from pipeline_guard import _pipe_segments, _statements, _strip_prefixes, _tokens  # noqa: E402
+
+PUSH_TEST_FILE_LIMIT = 30
 
 MAKE_SUITE_TARGETS = ('verify', 'verify-steps', 'test')
 
@@ -61,6 +67,16 @@ DENY_REASON = (
     '改跑覆蓋你那段碼的測試檔（票的驗收條件或 ./.protocol/tools/ticket_preflight.py <票檔> 列出的那些），'
     '先 commit，再 .protocol/tools/integrate.sh --post-merge <worktree> -- <那些測試>。'
 )
+
+
+def suite_too_large(test_files: Iterable[str | Path], env: Mapping[str, str]) -> str | None:
+    """Bound collected files in a PUSH leg, before pytest deselects items."""
+    if not env.get('CLAUDE_PUSH_RUN'):
+        return None
+    count = len({Path(path) for path in test_files})
+    if count > PUSH_TEST_FILE_LIMIT:
+        return f'這一次收了 {count} 個測試檔，上限 {PUSH_TEST_FILE_LIMIT}。' + DENY_REASON
+    return None
 
 
 LOOP_REASON = (

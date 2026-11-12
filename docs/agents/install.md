@@ -151,3 +151,5 @@ git clone <發佈 repo 的 SSH 網址> <路徑>
 消費者開 session 時，`auto_reinstall.sh` 會接著把新版裝好。
 
 協定只在主力機上開發；其他電腦的 clone 只拉不推。
+
+消費者 worktree 的 `.protocol` 由每條 hook 的前綴補上，不靠 `.worktreeinclude`。

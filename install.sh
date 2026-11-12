@@ -344,7 +344,7 @@ fi
 # 已經在的不動，消費者自己的任何條目一個都不碰。
 merge_settings() {
     "$1" - "$TARGET" "$HERE" "$DRY_RUN" <<'PYEOF'
-import json, pathlib, sys
+import json, pathlib, re, sys
 
 target, here, dry = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3] == '1'
 want = json.loads((here / 'docs/agents/settings-hooks.json').read_text(encoding='utf-8'))  # mount-literal
@@ -371,12 +371,18 @@ for event, entries in want.get('hooks', {}).items():
         # 判準是「這條指令已經註冊了嗎」，不是整個條目相等——消費者可能改過
         # timeout 或 matcher，而那是他的決定，不該被投放覆蓋回去。
         cmds = {h.get('command') for h in entry.get('hooks', [])}
-        # 舊寫法 `bash tools/x.sh` 與 `bash .protocol/tools/x.sh` 是同一個 hook：原地改寫，不並存。
+        # 三代指令依工具名識別；只換指令，保留消費者的 matcher 與 timeout。
+        def hook_tool(command):
+            match = re.search(r'(?:^|[ ;])(?:exec )?bash (?:\.protocol/)?tools/([\w-]+\.sh)(?:\'|$)', command)
+            return match.group(1) if match else None
+
+        wanted = {hook_tool(c): c for c in cmds if hook_tool(c)}
         for e in have:
             for h in e.get('hooks', []):
                 c = h.get('command') or ''
-                if c.startswith('bash tools/') and 'bash .protocol/' + c[5:] in cmds:
-                    h['command'] = 'bash .protocol/' + c[5:]
+                replacement = wanted.get(hook_tool(c))
+                if replacement and c != replacement:
+                    h['command'] = replacement
                     rewritten.append(f'{event}: {c} -> {h["command"]}')
         seen = {h.get('command') for e in have for h in e.get('hooks', [])}
         if cmds & seen:

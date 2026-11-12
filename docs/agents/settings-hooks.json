@@ -6,17 +6,17 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash .protocol/tools/kill_guard.sh",
+            "command": "sh -c 'test -e .protocol || ln -s \"$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir)\")/.protocol\" .protocol 2>/dev/null; exec bash .protocol/tools/kill_guard.sh'",
             "timeout": 10
           },
           {
             "type": "command",
-            "command": "bash .protocol/tools/pipeline_guard.sh",
+            "command": "sh -c 'test -e .protocol || ln -s \"$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir)\")/.protocol\" .protocol 2>/dev/null; exec bash .protocol/tools/pipeline_guard.sh'",
             "timeout": 10
           },
           {
             "type": "command",
-            "command": "bash .protocol/tools/push_suite_guard.sh",
+            "command": "sh -c 'test -e .protocol || ln -s \"$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir)\")/.protocol\" .protocol 2>/dev/null; exec bash .protocol/tools/push_suite_guard.sh'",
             "timeout": 10
           }
         ]
@@ -26,7 +26,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash .protocol/tools/push_write_guard.sh",
+            "command": "sh -c 'test -e .protocol || ln -s \"$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir)\")/.protocol\" .protocol 2>/dev/null; exec bash .protocol/tools/push_write_guard.sh'",
             "timeout": 10
           }
         ]
@@ -38,7 +38,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash .protocol/tools/session_start_brief.sh",
+            "command": "sh -c 'test -e .protocol || ln -s \"$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir)\")/.protocol\" .protocol 2>/dev/null; exec bash .protocol/tools/session_start_brief.sh'",
             "timeout": 15
           }
         ]
@@ -49,7 +49,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash .protocol/tools/stop_gate.sh",
+            "command": "sh -c 'test -e .protocol || ln -s \"$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir)\")/.protocol\" .protocol 2>/dev/null; exec bash .protocol/tools/stop_gate.sh'",
             "timeout": 15
           }
         ]
