@@ -82,8 +82,17 @@ import re
 import sys
 from pathlib import Path
 
-from protocol_roots import core_root  # noqa: E402
-REPO_ROOT = core_root()
+import protocol_roots  # noqa: E402
+REPO_ROOT = protocol_roots.repo_root()
+CORE_ROOT = protocol_roots.core_root()
+
+
+def _roots(repo_root: Path | None, core_root: Path | None) -> tuple[Path, Path]:
+    """Explicit single-root calls retain the legacy combined-tree layout."""
+    if repo_root is None:
+        return REPO_ROOT, CORE_ROOT if core_root is None else core_root
+    return repo_root, repo_root if core_root is None else core_root
+
 
 #: Named, reasoned exemptions -- keyed by exact filename (acceptance
 #: criterion 5: an entry must not exempt anything by prefix). Each one is a
@@ -137,16 +146,16 @@ def _strip_prose(path: Path, text: str) -> str:
     )
 
 
-def _caller_sources(repo_root: Path) -> list[Path]:
+def _caller_sources(repo_root: Path, core_root: Path) -> list[Path]:
     paths = [
         p for p in (
             repo_root / '.claude' / 'settings.json',
-            repo_root / 'docs' / 'agents' / 'settings-hooks.json',
+            core_root / 'docs' / 'agents' / 'settings-hooks.json',
             repo_root / 'Makefile',
         )
         if p.is_file()
     ]
-    tools_dir = repo_root / 'tools'
+    tools_dir = core_root / 'tools'
     tests_dir = repo_root / 'tests'
     if tools_dir.is_dir():
         paths += sorted(tools_dir.glob('*.py')) + sorted(tools_dir.glob('*.sh'))
@@ -175,7 +184,7 @@ def _is_called_by(text: str, name: str) -> bool:
     return False
 
 
-def find_callerless(repo_root: Path = REPO_ROOT) -> list[str]:
+def find_callerless(repo_root: Path | None = None, *, core_root: Path | None = None) -> list[str]:
     """Every `tools/` script with zero real caller, *before* exemptions.
 
     Separated from `scan()` so a test can assert the raw finding and the
@@ -184,11 +193,12 @@ def find_callerless(repo_root: Path = REPO_ROOT) -> list[str]:
     tests can point it at a throwaway fixture tree instead of mutating the
     real one.
     """
-    sources = _caller_sources(repo_root)
+    repo_root, core_root = _roots(repo_root, core_root)
+    sources = _caller_sources(repo_root, core_root)
     stripped = {src: _strip_prose(src, src.read_text(encoding='utf-8', errors='replace'))
                 for src in sources}
     offenders = []
-    for tool in _all_tools(repo_root):
+    for tool in _all_tools(core_root):
         called = any(
             _is_called_by(text, tool.name)
             for src, text in stripped.items()
@@ -199,13 +209,14 @@ def find_callerless(repo_root: Path = REPO_ROOT) -> list[str]:
     return sorted(offenders)
 
 
-def scan(repo_root: Path = REPO_ROOT) -> list[str]:
+def scan(repo_root: Path | None = None, *, core_root: Path | None = None) -> list[str]:
     """`find_callerless()` minus the named exemptions above."""
-    return [name for name in find_callerless(repo_root) if name not in EXEMPT]
+    repo_root, core_root = _roots(repo_root, core_root)
+    return [name for name in find_callerless(repo_root, core_root=core_root) if name not in EXEMPT]
 
 
 def main() -> int:
-    offenders = scan(REPO_ROOT)
+    offenders = scan()
     for name in offenders:
         print(f'tools/{name}: no real caller found (not a hook, Makefile target, '
               f'another tool, or a test -- comments, docstrings, and MANIFEST do not count)')

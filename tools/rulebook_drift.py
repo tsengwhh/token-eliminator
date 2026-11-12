@@ -63,8 +63,17 @@ import re
 import sys
 from pathlib import Path
 
-from protocol_roots import core_root  # noqa: E402
-REPO_ROOT = core_root()
+import protocol_roots  # noqa: E402
+REPO_ROOT = protocol_roots.repo_root()
+CORE_ROOT = protocol_roots.core_root()
+
+
+def _roots(repo_root: Path | None, core_root: Path | None) -> tuple[Path, Path]:
+    """Explicit single-root calls retain the legacy combined-tree layout."""
+    if repo_root is None:
+        return REPO_ROOT, CORE_ROOT if core_root is None else core_root
+    return repo_root, repo_root if core_root is None else core_root
+
 
 #: `#: usage: <form>` -- the `#:` prefix (not a bare `#`) is deliberate, so
 #: an ordinary comment that happens to contain the word "usage" is never
@@ -73,7 +82,7 @@ REPO_ROOT = core_root()
 _USAGE_RE = re.compile(r'^#:\s*usage:\s*(\S.*?)\s*$', re.MULTILINE)
 
 
-def tool_usages(repo_root: Path = REPO_ROOT) -> dict[str, str]:
+def tool_usages(repo_root: Path | None = None, *, core_root: Path | None = None) -> dict[str, str]:
     """`{'tools/<name>': '<usage string>'}` for every tool that declares one.
 
     Scope is exactly what the tools themselves carry -- there is no
@@ -81,7 +90,8 @@ def tool_usages(repo_root: Path = REPO_ROOT) -> dict[str, str]:
     `tools/*.sh` are read; a tool's own file never counts as evidence about
     another tool's usage.
     """
-    tools_dir = repo_root / 'tools'
+    repo_root, core_root = _roots(repo_root, core_root)
+    tools_dir = core_root / 'tools'
     if not tools_dir.is_dir():
         return {}
     out: dict[str, str] = {}
@@ -96,7 +106,7 @@ def tool_usages(repo_root: Path = REPO_ROOT) -> dict[str, str]:
     return out
 
 
-def find_drift(repo_root: Path = REPO_ROOT) -> list[str]:
+def find_drift(repo_root: Path | None = None, *, core_root: Path | None = None) -> list[str]:
     """Every headered tool whose usage string is not verbatim in CLAUDE.md.
 
     Read-only, and the comparison is intentionally literal: is this exact
@@ -110,13 +120,14 @@ def find_drift(repo_root: Path = REPO_ROOT) -> list[str]:
     not check" told apart should check `(repo_root / 'CLAUDE.md').is_file()`
     itself first.
     """
+    repo_root, core_root = _roots(repo_root, core_root)
     claude_md = repo_root / 'CLAUDE.md'
     try:
         text = claude_md.read_text(encoding='utf-8')
     except OSError:
         return []
     out: list[str] = []
-    for name, usage in sorted(tool_usages(repo_root).items()):
+    for name, usage in sorted(tool_usages(repo_root, core_root=core_root).items()):
         if usage in text:
             continue
         if name in text:
@@ -131,7 +142,7 @@ def main() -> int:
     if not claude_md.is_file():
         print(f'答不出來：{claude_md} 不存在。', file=sys.stderr)
         return 3
-    drift = find_drift(REPO_ROOT)
+    drift = find_drift()
     for line in drift:
         print(line)
     return 1 if drift else 0

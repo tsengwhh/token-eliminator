@@ -38,8 +38,17 @@ import re
 import sys
 from pathlib import Path
 
-from protocol_roots import repo_root  # noqa: E402
-REPO_ROOT = repo_root()
+import protocol_roots  # noqa: E402
+REPO_ROOT = protocol_roots.repo_root()
+CORE_ROOT = protocol_roots.core_root()
+
+
+def _roots(repo_root: Path | None, core_root: Path | None) -> tuple[Path, Path]:
+    """Explicit single-root calls retain the legacy combined-tree layout."""
+    if repo_root is None:
+        return REPO_ROOT, CORE_ROOT if core_root is None else core_root
+    return repo_root, repo_root if core_root is None else core_root
+
 
 #: A heading line in `CLAUDE.md`: `##` or `###` only, the two levels the
 #: ticket's own front matter names as the stable address ("行號會動，沒有
@@ -67,7 +76,7 @@ _NO_RULE = 'none'
 _CLOSED_STATUSES = {'resolved', 'wontfix'}
 
 
-def claude_md_headings(repo_root: Path = REPO_ROOT) -> set[str] | None:
+def claude_md_headings(repo_root: Path | None = None, *, core_root: Path | None = None) -> set[str] | None:
     """Every `##`/`###` heading text in `CLAUDE.md`, or `None` if it cannot
     be read.
 
@@ -76,6 +85,7 @@ def claude_md_headings(repo_root: Path = REPO_ROOT) -> set[str] | None:
     nothing there" would flag every `Rule:` line in sight as pointing to a
     missing heading, which is a false claim this scanner never makes.
     """
+    repo_root, core_root = _roots(repo_root, core_root)
     try:
         text = (repo_root / 'CLAUDE.md').read_text(encoding='utf-8')
     except OSError:
@@ -89,17 +99,18 @@ _SKILL_GLOB = 'docs/agents/skills/*/SKILL.md'
 _SKILL_HEADING_RE = re.compile(r'^#{1,3}\s+(.*?)\s*$', re.MULTILINE)
 
 
-def rule_headings(repo_root: Path = REPO_ROOT) -> set[str] | None:
+def rule_headings(repo_root: Path | None = None, *, core_root: Path | None = None) -> set[str] | None:
     """`claude_md_headings()` plus every `#`/`##`/`###` heading of each
     `docs/agents/skills/*/SKILL.md`.
 
     `None` when `CLAUDE.md` cannot be read (same reason as above); a missing
     skills directory just contributes nothing.
     """
-    headings = claude_md_headings(repo_root)
+    repo_root, core_root = _roots(repo_root, core_root)
+    headings = claude_md_headings(repo_root, core_root=core_root)
     if headings is None:
         return None
-    for skill in sorted(repo_root.glob(_SKILL_GLOB)):
+    for skill in sorted(core_root.glob(_SKILL_GLOB)):
         try:
             text = skill.read_text(encoding='utf-8')
         except OSError:
@@ -166,7 +177,7 @@ def _last_review_section(text: str) -> str | None:
     return '\n'.join(lines[start:end])
 
 
-def missing_rule_findings(repo_root: Path = REPO_ROOT) -> list[str]:
+def missing_rule_findings(repo_root: Path | None = None, *, core_root: Path | None = None) -> list[str]:
     """One line per ticket whose bounce/escalate signal does not name a
     rule: `Bounces: >= 1`, and its last Review section either carries no
     `Rule:` line, or names a heading `CLAUDE.md` does not have.
@@ -187,7 +198,8 @@ def missing_rule_findings(repo_root: Path = REPO_ROOT) -> list[str]:
     the two disagree on paper and this docstring says so rather than
     leaving it to be found by reading a diff.
     """
-    headings = rule_headings(repo_root)
+    repo_root, core_root = _roots(repo_root, core_root)
+    headings = rule_headings(repo_root, core_root=core_root)
     tickets = sorted((repo_root / '.scratch').glob('*/issues/*.md'))
     findings: list[str] = []
     for path in tickets:
@@ -214,7 +226,7 @@ def missing_rule_findings(repo_root: Path = REPO_ROOT) -> list[str]:
 
 
 def main() -> int:
-    findings = missing_rule_findings(REPO_ROOT)
+    findings = missing_rule_findings()
     print(f'訊號沒指到規則的票（Bounces ≥ 1 且缺 Rule: 或指錯標題）：{len(findings)} 張')
     for line in findings:
         print(f'  {line}')
