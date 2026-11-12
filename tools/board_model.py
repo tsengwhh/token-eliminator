@@ -930,6 +930,11 @@ class PushRecord:
     #: wrapper killed -- a different signal from `reason` because codex writes
     #: no parseable JSON payload, so `reason` is always `unknown` for it.
     terminal_reason: str | None = None
+    #: `issues/446`: the claude session id from the `started` line, and the
+    #: `model_usage=` field of the `finished` line (`<model>:<cost>,...`).
+    #: `None` for a record that predates them.
+    session: str | None = None
+    model_usage: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1074,7 +1079,7 @@ def push_runs() -> list[PushRun] | None:
             agent=record.agent if record else '',
             record_found=record is not None,
             ended_cleanly=record.ended_cleanly if record else False,
-            model=record.model if record else None,
+            model=model_display(record, holders_alive=bool(holders)) if record else None,
             progress=(_no_commit_progress(directory, record.run_id)
                       or (_codex_progress(directory / (record.run_id.translate(str.maketrans('/.', '--')) + '.jsonl'))
                           if record.agent == 'codex' else None)
@@ -1348,7 +1353,10 @@ def _push_records(directory: Path) -> dict[str, PushRecord]:
             reason_field = next((f[len('reason='):] for f in fields if f.startswith('reason=')), None)
             terminal_field = next((f[len('terminal_reason='):] for f in fields
                                    if f.startswith('terminal_reason=')), None)
+            usage_field = next((f[len('model_usage='):] for f in fields
+                                if f.startswith('model_usage=')), None)
             finished_details[run] = {
+                'model_usage': usage_field,
                 'cost': cost, 'cost_unknown': cost_unknown, 'wall': wall,
                 'reason': reason_field, 'terminal_reason': terminal_field,
             }
@@ -1374,6 +1382,7 @@ def _push_records(directory: Path) -> dict[str, PushRecord]:
             # `session-workflow/issues/146` never had a branch at all, which
             # is a different fact from a codex leg's blank field.
             branch = next((f[len('branch='):] for f in fields if f.startswith('branch=')), None)
+            session = next((f[len('session='):] for f in fields if f.startswith('session=')), None)
             try:
                 stamp = datetime.fromisoformat(fields[0]).timestamp()
             except ValueError:
@@ -1388,12 +1397,97 @@ def _push_records(directory: Path) -> dict[str, PushRecord]:
                                          ended_cleanly=run_id in finished_runs,
                                          model=model,
                                          branch=branch,
+                                         session=session or None,
+                                         model_usage=details.get('model_usage') or None,
                                          cost=details.get('cost'),
                                          cost_unknown=bool(details.get('cost_unknown')),
                                          wall=details.get('wall'),
                                          reason=details.get('reason'),
                                          terminal_reason=details.get('terminal_reason'))
     return found
+
+
+TRANSCRIPT_TAIL_BYTES = 256 * 1024
+
+
+def _short_model(name: str) -> str:
+    return name[len('claude-'):] if name.startswith('claude-') else name
+
+
+def format_model_usage(usage: str) -> str | None:
+    """`opus-5-5 +haiku-5-5 3%` from `claude-opus-5-5:0.97,claude-haiku-5-5:0.03`.
+
+    The first entry (largest cost, as `push_one.sh` sorts them; re-sorted here
+    so a hand-written record cannot flip it) is the main model; every other
+    model follows with its share of the total cost. Nothing is hidden.
+    """
+    pairs: list[tuple[str, float | None]] = []
+    for item in usage.split(','):
+        name, _, cost = item.rpartition(':')
+        if not name:
+            continue
+        try:
+            pairs.append((name, float(cost)))
+        except ValueError:
+            pairs.append((name, None))
+    if not pairs:
+        return None
+    pairs.sort(key=lambda pair: -(pair[1] if pair[1] is not None else -1.0))
+    total = sum(cost for _, cost in pairs if cost is not None)
+    parts = [_short_model(pairs[0][0])]
+    for name, cost in pairs[1:]:
+        if cost is None or total <= 0:
+            share = '?'
+        else:
+            pct = round(cost / total * 100)
+            share = '<1%' if cost > 0 and pct < 1 else f'{pct}%'
+        parts.append(f'+{_short_model(name)} {share}')
+    return ' '.join(parts)
+
+
+def transcript_model(session: str) -> str | None:
+    """The `message.model` of the last assistant turn in a session's transcript.
+
+    Not a text search for `"model":` -- tool output can carry that string
+    (`issues/446`). Reads at most the last 256 KiB.
+    """
+    if not re.fullmatch(r'[0-9A-Za-z-]+', session):
+        return None
+    base = Path(os.environ.get('CLAUDE_CONFIG_DIR') or Path.home() / '.claude') / 'projects'
+    path = next(iter(sorted(base.glob(f'*/{session}.jsonl'))), None)
+    if path is None:
+        return None
+    try:
+        with path.open('rb') as handle:
+            size = handle.seek(0, os.SEEK_END)
+            handle.seek(max(0, size - TRANSCRIPT_TAIL_BYTES))
+            tail = handle.read().decode('utf-8', errors='replace')
+    except OSError:
+        return None
+    for line in reversed(tail.splitlines()):
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(entry, dict) and entry.get('type') == 'assistant':
+            message = entry.get('message')
+            model = message.get('model') if isinstance(message, dict) else None
+            if isinstance(model, str) and model:
+                return _short_model(model)
+    return None
+
+
+def model_display(record: 'PushRecord', holders_alive: bool) -> str | None:
+    """The one model string both `board.py` and `board_serve` show for a run."""
+    if record.model_usage:
+        shown = format_model_usage(record.model_usage)
+        if shown:
+            return shown
+    if holders_alive and record.session:
+        shown = transcript_model(record.session)
+        if shown:
+            return shown
+    return record.model
 
 
 def _lock_is_held(lock: Path) -> bool:

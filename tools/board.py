@@ -73,6 +73,7 @@ try:
 except ImportError:
     CLOSE_NOTES_HEADING = '## 關票'
 from board_model import (  # noqa: E402,F401  -- re-export: `board.X` keeps working
+    TRANSCRIPT_TAIL_BYTES, _short_model, format_model_usage, model_display, transcript_model,
     CLOSED,
     ISSUES,
     configured,

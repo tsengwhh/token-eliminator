@@ -1189,9 +1189,13 @@ record_started() {
     # `branch=`: `session-workflow/issues/146` -- the driver's rescue of a dead
     # leg (`push_driver.py`'s `candidates()`) has only this record to read the
     # branch from; the leg's own environment is gone with the process.
-    printf '%s\t%s\t%s\tstarted\trun=%s\tbase=%s\tagent=%s\ttree=%s\tmodel=%s\tbranch=%s\n' \
+    # `issues/446`: the claude session id lets the board read the model that is
+    # really answering from the transcript while the leg runs.
+    local session=''
+    [ "$AGENT" = 'claude' ] && session="${CLAUDE_SESSION_ID:-}"
+    printf '%s\t%s\t%s\tstarted\trun=%s\tbase=%s\tagent=%s\ttree=%s\tmodel=%s\tbranch=%s\tsession=%s\n' \
         "$(date -Is)" "$TICKET" "$STAGE" "$RUN_ID" "${BASE:0:7}" \
-        "$AGENT" "$tree" "$model" "$CLAUDE_PUSH_BRANCH" \
+        "$AGENT" "$tree" "$model" "$CLAUDE_PUSH_BRANCH" "$session" \
         >> "$STATE_DIR/$(printf '%s' "$RUN_ID" | tr '/.' '--').record" 2>/dev/null || true
 }
 
@@ -1287,6 +1291,16 @@ model_usage = payload.get('modelUsage')
 model_actual = ''
 if len(sys.argv) > 4 and sys.argv[4] == 'claude' and isinstance(model_usage, dict):
     model_actual = ','.join(str(key) for key in model_usage)
+# `issues/446`: what each model cost, biggest first, so the board can name the
+# model that did the work and show the rest as a share. Key order is not stable.
+model_usage_field = ''
+if len(sys.argv) > 4 and sys.argv[4] == 'claude' and isinstance(model_usage, dict):
+    def _cost(entry):
+        value = entry.get('costUSD') if isinstance(entry, dict) else None
+        return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+    ranked = sorted(((str(key), _cost(value)) for key, value in model_usage.items()),
+                    key=lambda pair: -(pair[1] if pair[1] is not None else -1.0))
+    model_usage_field = ','.join(f"{key}:{'?' if cost is None else cost}" for key, cost in ranked)
 # `issues/241`: the CLI reports `subtype: success` even when the API turned the
 # call away (usage limit), so `reason=` must look at the error evidence first.
 # rate_limit: HTTP 429, or (only for a failed run -- a good run may merely
@@ -1339,6 +1353,7 @@ print('\t'.join((
     *[f"{key}={value}" for key, value in token_fields],
     f"reason={reason}",
     f"model_actual={model_actual}",
+    f"model_usage={model_usage_field}",
     f"resets_at={resets_at}",
 )))
 PYEOF

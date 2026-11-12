@@ -47,6 +47,7 @@ def runtime_dir() -> Path:
 
 HANDBACK_BOUNDARY = (
     '只做查表的路由（CLAUDE.md 與 docs/agents/ 已寫明的規則）。'
+    'skill decide〈規則已決定的取捨〉表列的情形不算需要設計或取捨，照表寫 Decision、開票並路由，不停放。'
     '任何需要設計、取捨或使用者決定的事，不要自己裁：'
     '把票改成 Status: ready-for-human / Owner: decider / Stage: parked，'
     '在票尾寫一行為什麼，commit，然後用 ./tools/notify.sh 通知使用者。'

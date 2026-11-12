@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 #: role: cli
+source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
 # 消費者端回答一個機械問題：我手上這份協定是不是舊的？
 #
 # `session-workflow/issues/107`。投放是推的（`install.sh` 從協定端 rsync
@@ -48,15 +49,18 @@ case "${1:-}" in
 esac
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-VERSION_FILE="$HERE/.protocol-version"
 OVERRIDE_UPSTREAM="${1:-}"
 
-if [ ! -f "$VERSION_FILE" ]; then
+# 兩行紀錄：優先讀 git common dir 的鎖檔，沒有才讀舊位置 tools/.protocol-version
+# （`protocol_core.py lock-read`，issues/432）。
+VERSION_FILE="$HERE/.protocol-version"
+LOCK_TEXT="$(python3 "$HERE/protocol_core.py" lock-read "$PROTOCOL_REPO_ROOT" 2>/dev/null)"
+if [ -z "$LOCK_TEXT" ]; then
     printf '答不出來：%s 不存在（沒裝過，或有人手抄過去）。\n' "$VERSION_FILE" >&2
     exit 3
 fi
 
-RECORDED_SHA="$(sed -n '1p' "$VERSION_FILE" | tr -d '[:space:]')"
+RECORDED_SHA="$(printf '%s\n' "$LOCK_TEXT" | sed -n '1p' | tr -d '[:space:]')"
 if [ -z "$RECORDED_SHA" ]; then
     printf '答不出來：%s 第一行是空的，讀不到記下的 SHA。\n' "$VERSION_FILE" >&2
     exit 3
@@ -65,7 +69,7 @@ fi
 if [ -n "$OVERRIDE_UPSTREAM" ]; then
     UPSTREAM="$OVERRIDE_UPSTREAM"
 else
-    UPSTREAM_LINE="$(sed -n '2p' "$VERSION_FILE")"
+    UPSTREAM_LINE="$(printf '%s\n' "$LOCK_TEXT" | sed -n '2p')"
     UPSTREAM="${UPSTREAM_LINE#\# 上游：}"
     if [ "$UPSTREAM" = "$UPSTREAM_LINE" ] || [ -z "$UPSTREAM" ]; then
         printf '答不出來：%s 第 2 行讀不出上游路徑（格式應為「# 上游：<path>」）。\n' "$VERSION_FILE" >&2
