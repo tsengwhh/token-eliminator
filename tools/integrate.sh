@@ -238,7 +238,7 @@ resolve_queue_only_conflict() {  # resolve_queue_only_conflict <worktree>
     local WT_CORE="$(protocol_companion_root "$WT")"
     UNMERGED="$(git -C "$WT" diff --name-only --diff-filter=U)"
     [ "$UNMERGED" = '.scratch/QUEUE.md' ] || return 1
-    python3 "$TOOLS_DIR/queue_merge.py" "$WT/.scratch/QUEUE.md" "$WT" || return 1
+    python3 "$TOOLS_DIR/internal/queue_merge.py" "$WT/.scratch/QUEUE.md" "$WT" || return 1
     [ -f "$WT_CORE/tools/check_queue.py" ] || return 1
     PROTOCOL_REPO_ROOT="$WT" python3 "$WT_CORE/tools/check_queue.py" --rows-only || return 1
     git -C "$WT" add .scratch/QUEUE.md || return 1
@@ -349,8 +349,8 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
         # the merged worktree so the check list is the one master carries, and
         # rerun on every retry. Same exit as a failing covering command.
         local FAST_CHECKS='' CHECK
-        if [ -f "$WT_CORE/tools/protocol_config.py" ]; then
-            FAST_CHECKS="$(PROTOCOL_REPO_ROOT="$WT" python3 "$WT_CORE/tools/protocol_config.py" get premerge_fast_checks)" \
+        if [ -f "$WT_CORE/tools/lib/protocol_config.py" ]; then
+            FAST_CHECKS="$(PROTOCOL_REPO_ROOT="$WT" python3 "$WT_CORE/tools/lib/protocol_config.py" get premerge_fast_checks)" \
                 || die "protocol 設定檔無法讀取（premerge_fast_checks）。"
         fi
         while IFS= read -r CHECK; do

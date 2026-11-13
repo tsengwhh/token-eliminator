@@ -253,8 +253,8 @@ fi
 # merge of two lists would silently keep an upstream link that means nothing
 # there and report it as a missing hard dependency.
 CONFIGURED_LINKS=
-if [ -f "$PROTOCOL_CORE_ROOT/tools/protocol_config.py" ]; then
-    if ! CONFIGURED_LINKS="$(python3 "$PROTOCOL_CORE_ROOT/tools/protocol_config.py" get worktree_links)"; then
+if [ -f "$PROTOCOL_CORE_ROOT/tools/lib/protocol_config.py" ]; then
+    if ! CONFIGURED_LINKS="$(python3 "$PROTOCOL_CORE_ROOT/tools/lib/protocol_config.py" get worktree_links)"; then
         die 'protocol 設定檔無法讀取；不能安全建立 worktree。'
     fi
 fi

@@ -53,7 +53,7 @@ trap _cleanup EXIT
 # whoever cleans /tmp, so "has a REFUSE ever happened" had no answer at all
 # (session-workflow/issues/19). Failure here is swallowed by rule_hit.py itself;
 # an observer must never be able to stop the channel from arming.
-_rule_hit() { "$PY" "$PROTOCOL_CORE_ROOT/tools/rule_hit.py" telegram_watch.sh "$1" 2>/dev/null || true; }
+_rule_hit() { "$PY" "$PROTOCOL_CORE_ROOT/tools/lib/rule_hit.py" telegram_watch.sh "$1" 2>/dev/null || true; }
 
 # Read-only query mode (`session-workflow/issues/29`), answered before the
 # credential check on purpose: "is a poller armed" is a question the stop gate
@@ -257,7 +257,7 @@ _yield_follower() {
 
 # Acknowledge pending messages to the active consumer, if any.
 _follow_answer() {
-    local qs="$PROTOCOL_CORE_ROOT/tools/quota_state.py" resets="" msg
+    local qs="$PROTOCOL_CORE_ROOT/tools/internal/quota_state.py" resets="" msg
     msg="session 沒有在聽（watcher 沒有重掛）。訊息已收下，session 重掛 watcher 時會交給它。"
     if "$PY" -c 'import sys; sys.path.insert(0, sys.argv[1]); from session_role import decider_loop_running; sys.exit(0 if decider_loop_running() else 1)' "$(dirname "$(readlink -f "$PROTOCOL_CORE_ROOT/tools/telegram_watch.sh")")" 8<&-; then
         msg="訊息已收下，交給 headless 裁決 turn 處理。"
@@ -328,7 +328,7 @@ fi
 # is kept; every child gets `8<&-` for the same reason as the long poll.
 # Prints any messages collected during the hold; the caller appends them.
 _quota_hold() {
-    local qs="$PROTOCOL_CORE_ROOT/tools/quota_state.py" json fields limited resets source now wake rem t
+    local qs="$PROTOCOL_CORE_ROOT/tools/internal/quota_state.py" json fields limited resets source now wake rem t
     local grace="${CLAUDE_TELEGRAM_QUOTA_GRACE:-60}" maxhold="${CLAUDE_TELEGRAM_QUOTA_MAX_HOLD:-21600}"
     [ -f "$qs" ] || return 0
     json="$("$PY" "$qs" --json 2>/dev/null 8<&-)" || return 0
@@ -357,7 +357,7 @@ if d.get("limited") and d.get("resets_at") is not None:
             -o "$BODY_FILE" 8<&- 2>/dev/null || true
         BODY="$(cat "$BODY_FILE" 2>/dev/null || true)"
         if [ -n "$BODY" ]; then
-            printf '%s' "$BODY" | "$PY" "$PROTOCOL_CORE_ROOT/tools/telegram_parse.py" "$ALLOWED" "$OFFSET_FILE" "$LOG" "$TOKEN" 8<&-
+            printf '%s' "$BODY" | "$PY" "$PROTOCOL_CORE_ROOT/tools/internal/telegram_parse.py" "$ALLOWED" "$OFFSET_FILE" "$LOG" "$TOKEN" 8<&-
             printf '\n'
         else
             sleep 1 8<&-
@@ -416,7 +416,7 @@ while true; do
         continue
     fi
 
-    RESULT="$(printf '%s' "$BODY" | "$PY" "$PROTOCOL_CORE_ROOT/tools/telegram_parse.py" "$ALLOWED" "$OFFSET_FILE" "$LOG" "$TOKEN")"
+    RESULT="$(printf '%s' "$BODY" | "$PY" "$PROTOCOL_CORE_ROOT/tools/internal/telegram_parse.py" "$ALLOWED" "$OFFSET_FILE" "$LOG" "$TOKEN")"
     STATUS=$?
     if [ "$STATUS" = 3 ]; then
         # API error already logged. Backing off instead of spinning: a tight loop

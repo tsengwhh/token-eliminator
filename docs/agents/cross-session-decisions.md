@@ -257,7 +257,7 @@ push_driver.py        只從鏈尾被叫起，撿「已經 commit 但沒路由�
 把不一致當喚醒條件就會在那兩個動作之間誤報 —— 這正是舊監聽 v2 踩過的中間態誤報。
 一致性是**提交／合併前的閘門**，不是通知。
 
-判斷「這張票是不是給我的」**只讀 header 的兩行**（`.protocol/tools/inbox_scan.py`）。
+判斷「這張票是不是給我的」**只讀 header 的兩行**（`.protocol/tools/internal/inbox_scan.py`）。
 
 
 理由見稽核：[用 `&` 掛的 watcher 會被 harness 漏掉，而閘門偵測不到（2026-08-13，量到八次）](cross-session-decisions-audit.md#用-&-掛的-watcher-會被-harness-漏掉而閘門偵測不到2026-08-13量到八次)、[要驗路由：用測試，不要拿真的 `.scratch/` 當試驗場（這條不變式已經有五個成員）](cross-session-decisions-audit.md#要驗路由用測試不要拿真的-.scratch/-當試驗場這條不變式已經有五個成員)、[到三個以上要開合併鎖](cross-session-decisions-audit.md#到三個以上要開合併鎖)。

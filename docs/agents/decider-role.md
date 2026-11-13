@@ -51,7 +51,7 @@
 
 ```bash
 ./.protocol/tools/roster.py                              # 現在有哪些 client session 在跑（只回答「誰在跑」，不回答「誰有權裁決」）
-.venv/bin/python .protocol/tools/inbox_scan.py decider   # 指名給裁決端、還沒被處理的票
+.venv/bin/python .protocol/tools/internal/inbox_scan.py decider   # 指名給裁決端、還沒被處理的票
 ```
 
 ### 遠端時換手：`--take-over`（`session-workflow/issues/252`，2026-10-25）

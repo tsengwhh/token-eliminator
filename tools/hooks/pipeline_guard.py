@@ -36,7 +36,7 @@ having no gate, and the enumerated list below can always be missing a member.
       `kill_guard`'s review had to remove.
     * A pipeline that only exists after expansion: `$CMD | tail`, `eval "$line"`.
     * Any command not in `PROTECTED` below -- including a script that itself runs
-      `make verify`. `./tools/verify_lock.sh … | tail` is not on the list.
+      `make verify`. `./tools/internal/verify_lock.sh … | tail` is not on the list.
     * The 2026-08-02 shape, which has no pipeline in it at all: its defect was a
       missing `commit`, and `--ff-only` answering `Already up to date` was read as
       success. No pipeline predicate can see that one.

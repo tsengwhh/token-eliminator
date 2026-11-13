@@ -16,7 +16,7 @@ SLUG="${FIRST#Slug: }"
 [[ "$FIRST" == "Slug: $SLUG" && "$SLUG" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || invalid '草稿 slug 必須符合 ^[a-z0-9]+(-[a-z0-9]+)*$'
 [ "$(sed -n '2p' "$DRAFT")" = '' ] || invalid '草稿第 2 行必須空白'
 tail -n +3 "$DRAFT" | grep '^## 前提查證' >/dev/null || invalid '草稿內文缺少 ## 前提查證'
-LOCK_TEXT="$(python3 "$PROTOCOL_CORE_ROOT/tools/protocol_core.py" lock-read "$PROTOCOL_CORE_ROOT" 2>/dev/null)" || invalid '缺少 .protocol/tools/.protocol-version'
+LOCK_TEXT="$(python3 "$PROTOCOL_CORE_ROOT/tools/internal/protocol_core.py" lock-read "$PROTOCOL_CORE_ROOT" 2>/dev/null)" || invalid '缺少 .protocol/tools/.protocol-version'
 SHA="$(printf '%s\n' "$LOCK_TEXT" | sed -n '1p')"
 UPSTREAM="$(printf '%s\n' "$LOCK_TEXT" | sed -n '2s/^# 上游：//p')"
 UPSTREAM="${UPSTREAM# }"

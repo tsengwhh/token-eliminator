@@ -39,7 +39,7 @@ def lock_path() -> Path:
 
 
 def hits() -> list[str]:
-    out = subprocess.run([sys.executable, str(HERE / 'inbox_scan.py'), 'decider'],
+    out = subprocess.run([sys.executable, str(HERE / 'internal' / 'inbox_scan.py'), 'decider'],
                          capture_output=True, text=True).stdout
     return [line for line in out.splitlines() if HIT.search(line)]
 

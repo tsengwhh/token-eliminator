@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../protocol_roots.sh"
 #: role: internal
-# tools/sweep_worktrees.sh -- sweep .worktrees/ for trees and branches git
+# tools/internal/sweep_worktrees.sh -- sweep .worktrees/ for trees and branches git
 # itself already says are safe to remove, so a leg that never reached
 # `integrate.sh` (killed, review-bounced, chain-capped) doesn't sit there
 # until a human notices (`session-workflow/issues/206`: 14 trees / 126M,
@@ -38,7 +38,7 @@ die() { printf '%s\n' "$1" >&2; exit 2; }
 # Resolved the same way `integrate.sh`'s `target_repo_root()` is: via
 # `--git-common-dir`, not `cd "$(dirname ...)/.."`. This script's own tools/
 # directory can be a worktree's *copy* of the tree (every worktree carries
-# its own `tools/sweep_worktrees.sh`), while `.worktrees/` itself only ever
+# its own `tools/internal/sweep_worktrees.sh`), while `.worktrees/` itself only ever
 # exists once, at the main tree's path -- `--git-common-dir` finds that path
 # regardless of which checkout invoked this script.
 repo_root() {

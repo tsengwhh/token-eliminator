@@ -84,7 +84,7 @@ printf '%s source=%s me=%s\n' "$(date -Is)" "${SOURCE:-?}" "${ME:-<unnamed>}" \
     # `issues/218`, Decision 4: stderr is merged into stdout here instead of
     # being thrown away, so a declaration failure prints into the brief on the
     # one turn it could matter -- same shape as `stop_gate.sh`'s sweep block
-    # (`SWEEP_OUT="$(bash tools/sweep_worktrees.sh 2>&1)"`), non-zero only
+    # (`SWEEP_OUT="$(bash tools/internal/sweep_worktrees.sh 2>&1)"`), non-zero only
     # printed, never gating. A bare removal of `2>/dev/null` here would not be
     # enough: this whole `{ ... }` group's stderr is separately redirected to
     # `/dev/null` a few lines down, so only `2>&1` (folding stderr into the
@@ -115,12 +115,12 @@ print(decision.describe())
         # consumer's is called something else. Default is the line this repo
         # prints; the key is the protocol's word for it (the rulebook a session
         # reads when it needs domain rules), not `coach_file`.
-        if ! DOMAIN_NOTE="$(python3 "$PROTOCOL_CORE_ROOT/tools/protocol_config.py" get domain_doc_note 2>/dev/null)"; then
+        if ! DOMAIN_NOTE="$(python3 "$PROTOCOL_CORE_ROOT/tools/lib/protocol_config.py" get domain_doc_note 2>/dev/null)"; then
             echo 'protocol 設定檔無法讀取；本次開場提示改用內建安全預設值。'
             DOMAIN_NOTE=
         fi
         echo "${DOMAIN_NOTE:-decider 是工作流角色，不是領域角色。要出功率訓練的處方時才讀 COACH.md（它自己會說何時必須讀）。}"
-        MINE="$("$PY" "$PROTOCOL_CORE_ROOT/tools/inbox_scan.py" decider 2>/dev/null)"
+        MINE="$("$PY" "$PROTOCOL_CORE_ROOT/tools/internal/inbox_scan.py" decider 2>/dev/null)"
         if [ -n "$MINE" ]; then
             echo "指名給 decider 的票："
             printf '%s\n' "$MINE"
@@ -151,7 +151,7 @@ print(decision.describe())
     # not this brief's job to say more than "can't tell" about it either), loud
     # only on exit 1, and it never edits CLAUDE.md -- that file is the
     # consumer's, same stance `install.sh` already takes.
-    DRIFT_MSG="$("$PY" "$PROTOCOL_CORE_ROOT/tools/rulebook_drift.py" 2>/dev/null)"
+    DRIFT_MSG="$("$PY" "$PROTOCOL_CORE_ROOT/tools/internal/rulebook_drift.py" 2>/dev/null)"
     DRIFT_STATUS=$?
     if [ "$DRIFT_STATUS" -eq 1 ]; then
         echo "規則書與工具用法不一致："

@@ -75,8 +75,8 @@ PY=.venv/bin/python
 # because "sweep left something for a human to look at" and "this turn must
 # not end" are different claims -- the ticket says as much: a cleanup tool
 # that can block the turn is one turn away from being disabled outright.
-if [ -f "$PROTOCOL_CORE_ROOT/tools/sweep_worktrees.sh" ]; then
-    SWEEP_OUT="$(bash "$PROTOCOL_CORE_ROOT/tools/sweep_worktrees.sh" 2>&1)"
+if [ -f "$PROTOCOL_CORE_ROOT/tools/internal/sweep_worktrees.sh" ]; then
+    SWEEP_OUT="$(bash "$PROTOCOL_CORE_ROOT/tools/internal/sweep_worktrees.sh" 2>&1)"
     SWEEP_RC=$?
     [ "$SWEEP_RC" -eq 0 ] || printf '%s\n' "$SWEEP_OUT" >&2
 fi
@@ -181,7 +181,7 @@ fi
 PENDING=""
 for inbox in "${INBOXES[@]:-}"; do
     [ -n "$inbox" ] || continue
-    hit="$("$PY" "$PROTOCOL_CORE_ROOT/tools/inbox_scan.py" "$inbox" 2>/dev/null | grep -E 'Status: (needs-triage|needs-review|needs-close)' || true)"
+    hit="$("$PY" "$PROTOCOL_CORE_ROOT/tools/internal/inbox_scan.py" "$inbox" 2>/dev/null | grep -E 'Status: (needs-triage|needs-review|needs-close)' || true)"
     [ -n "$hit" ] && PENDING="${PENDING}${hit}"$'\n'
 done
 
@@ -243,7 +243,7 @@ MISSING=""
 # them about a poller made the gate block on trees whose subject is something
 # else entirely (measured while writing this: four unrelated files went red).
 if [ -f .env.notify ] \
-   && ! "$PY" "$PROTOCOL_CORE_ROOT/tools/watcher_standdown.py" --is-down telegram_watch.sh >/dev/null 2>&1; then
+   && ! "$PY" "$PROTOCOL_CORE_ROOT/tools/internal/watcher_standdown.py" --is-down telegram_watch.sh >/dev/null 2>&1; then
     TG_LOCK="${XDG_RUNTIME_DIR:-/tmp}/claude-telegram-watch.lock"
     # `flock -n … true` succeeds when it *can* take the lock, i.e. when nobody is
     # holding it. Asking the lock rather than `ps` is `session-workflow/issues/29`:
@@ -269,7 +269,7 @@ fi
 if git rev-parse -q --verify refs/heads/verified >/dev/null 2>&1 \
    && [ "$(git rev-parse refs/heads/verified 2>/dev/null)" != "$(git rev-parse -q --verify refs/heads/master 2>/dev/null)" ] \
    && [ -f "$PROTOCOL_CORE_ROOT/tools/repo_lock_scope.sh" ] \
-   && ! "$PY" "$PROTOCOL_CORE_ROOT/tools/watcher_standdown.py" --is-down trunk_verify.sh >/dev/null 2>&1; then
+   && ! "$PY" "$PROTOCOL_CORE_ROOT/tools/internal/watcher_standdown.py" --is-down trunk_verify.sh >/dev/null 2>&1; then
     # shellcheck source=./repo_lock_scope.sh
     source "$PROTOCOL_CORE_ROOT/tools/repo_lock_scope.sh"
     TV_REPO="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)")"
@@ -286,7 +286,7 @@ fi
 # lock is not held by anyone.
 if [ "$MY_ROLE" = "decider" ] \
    && [ -f "$PROTOCOL_CORE_ROOT/tools/push_driver.py" ] \
-   && ! "$PY" "$PROTOCOL_CORE_ROOT/tools/watcher_standdown.py" --is-down push_driver.py >/dev/null 2>&1; then
+   && ! "$PY" "$PROTOCOL_CORE_ROOT/tools/internal/watcher_standdown.py" --is-down push_driver.py >/dev/null 2>&1; then
     # exit 0 = a ready Owner: push ticket exists and nobody holds the lock
     if "$PY" "$PROTOCOL_CORE_ROOT/tools/push_driver.py" --needs-watcher >/dev/null 2>&1; then
         # There are ready tickets and no dispatcher is running
@@ -304,7 +304,7 @@ fi
 if [ "$MY_ROLE" = "decider" ] \
    && [ -z "${DECIDER_TURN:-}" ] \
    && [ -f "$PROTOCOL_CORE_ROOT/tools/inbox_wait.py" ] \
-   && ! "$PY" "$PROTOCOL_CORE_ROOT/tools/watcher_standdown.py" --is-down inbox_wait.py >/dev/null 2>&1; then
+   && ! "$PY" "$PROTOCOL_CORE_ROOT/tools/internal/watcher_standdown.py" --is-down inbox_wait.py >/dev/null 2>&1; then
     IW_FLYING=""
     # `--in-flight-tickets` hides a lock with no record yet; ask `push_runs()` directly.
     IW_OUT="$("$PY" -c 'import sys; sys.path.insert(0, __import__("os").environ["PROTOCOL_CORE_ROOT"] + "/tools"); import board_model as b; r = b.push_runs(); sys.exit(2 if r is None else 0 if any(x.in_flight for x in r) else 1)' 2>/dev/null)" && IW_RC=0 || IW_RC=$?
@@ -355,9 +355,9 @@ TICKET_ROWS="$(printf '%s\n' "$PENDING" | sed '/^$/d' | sed 's/^/pending\t/' | s
 TURN_ARGS=()
 [ "$STOP_HOOK_ACTIVE" = 1 ] && TURN_ARGS+=(--active)
 TURN_TRACKING=0
-if [ -f "$PROTOCOL_CORE_ROOT/tools/stop_gate_turn.py" ] \
+if [ -f "$PROTOCOL_CORE_ROOT/tools/internal/stop_gate_turn.py" ] \
     && NEW_TICKETS="$({ printf '%s\n' "$TICKET_ROWS"; } | \
-        "$PY" "$PROTOCOL_CORE_ROOT/tools/stop_gate_turn.py" "${TURN_ARGS[@]}" 2>/dev/null)"; then
+        "$PY" "$PROTOCOL_CORE_ROOT/tools/internal/stop_gate_turn.py" "${TURN_ARGS[@]}" 2>/dev/null)"; then
     TURN_TRACKING=1
 else
     # Two ways to get here, and they take the same exit for the same reason.
@@ -382,7 +382,7 @@ PENDING="$(printf '%s\n' "$NEW_TICKETS" | sed -n 's/^pending\t//p')"
 # and precisely why something has to say so to the person who made it.
 # `check_queue.py` prints that warning already and nothing runs it automatically;
 # this is the automatic part. It asks git rather than re-deriving anything.
-UNCOMMITTED="$("$PY" "$PROTOCOL_CORE_ROOT/tools/protocol_ref.py" --uncommitted 2>/dev/null)"
+UNCOMMITTED="$("$PY" "$PROTOCOL_CORE_ROOT/tools/lib/protocol_ref.py" --uncommitted 2>/dev/null)"
 UNCOMMITTED="$(printf '%s' "$UNCOMMITTED" | sed '/^$/d')"
 
 [ -n "$PENDING" ] || [ -n "$MISSING" ] || [ -n "$UNCOMMITTED" ] || [ -n "$TRUNK_RED" ] || exit 0
@@ -412,7 +412,7 @@ fi
 # appear for the same block.
 REASON=".protocol/tools/hooks/stop_gate.sh："
 if [ -n "$TRUNK_RED" ]; then
-    "$PY" "$PROTOCOL_CORE_ROOT/tools/rule_hit.py" stop_gate.sh trunk-red 2>/dev/null || true
+    "$PY" "$PROTOCOL_CORE_ROOT/tools/lib/rule_hit.py" stop_gate.sh trunk-red 2>/dev/null || true
     REASON="$REASON
 **trunk 紅了**（\`trunk_verify.sh\` 二分出的第一個紅 commit）：
 $TRUNK_RED
@@ -420,14 +420,14 @@ $TRUNK_RED
 **綠之前不要關票、不要派棒**——那些都建立在一個沒驗過的 master 上。"
 fi
 if [ -n "$MISSING" ]; then
-    "$PY" "$PROTOCOL_CORE_ROOT/tools/rule_hit.py" stop_gate.sh watcher-missing 2>/dev/null || true
+    "$PY" "$PROTOCOL_CORE_ROOT/tools/lib/rule_hit.py" stop_gate.sh watcher-missing 2>/dev/null || true
     REASON="$REASON
 **背景監看沒掛上**，掛回去再結束（背景任務，不要用 shell 的 &）：
 $MISSING
 沒掛上的那條線不會壞掉、也不會有人通知——通知只是不會到、全套測試只是沒人跑，而它們正是為了你不在電腦前的時候存在的。"
 fi
 if [ -n "$PENDING" ]; then
-    "$PY" "$PROTOCOL_CORE_ROOT/tools/rule_hit.py" stop_gate.sh pending-ticket 2>/dev/null || true
+    "$PY" "$PROTOCOL_CORE_ROOT/tools/lib/rule_hit.py" stop_gate.sh pending-ticket 2>/dev/null || true
     REASON="$REASON
 收件匣有待裁決的票：
 $PENDING
@@ -436,7 +436,7 @@ $PENDING
 fi
 
 if [ -n "$UNCOMMITTED" ]; then
-    "$PY" "$PROTOCOL_CORE_ROOT/tools/rule_hit.py" stop_gate.sh uncommitted-ticket 2>/dev/null || true
+    "$PY" "$PROTOCOL_CORE_ROOT/tools/lib/rule_hit.py" stop_gate.sh uncommitted-ticket 2>/dev/null || true
     REASON="$REASON
 **這些票只有你這棵樹看得到**（改了但沒 commit）：
 $UNCOMMITTED

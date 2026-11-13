@@ -46,7 +46,7 @@ description: 主動暫停 trunk 驗證者——trunk 紅著、驗證者還在跑
 
    ```bash
    ./.protocol/tools/services.sh stop trunk_verify && \
-   setsid nohup timeout 1900 bash -c 'sleep 1800; cd <REPO> && { python3 ./.protocol/tools/watcher_standdown.py --is-down trunk_verify.sh >/dev/null 2>&1 || ./.protocol/tools/services.sh start trunk_verify; }' >/dev/null 2>&1 </dev/null &
+   setsid nohup timeout 1900 bash -c 'sleep 1800; cd <REPO> && { python3 ./.protocol/tools/internal/watcher_standdown.py --is-down trunk_verify.sh >/dev/null 2>&1 || ./.protocol/tools/services.sh start trunk_verify; }' >/dev/null 2>&1 </dev/null &
    ```
 
    - `stop` 送 SIGTERM，驗證者的 trap 會收掉整個驗證 process group，不會留下孤兒 pytest；15 秒沒退出會回報失敗，那就是條件 3，開票。

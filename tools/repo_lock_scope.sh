@@ -16,7 +16,7 @@
 #   repo_scope_id <repo root>   -> twelve hex characters
 #
 # `session-workflow/issues/172`: this used to be a second, hand-written copy of
-# the same sha256-of-`--git-common-dir`'s-parent formula `tools/repo_scope.py`
+# the same sha256-of-`--git-common-dir`'s-parent formula `tools/lib/repo_scope.py`
 # also computes, and the two drifted once already (`issues/167` fixed the
 # anchor here and in `board.py` but left a third Python copy, in
 # `record_decider.py`, on the old formula). `repo_scope.py` is now the only
@@ -31,7 +31,7 @@ repo_scope_id() {
     dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
     py="$dir/../.venv/bin/python"
     [ -x "$py" ] || py=python3
-    "$py" "$dir/repo_scope.py" "$1"
+    "$py" "$dir/lib/repo_scope.py" "$1"
 }
 
 # `session-workflow/issues/413`: the one address of the lock integration and the

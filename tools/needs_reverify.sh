@@ -36,7 +36,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
 #   - it does not judge whether a given change "affects me". `CLAUDE.md`: "這不是
 #     判斷，是布林值——一旦允許判斷，第一次判斷錯會是靜默的".
 #   - it does not check that your last `make verify` actually ran on the
-#     worktree's current HEAD. It cannot know that; `tools/verify_head_guard.sh`
+#     worktree's current HEAD. It cannot know that; `tools/internal/verify_head_guard.sh`
 #     is what answers that question, and guessing here would block legitimate
 #     runs (the `issues/52` ruling).
 set -uo pipefail
@@ -57,7 +57,7 @@ EXEMPT_REGEX="${EXEMPT_REGEX%\'}"
 # `issues/95`: a present broken config is not the same thing as no config. This
 # consumer's answer is an exit code, so make the error non-zero instead of
 # turning it into the default silently.
-if ! CONFIGURED_EXEMPT="$(python3 "$(dirname "${BASH_SOURCE[0]}")/protocol_config.py" exemption-regex)"; then
+if ! CONFIGURED_EXEMPT="$(python3 "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_config.py" exemption-regex)"; then
     printf '%s\n' 'protocol 設定檔無法讀取；不能判斷是否需要重跑。' >&2
     exit 2
 fi
@@ -83,7 +83,7 @@ exit 0 是「不必重跑」而工具叫 needs_reverify，讀起來是反的；�
 「不必重跑」才是要繼續往下走的那條路徑，於是它能直接 `&&` 接後面的 merge。
 
 它不會替你動 git，只印出接下來要打什麼。它也不知道你上一次 verify 跑在哪個
-commit 上——那是 `.protocol/tools/verify_head_guard.sh` 的問題。
+commit 上——那是 `.protocol/tools/internal/verify_head_guard.sh` 的問題。
 
   <worktree path>   預設為當前目錄。主樹與 master 由它自己從 git 推導。
   --integrate       答「不必重跑」時，接著在**同一次執行裡**做 merge 與 --ff-only
@@ -276,7 +276,7 @@ fi
 # second implementation of a lock is how two tools start disagreeing about who
 # holds it.
 if [ -z "${CLAUDE_VERIFY_LOCK_HELD:-}" ]; then
-    exec bash "$PROTOCOL_CORE_ROOT/tools/verify_lock.sh" \
+    exec bash "$PROTOCOL_CORE_ROOT/tools/internal/verify_lock.sh" \
         bash "$SELF" --do-integrate "$WT" "$BRANCH" "$MASTER" "$REPO"
 fi
 

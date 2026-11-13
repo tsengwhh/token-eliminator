@@ -104,8 +104,8 @@ trap interrupt_verification TERM INT HUP
 # consumer's first round a fake trunk red (its verify lints the frontend).
 link_list() {
     local configured=''
-    if [ -f "$REPO/tools/protocol_config.py" ]; then
-        configured="$(python3 "$REPO/tools/protocol_config.py" get worktree_links)" || return 1
+    if [ -f "$REPO/tools/lib/protocol_config.py" ]; then
+        configured="$(python3 "$REPO/tools/lib/protocol_config.py" get worktree_links)" || return 1
     fi
     if [ -n "$configured" ]; then
         printf '%s\n' "$configured" | cut -f1
@@ -231,8 +231,8 @@ confirm_flake() {  # confirm_flake <tip>
     mapfile -t nodes < <(awk '/^FAILED / { name = substr($0, 8); sub(/ - .*/, "", name); print name }' \
         "$LOCK_DIR/tip-output")
     [ "${#nodes[@]}" -ge 1 ] && [ "${#nodes[@]}" -le 5 ] || return 1
-    if [ -f "$REPO/tools/protocol_config.py" ]; then
-        prefix="$(python3 "$REPO/tools/protocol_config.py" get trunk_flake_rerun)" || return 1
+    if [ -f "$REPO/tools/lib/protocol_config.py" ]; then
+        prefix="$(python3 "$REPO/tools/lib/protocol_config.py" get trunk_flake_rerun)" || return 1
     fi
     [ "$prefix" != off ] || return 1
     py="$TREE/.venv/bin/python"

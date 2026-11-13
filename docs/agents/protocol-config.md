@@ -4,7 +4,7 @@
 **改了 7 支工具的原始碼**。這 7 處沒有一處是因為「那個 repo 需要不同的行為」，
 全都只是「那個 repo 裡的名字不一樣」。結果那份拷貝就再也 diff 不回上游了。
 
-現在那 7 處都改成讀 `.protocol/tools/protocol_config.py`，再由它去讀 repo 根目錄的 `.protocol.json`。
+現在那 7 處都改成讀 `.protocol/tools/lib/protocol_config.py`，再由它去讀 repo 根目錄的 `.protocol.json`。
 **所以 `tools/` 可以整個直接覆蓋**：同步不再需要比對改過哪幾行，蓋過去就好。
 
 **本 repo 沒有這個檔案，這是刻意的。** 它走預設值，預設值才會每天都被執行到。

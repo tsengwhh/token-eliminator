@@ -105,8 +105,8 @@ if [ -n "${CLAUDE_PUSH_MAX_CONCURRENT:-}" ]; then
     MAX_CONCURRENT="$CLAUDE_PUSH_MAX_CONCURRENT"
 else
     MAX_CONCURRENT=3
-    if [ -f "$PROTOCOL_CORE_ROOT/tools/protocol_config.py" ]; then
-        if ! CONFIGURED_MAX_CONCURRENT="$("$PY" "$PROTOCOL_CORE_ROOT/tools/protocol_config.py" get max_concurrent)"; then
+    if [ -f "$PROTOCOL_CORE_ROOT/tools/lib/protocol_config.py" ]; then
+        if ! CONFIGURED_MAX_CONCURRENT="$("$PY" "$PROTOCOL_CORE_ROOT/tools/lib/protocol_config.py" get max_concurrent)"; then
             die 'protocol 設定檔無法讀取；不能安全決定並行上限。'
         fi
         [ -n "$CONFIGURED_MAX_CONCURRENT" ] && MAX_CONCURRENT="$CONFIGURED_MAX_CONCURRENT"
@@ -124,8 +124,8 @@ fi
 # 理由：續棒是已經委派過的同一次調度，再印一次只是噪音。
 if [ -n "${CLAUDE_PUSH_MAX_CONCURRENT:-}" ] && [ "$CHAIN_LEG" -le 1 ]; then
     BASELINE_MAX_CONCURRENT=3
-    if [ -f "$PROTOCOL_CORE_ROOT/tools/protocol_config.py" ]; then
-        if CONFIGURED_BASELINE="$("$PY" "$PROTOCOL_CORE_ROOT/tools/protocol_config.py" get max_concurrent 2>/dev/null)" \
+    if [ -f "$PROTOCOL_CORE_ROOT/tools/lib/protocol_config.py" ]; then
+        if CONFIGURED_BASELINE="$("$PY" "$PROTOCOL_CORE_ROOT/tools/lib/protocol_config.py" get max_concurrent 2>/dev/null)" \
            && [ -n "$CONFIGURED_BASELINE" ]; then
             BASELINE_MAX_CONCURRENT="$CONFIGURED_BASELINE"
         fi
@@ -421,7 +421,7 @@ elif [ "$AGENT" = 'codex' ]; then
         sonnet|opus|haiku|fable|claude-*) die "--agent codex 不能用 claude 的模型：$MODEL（這是 claude 的模型；codex 請給 codex 的模型名稱，或不給而交給 ~/.codex/config.toml）" ;;
     esac
     if [ -n "$MODEL" ] || [ -n "$EFFORT" ]; then
-        python3 "$PROTOCOL_CORE_ROOT/tools/codex_catalog.py" "$MODEL" "$EFFORT" || die 'codex 派工參數預檢未通過'
+        python3 "$PROTOCOL_CORE_ROOT/tools/internal/codex_catalog.py" "$MODEL" "$EFFORT" || die 'codex 派工參數預檢未通過'
     fi
     CODEX_MODEL="$MODEL"
     EFFECTIVE_MODEL="$DEFAULT_MODEL"
@@ -589,7 +589,7 @@ import sys
 from pathlib import Path
 
 repo, mine_ticket = Path(sys.argv[1]), sys.argv[2]
-sys.path.insert(0, str(repo / 'tools'))
+sys.path.insert(0, str(repo / 'tools' / 'lib'))
 from touches import declared as _declared, overlaps  # noqa: E402
 
 
@@ -691,14 +691,14 @@ if [ "$CHAIN_LEG" -le 1 ]; then
                 # wall and said it was wrong. Same silent-failure contract as
                 # every other `rule_hit.py` call (`|| true`): writing this line
                 # must never affect whether the override itself goes through.
-                "$PY" "$PROTOCOL_CORE_ROOT/tools/rule_hit.py" push_one.sh leg-hit-cap:overridden 2>/dev/null || true
+                "$PY" "$PROTOCOL_CORE_ROOT/tools/lib/rule_hit.py" push_one.sh leg-hit-cap:overridden 2>/dev/null || true
             else
                 printf '[push] 停損：這張票這個階段已經連續撞牆 %s 次（上限 %s）——不派這一棒：%s / %s\n' \
                     "$LEG_HITS" "$LEG_HIT_MAX" "$TICKET" "$STAGE" >&2
                 printf '  要放行：先確認範圍已經改變，把票的 header 改成 Hits: 0 再派（同 issues/168 的 _REARM_NOTE）；\n' >&2
                 printf '  或明說要硬派：加 --override-hits。\n' >&2
                 printf '  退出碼 4。3 是併發上限、2 是同一票同一階段已經有人在跑，三件事不一樣。\n' >&2
-                "$PY" "$PROTOCOL_CORE_ROOT/tools/rule_hit.py" push_one.sh leg-hit-cap 2>/dev/null || true
+                "$PY" "$PROTOCOL_CORE_ROOT/tools/lib/rule_hit.py" push_one.sh leg-hit-cap 2>/dev/null || true
                 exit 4
             fi
         fi
@@ -956,7 +956,7 @@ fi
 # (`session-workflow/issues/189`). One definition means the two cannot drift out
 # of step silently -- a hand-edit to this heredoc's first line used to be
 # invisible to that other file entirely.
-PUSH_PROMPT_MARKER="$(cat "$REPO/tools/push_prompt_marker.txt")"
+PUSH_PROMPT_MARKER="$(cat "$REPO/tools/internal/push_prompt_marker.txt")"
 
 # The stage -> sections table (`issues/322`). The only copy: the tests read the
 # prompt this produces, they do not carry a second table of their own.
@@ -1296,7 +1296,7 @@ if len(sys.argv) > 4 and sys.argv[4] == 'claude' and isinstance(model_usage, dic
 model_usage_field = ''
 if sys.argv[4] == 'codex':
     from pathlib import Path
-    sys.path.insert(0, sys.argv[-1])
+    sys.path.insert(0, sys.argv[-1] + '/lib')
     from codex_session import thread_id, rollout_model
     session = thread_id(Path(sys.argv[1]))
     actual = rollout_model(session) if session else None

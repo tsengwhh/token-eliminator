@@ -22,7 +22,7 @@ source "$COMPANION_ROOT/tools/repo_lock_scope.sh"
 LEGS_FILE="${CLAUDE_PUSH_LEGS_FILE:-${XDG_STATE_HOME:-$HOME/.local/state}/claude-push-one-$(repo_scope_id "$REPO")/legs.tsv}"
 mkdir -p "$(dirname "$LEGS_FILE")"
 
-PROMPT="$(cat "$COMPANION_ROOT/tools/decider_prompt_marker.txt")要裁決時照 skill \`decide\`（.protocol/docs/agents/skills/decide/SKILL.md）。狀態都在票裡，不需要對話紀錄。
+PROMPT="$(cat "$COMPANION_ROOT/tools/internal/decider_prompt_marker.txt")要裁決時照 skill \`decide\`（.protocol/docs/agents/skills/decide/SKILL.md）。狀態都在票裡，不需要對話紀錄。
 
 事件檔原文：
 $EVENT

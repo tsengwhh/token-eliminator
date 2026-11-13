@@ -126,7 +126,7 @@ EOF
 fi
 
 # ---- 固定版本與複製模式遷移（issues/433）----------------------------------
-CORE_TOOL="$HERE/tools/protocol_core.py"
+CORE_TOOL="$HERE/tools/internal/protocol_core.py"
 if [ "$DRY_RUN" -eq 1 ]; then
     printf '[dry-run] materialize %s %s；清理舊投放集（只刪逐位元組相同者）\n' "$HERE" "$UPSTREAM_SHA"
     printf '[dry-run] git rm --cached .protocol；加上 /.protocol；原子替換絕對連結\n'
@@ -140,7 +140,7 @@ python3 - "$HERE" "$TARGET" "$DRY_RUN" "$LOCK_RC" "$OLD_LOCK" <<'PYCLEAN'
 import subprocess
 import sys
 from pathlib import Path
-sys.path.insert(0, str(Path(sys.argv[1]) / 'tools'))
+sys.path.insert(0, str(Path(sys.argv[1]) / 'tools' / 'internal'))
 from protocol_core import ship_set
 here, target = Path(sys.argv[1]), Path(sys.argv[2])
 dry = sys.argv[3] == '1'
@@ -541,7 +541,7 @@ if git -C "$TARGET" show-ref --verify --quiet refs/heads/verified; then
 else
     printf '  ✗ verified：./.protocol/tools/trunk_verify.sh --once（綠了才建立），接著 ./.protocol/tools/services.sh start\n'
 fi
-if [ -f "$TARGET/.protocol/tools/protocol_config.py" ] && BOOTSTRAP_LINKS="$(PROTOCOL_REPO_ROOT="$TARGET" python3 "$TARGET/.protocol/tools/protocol_config.py" get worktree_links 2>/dev/null)"; then
+if [ -f "$TARGET/.protocol/tools/lib/protocol_config.py" ] && BOOTSTRAP_LINKS="$(PROTOCOL_REPO_ROOT="$TARGET" python3 "$TARGET/.protocol/tools/lib/protocol_config.py" get worktree_links 2>/dev/null)"; then
     if [ -z "$BOOTSTRAP_LINKS" ]; then
         BOOTSTRAP_LINKS=$'.venv\tmake verify 第一步就會死在 `.venv/bin/python: not found`（Makefile 用相對路徑）\nfrontend/node_modules\t前端那一半跑不起來，於是 make verify 只有後端有效'
     fi

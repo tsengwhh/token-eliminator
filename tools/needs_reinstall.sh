@@ -54,7 +54,7 @@ OVERRIDE_UPSTREAM="${1:-}"
 # 兩行紀錄：優先讀 git common dir 的鎖檔，沒有才讀舊位置 tools/.protocol-version
 # （`protocol_core.py lock-read`，issues/432）。
 VERSION_FILE="$HERE/.protocol-version"
-LOCK_TEXT="$(python3 "$HERE/protocol_core.py" lock-read "$PROTOCOL_REPO_ROOT" 2>/dev/null)"
+LOCK_TEXT="$(python3 "$HERE/internal/protocol_core.py" lock-read "$PROTOCOL_REPO_ROOT" 2>/dev/null)"
 if [ -z "$LOCK_TEXT" ]; then
     printf '答不出來：%s 不存在（沒裝過，或有人手抄過去）。\n' "$VERSION_FILE" >&2
     exit 3

@@ -19,7 +19,7 @@ description: 開票——把一件要做的事寫成實作端不必問就能做�
 
 1. 照上面的「先問要不要開」判準確認回報有可指名的代價。
 2. 在 session 的暫存目錄寫草稿：第 1 行 `Slug: <slug>`（`^[a-z0-9]+(-[a-z0-9]+)*$`）、第 2 行空行，之後是 Markdown 內文。
-   用 `## 前提查證` 寫消費者那邊親手看到的事實，標明 `python3 .protocol/tools/protocol_core.py lock-read .` 第 1 行的協定版本；不必寫 Decision，收件端會落 `needs-triage` 交裁決端裁。
+   用 `## 前提查證` 寫消費者那邊親手看到的事實，標明 `python3 .protocol/tools/internal/protocol_core.py lock-read .` 第 1 行的協定版本；不必寫 Decision，收件端會落 `needs-triage` 交裁決端裁。
    草稿不寫進任何 `.scratch/`，也不跑 `new_issue.sh`。
 3. 在消費者 repo 跑 `./.protocol/tools/report_upstream.sh <草稿檔>`，把成功印出的 issue URL 回報給使用者。
    exit 2 表示草稿或上游設定檢查失敗，尚未呼叫 `gh`；exit 3 表示回報失敗，錯誤會附草稿路徑。

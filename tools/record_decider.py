@@ -57,7 +57,7 @@ RATES_USD_PER_MTOK: dict[str, dict[str, float]] = {
 }
 
 
-#: `tools/repo_scope.py` is the one place this hash is computed
+#: `tools/lib/repo_scope.py` is the one place this hash is computed
 #: (`session-workflow/issues/172` -- this used to be a third, hand-written
 #: copy that drifted from the other two once already). `--repo` defaults to
 #: `Path.cwd()`, so running this from a worktree relies on `repo_scope_id`

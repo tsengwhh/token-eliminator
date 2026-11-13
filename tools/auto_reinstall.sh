@@ -53,7 +53,7 @@ if [ -n "$REASON" ]; then
     exit 0
 fi
 
-UPSTREAM_LINE="$("$PY" "$HERE/protocol_core.py" lock-read "$REPO" | sed -n '2p')"
+UPSTREAM_LINE="$("$PY" "$HERE/internal/protocol_core.py" lock-read "$REPO" | sed -n '2p')"
 UPSTREAM="${UPSTREAM_LINE#\# 上游：}"
 SHORT="$(git -C "$UPSTREAM" rev-parse --short HEAD)"
 
@@ -76,8 +76,8 @@ if [ -n "$AFTER_STATUS" ]; then
     fi
 fi
 # Use the newly mounted core: a legacy migration may have removed HERE.
-GC_TOOL="$REPO/.protocol/tools/protocol_core.py"
-[ -f "$GC_TOOL" ] || GC_TOOL="$HERE/protocol_core.py"
+GC_TOOL="$REPO/.protocol/tools/internal/protocol_core.py"
+[ -f "$GC_TOOL" ] || GC_TOOL="$HERE/internal/protocol_core.py"
 GC_OUT="$("$PY" "$GC_TOOL" gc)"
 [ -z "$GC_OUT" ] || printf '%s\n' "$GC_OUT"
 printf '已自動更新協定到 %s\n' "$SHORT"

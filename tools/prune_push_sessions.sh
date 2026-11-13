@@ -12,4 +12,4 @@ cd "$PROTOCOL_REPO_ROOT" || exit 1
 PY=.venv/bin/python
 [ -x "$PY" ] || PY=python3
 
-exec "$PY" "$PROTOCOL_CORE_ROOT/tools/prune_push_sessions.py" "$@"
+exec "$PY" "$PROTOCOL_CORE_ROOT/tools/internal/prune_push_sessions.py" "$@"

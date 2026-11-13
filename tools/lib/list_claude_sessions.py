@@ -19,7 +19,7 @@ so the display name has to be read from there, taking the last such record becau
 a session can be renamed repeatedly. Reading only the registry reports a stale
 auto-generated name and looks like nothing was ever renamed.
 
-Usage: python tools/list_claude_sessions.py
+Usage: python tools/lib/list_claude_sessions.py
 """
 
 from __future__ import annotations

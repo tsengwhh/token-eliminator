@@ -141,6 +141,9 @@ SESSION_ROLE=implementer claude
 在飛的棒有 `.no-commit` 標記時，看板顯示「⚠ N 分鐘沒 commit」；新 commit 會清除標記，之後再次超過門檻可再通知。
 監看程序隨 Claude 棒結束而收掉；牆鐘或停滯終止後沿用既有的 branch 續棒與失敗處理。
 
+本批內部工具（掃描器、版本快取、額度狀態與驗證鎖）位於 `.protocol/tools/internal/`；
+公開 CLI 與 wrapper 仍在 `.protocol/tools/`，已搬的 hook 位於 `.protocol/tools/hooks/`。
+
 ## 自己會跑、你不用叫的（hook）
 
 `kill_guard.sh`、`pipeline_guard.sh`、`push_suite_guard.sh`、`push_write_guard.sh`、`stop_gate.sh`、

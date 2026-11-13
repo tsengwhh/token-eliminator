@@ -75,7 +75,7 @@ Git common dir 找主樹的 `.protocol`；整條指令只執行工具一次，�
 
 ## 2. 在消費者 repo 裡更新
 
-在消費者執行 `python3 .protocol/tools/protocol_core.py lock-read .` 可讀到 SHA 與上游路徑，
+在消費者執行 `python3 .protocol/tools/internal/protocol_core.py lock-read .` 可讀到 SHA 與上游路徑，
 到該上游執行同一條 `./install.sh <consumer>` 即可切換掛載版本。上游的投放路徑有未提交變更時會拒絕安裝。
 消費者自己的 `.protocol.json`、`CLAUDE.md` 與票仍在消費者 repo。
 

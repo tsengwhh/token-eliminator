@@ -904,7 +904,7 @@ def push_token_runs() -> int:
 
 
 #: Twelve hex characters naming this repo's default lock/state directory
-#: (`session-workflow/issues/135`, porting `issues/96`). `tools/repo_scope.py`
+#: (`session-workflow/issues/135`, porting `issues/96`). `tools/lib/repo_scope.py`
 #: is the one place this hash is computed (`session-workflow/issues/172` --
 #: this used to be a second, hand-written copy that drifted from it once
 #: already); this is just the name `push_state_dir()` and `legs_tsv_path()`
