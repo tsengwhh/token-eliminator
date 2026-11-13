@@ -232,6 +232,20 @@ link_one() {  # link_one <source under REPO> <destination under WT> <what breaks
     fi
 }
 
+# A mounted consumer needs the same core in every worktree, independently of
+# consumer dependency links. Tracked entries (including this repo's -> .) are
+# already checked out by git and must never be replaced.
+if [ -e "$REPO/.protocol" ] && [ -L "$REPO/.protocol" ] &&
+   ! git -C "$REPO" ls-files --error-unmatch .protocol >/dev/null 2>&1; then
+    PROTOCOL_TARGET="$(readlink -f "$REPO/.protocol")"
+    if ln -sT "$PROTOCOL_TARGET" "$WT/.protocol"; then
+        STATUS_LINES+=("  ✓ .protocol -> $PROTOCOL_TARGET")
+    else
+        STATUS_LINES+=('  ✗ .protocol   symlink 建不起來')
+        MISSING_HARD=1
+    fi
+fi
+
 # `issues/94`: which paths a tree has to borrow from the main tree is the most
 # repo-specific thing in this file -- the Godot install needed `.venv` and
 # `.godot`. The pair below is the default and this repo runs it; a consumer sets

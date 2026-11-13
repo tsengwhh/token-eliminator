@@ -10,8 +10,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
 # 輸出契約：
 #   - `needs_reinstall.sh` 不是 exit 1（最新、或答不出來，含協定 repo 自己）
 #     → 什麼都不印、什麼都不做、exit 0。
-#   - exit 1 且三個條件全過（主樹乾淨、沒有在飛的棒、棒的狀態目錄讀得到）
-#     → 跑上游 `install.sh`，成功就 commit，印「已自動更新協定到 <短 SHA>」及要人處理的提示。
+#   - exit 1 且兩個條件全過（沒有在飛的棒、棒的狀態目錄讀得到）
+#     → 跑上游 `install.sh`，原本乾淨且留下變更才 commit，印「已自動更新協定到 <短 SHA>」及要人處理的提示。
 #   - 任一條件不過 → 印「協定落後上游」、那一行指令、再加一行哪個條件沒過；不裝。
 #   - `install.sh` 失敗 → 印它的輸出，不 commit，exit 非 0；不還原任何東西。
 #
@@ -29,25 +29,22 @@ STATUS=$?
 PY="$REPO/.venv/bin/python"
 [ -x "$PY" ] || PY=python3
 
+BEFORE_STATUS="$(git -C "$REPO" status --porcelain 2>/dev/null)"
 REASON=""
-if [ -n "$(git -C "$REPO" status --porcelain 2>/dev/null)" ]; then
-    REASON="主樹有未提交的改動，install.sh 會拒絕、也不該把它們混進協定 commit"
-else
-    "$PY" - "$REPO" <<'PYEOF'
+"$PY" - "$HERE" <<'PYEOF'
 import sys
-sys.path.insert(0, sys.argv[1] + '/tools')
+sys.path.insert(0, sys.argv[1])
 import board
 runs = board.push_runs()
 if runs is None:
     raise SystemExit(2)
 raise SystemExit(3 if any(run.in_flight for run in runs) else 0)
 PYEOF
-    case $? in
-        0) ;;
-        3) REASON="有棒在飛，裝到一半會新舊工具混用" ;;
-        *) REASON="棒的狀態目錄讀不到，不能確認沒有棒在飛" ;;
-    esac
-fi
+case $? in
+    0) ;;
+    3) REASON="有棒在飛，裝到一半會新舊工具混用" ;;
+    *) REASON="棒的狀態目錄讀不到，不能確認沒有棒在飛" ;;
+esac
 
 if [ -n "$REASON" ]; then
     echo "協定落後上游："
@@ -56,7 +53,7 @@ if [ -n "$REASON" ]; then
     exit 0
 fi
 
-UPSTREAM_LINE="$(sed -n '2p' "$HERE/.protocol-version")"
+UPSTREAM_LINE="$("$PY" "$HERE/protocol_core.py" lock-read "$REPO" | sed -n '2p')"
 UPSTREAM="${UPSTREAM_LINE#\# 上游：}"
 SHORT="$(git -C "$UPSTREAM" rev-parse --short HEAD)"
 
@@ -66,11 +63,23 @@ if ! OUT="$("$UPSTREAM/install.sh" "$REPO" 2>&1)"; then
     exit 1
 fi
 
-git -C "$REPO" add -A
-git -C "$REPO" commit -q -m "chore: reinstall protocol $SHORT" || {
-    echo "install.sh 成功但 commit 失敗" >&2
-    exit 1
-}
+AFTER_STATUS="$(git -C "$REPO" status --porcelain)"
+if [ -n "$AFTER_STATUS" ]; then
+    if [ -z "$BEFORE_STATUS" ]; then
+        git -C "$REPO" add -A
+        git -C "$REPO" commit -q -m "chore: reinstall protocol $SHORT" || {
+            echo "install.sh 成功但 commit 失敗" >&2
+            exit 1
+        }
+    else
+        printf '協定已更新，但遷移留下的變更沒有提交（主樹原本就有未提交的改動）：\n%s\n' "$AFTER_STATUS"
+    fi
+fi
+# Use the newly mounted core: a legacy migration may have removed HERE.
+GC_TOOL="$REPO/.protocol/tools/protocol_core.py"
+[ -f "$GC_TOOL" ] || GC_TOOL="$HERE/protocol_core.py"
+GC_OUT="$("$PY" "$GC_TOOL" gc)"
+[ -z "$GC_OUT" ] || printf '%s\n' "$GC_OUT"
 printf '已自動更新協定到 %s\n' "$SHORT"
 
 # 成功路徑只轉印要人處理的提示；一般同步輸出仍保持安靜。

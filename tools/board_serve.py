@@ -26,6 +26,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from protocol_roots import core_root  # noqa: E402
+CORE = core_root()
+
 import agy_quota  # noqa: E402
 import board_model  # noqa: E402
 import claude_quota  # noqa: E402
@@ -769,8 +772,16 @@ def _source_fingerprints() -> dict[Path, str]:
     return result
 
 
+def _mounted_entry() -> Path | None:
+    """Follow the consumer mount only when it moved from the loaded core."""
+    mount = board_model.REPO / '.protocol'
+    if mount.exists() and mount.resolve() != CORE:
+        return mount / 'tools' / Path(__file__).name
+    return None
+
+
 def _changed_sources(original: dict[Path, str]) -> list[str]:
-    changed = []
+    changed = ['.protocol'] if _mounted_entry() is not None else []
     for path, digest in original.items():
         try:
             if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
@@ -792,7 +803,7 @@ def _reexec(remaining: float, port: int) -> None:
         elif not arg.startswith(('--for=', '--port=')):
             args.append(arg)
     args.extend(['--port', str(port), '--for', str(remaining)])
-    os.execv(sys.executable, [sys.executable, str(Path(__file__).resolve()), *args])
+    os.execv(sys.executable, [sys.executable, str(_mounted_entry() or Path(__file__).resolve()), *args])
 
 
 def main() -> int:

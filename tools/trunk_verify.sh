@@ -32,7 +32,7 @@
 # command itself runs from inside the verify tree (in its own process group).
 set -uo pipefail
 
-TOOLS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TOOLS_DIR="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 # shellcheck source=repo_lock_scope.sh
 source "$TOOLS_DIR/repo_lock_scope.sh"
 
@@ -364,6 +364,11 @@ while true; do
     [ "$rc" -eq 6 ] && printf '（watch 繼續：下一輪會重讀 verified）\n'
     [ $(( SECONDS - START + INTERVAL )) -ge "$FOR" ] && break
     changed=()
+    ENTRY="$0"
+    if [ -e "$REPO/.protocol" ] && [ "$(readlink -f "$REPO/.protocol/tools")" != "$TOOLS_DIR" ]; then
+        changed+=(.protocol)
+        ENTRY="$REPO/.protocol/tools/trunk_verify.sh"
+    fi
     for i in "${!WATCHED[@]}"; do
         digest=$(sha256sum -- "${WATCHED[$i]}" 2>/dev/null) || continue
         digest=${digest%% *}
@@ -383,7 +388,7 @@ while true; do
         done
         printf 'trunk_verify: 原始檔變了，重新載入（%s）\n' "${changed[*]}"
         exec 9>&-  # Release the old open-file lock before the new process acquires it.
-        exec "$0" "${args[@]}" --for "$remaining"
+        exec "$ENTRY" "${args[@]}" --for "$remaining"
     fi
     sleep "$INTERVAL"
 done

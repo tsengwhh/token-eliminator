@@ -67,11 +67,11 @@ Claude hook 指令以 [settings-hooks.json](settings-hooks.json) 為準。安裝
 `bash tools/<工具>.sh`、`bash .protocol/tools/<工具>.sh` 與帶前綴的指令，原地升級為現行寫法，
 保留消費者的 matcher 與 timeout；更新時直接重跑安裝器。
 
-消費者 worktree 的 `.protocol` 由每條 hook 的前綴補上，不靠 `.worktreeinclude`。
-連結指向主樹的 `.protocol`，主樹換版後 worktree 會跟著換。
-維護 hook 時，每條指令都保留共同前綴：session 中途進入 worktree 也需要守衛；
-補連結後以 `;` 接工具呼叫，讓並行補連結失敗的一方仍執行工具。
-協定 repo 的 `.claude/settings.json` 要同步 hooks 範本，因為安裝器拒絕投放到自己。
+`new_worktree.sh` 會把主樹未追蹤的 `.protocol` 掛載連結帶入新 worktree，
+指向建立當時的同一個絕對版本目錄；協定 repo 已追蹤的 `.protocol -> .` 由 Git 簽出。
+Claude 內建 worktree 沒有這個連結時，hook 先選 cwd 的 `.protocol`，不存在才從
+Git common dir 找主樹的 `.protocol`；整條指令只執行工具一次，保留 exit 2 的擋下語意。
+協定 repo 的 `.claude/settings.json` 同步 hooks 範本，因為安裝器拒絕投放到自己。
 
 ## 2. 在消費者 repo 裡更新
 
@@ -81,7 +81,20 @@ Claude hook 指令以 [settings-hooks.json](settings-hooks.json) 為準。安裝
 
 掛載版工具在未指定 `PROTOCOL_REPO_ROOT` 時從 cwd 的 Git repo 尋找消費者；
 不在 Git repo 內會 exit 2 並說明無法判定服務對象。跨目錄呼叫可明確設定 `PROTOCOL_REPO_ROOT`。
-此階段請用上述手動更新指令。
+`auto_reinstall.sh` 發現落後上游、沒有在飛的 PUSH 棒且棒的狀態目錄可讀時，
+會自動執行安裝器切換掛載點與版本鎖；消費者主樹有未提交改動也可更新。
+更新前主樹乾淨、更新後有變更時才以 `chore: reinstall protocol <short>` 提交一次
+（正常掛載更新不產生 Git 變更；第一次從複製模式遷移會產生）。原本不乾淨則不提交，
+列出留下的變更讓消費者處理。成功後執行 `protocol_core.py gc`，有刪除才轉印輸出；
+GC 保留最新兩版、有消費者釘選或有行程在用的版本。
+
+`push_driver`、`board_serve`、`trunk_verify` 在原有檢查週期偵測主樹 `.protocol` 指向改變，
+等手上子行程結束後從新掛載點重新執行，保留原本的截止時間。
+`decider_loop`、`telegram_watch`、`import_issues` 沒有自動重新載入，繼續用原版本，
+直到 `SERVICES_FOR` 期滿或手動重啟；舊目錄由 GC 的行程使用檢查保護。
+
+已知風險：`gc` 不拿 materialize 的鎖；跨消費者同時 materialize 與 `gc` 可能競爭
+（含 `.<sha>.xxx` 暫存目錄被算進版本）。目前接受現況，尚未造成可指名的代價，不開票。
 
 ## 3. 裝完後設定消費者 repo
 
