@@ -3,7 +3,7 @@
 """Print the test files worth running beyond what a leg named itself, one per
 line, sorted and de-duplicated (`session-workflow/issues/278`).
 
-Two rules, both plain text matching -- no import graph, no coverage:
+Three rules, all plain text matching -- no import graph, no coverage:
 
 1. **File name.** Every file changed in `base...head` outside `tests/` and
    `.scratch/` contributes its stem for code files (`.py`, `.sh`, no suffix),
@@ -13,6 +13,9 @@ Two rules, both plain text matching -- no import graph, no coverage:
 2. **Added file.** An *added* file also pulls in the inventory-style tests that
    scan a whole directory -- they name no module, so rule 1 cannot see them.
    The lists below are literal on purpose: adding an entry is a new ruling.
+3. **Changed file.** An *added or modified* file pulls in directory guards
+   listed in `CHANGED_FILE_TESTS`. Deleted files do not trigger this rule.
+   As with rule 2, adding an entry is a new ruling.
 
 Three dots: only what `head` changed since it forked from `base`.
 """
@@ -66,6 +69,10 @@ ADDED_FILE_TESTS: dict[str, tuple[str, ...]] = {
     'docs/agents/': ('test_docs_agents_heading_counts.py',),  # mount-literal
 }
 
+CHANGED_FILE_TESTS: dict[str, tuple[str, ...]] = {
+    'docs/agents/': ('test_protocol_mount_paths.py',),
+}
+
 
 def changed(base: str, head: str, root: Path = ROOT) -> list[tuple[str, str]]:
     out = subprocess.run(
@@ -107,6 +114,10 @@ def related_changes(rows: list[tuple[str, str]], root: Path = ROOT) -> list[str]
                     found.add(f'tests/{test.name}')
         if status == 'A':
             for prefix, names in ADDED_FILE_TESTS.items():
+                if path.startswith(prefix):
+                    found.update(f'{TESTS_DIR}/{n}' for n in names if (root / TESTS_DIR / n).is_file())
+        if status in ('A', 'M'):
+            for prefix, names in CHANGED_FILE_TESTS.items():
                 if path.startswith(prefix):
                     found.update(f'{TESTS_DIR}/{n}' for n in names if (root / TESTS_DIR / n).is_file())
     return sorted(found)
