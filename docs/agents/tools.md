@@ -58,9 +58,15 @@
 `repo_root()` 以非空的 `PROTOCOL_REPO_ROOT` 經 `Path.resolve()` 後為準；未設或空字串時，core root 有 `.protocol-core` 標記（掛載的版本目錄）
 就取 cwd 的 `git rev-parse --show-toplevel`，不在 git repo 裡 exit 2；沒有標記（協定 repo 本身）回傳 `core_root()`。
 所以在消費者執行協定工具時，cwd 要在那個 repo 裡；shell 端 `protocol_roots.sh` 的 `PROTOCOL_REPO_ROOT` 預設值同一條規則。
-需要 tools 內 import 的 Python 入口由 `Path(__file__).resolve()` 向上找最近的 tools 目錄，將 `.protocol/tools/`、`.protocol/tools/lib/`、`.protocol/tools/internal/` 加入 `sys.path`；不依賴 cwd 或 PYTHONPATH。
+需要 tools 內 import 的 Python 入口，在第一個 tools 內 import 前放置 `Tool import bootstrap` 區塊，由 `Path(__file__).resolve()` 向上找最近的 tools 目錄，將 `.protocol/tools/`、`.protocol/tools/lib/`、`.protocol/tools/internal/` 加入 `sys.path`；不依賴 cwd 或 PYTHONPATH。`tests/test_tools_bootstrap.py` 檢查入口在四種目錄、外部 cwd 與 Python `-I` 下的搜尋路徑。
 
-遷移順序為 449 準備 bootstrap／fixture／精確未搬清單，474 搬 internal 與資料檔，475 搬基礎 lib，476 搬工作流 lib，477 最後同步搬 roots 並改根定位層數。每批搬檔與現行引用一起提交；過渡清單只接受仍在 tools 頂層的具名檔案，不豁免新增檔，也不留相容 symlink。`protocol_config.py`、`related_tests.py` 保留 import 與直接執行兩種介面。
+### 工具的 fixture 與隔離入口檢查
+
+在協定 repo 的測試中複製工具，用 `tests/toolfiles.py` 的 `copy_tool(name, tools_dir)`；只取得目標路徑用 `tool_path(name, base)`。helper 依真實來源保留相對目錄，缺檔或同名衝突會失敗；fixture 仍須補齊執行所需依賴。其行為由 `tests/test_toolfiles.py` 覆蓋。
+
+新增頂層 CLI 時，同步在 `tests/test_tools_cli_isolation.py` 登記經查證無副作用的 probe 參數及預期 exit code；只有確認先解析 help 才執行動作的入口才放進 `HELP_ENTRIES`。該測試以隔離的 core、消費者與狀態目錄，在外部 cwd、無 PYTHONPATH 下執行；Python 入口另用 `-I`。未知或過時的 probe 由完整性斷言擋住。
+
+搬動工具時，每批搬檔與現行引用一起提交，並同步移除 `tests/test_tools_layout_follows_role.py` 的已搬 `UNMOVED` 項目；過渡清單只接受仍在 tools 頂層的具名檔案，不豁免新增檔，也不留相容 symlink。分批遷移的順序與範圍依各票 Decision。
 
 ## 你要知道現在是什麼狀況
 
