@@ -34,6 +34,7 @@ tools/close_ticket.py
 tools/close_ticket.sh
 tools/codex_catalog.py
 tools/codex_quota.py
+tools/codex_session.py
 tools/codex_stop_dispatch.sh
 tools/context_profile.py
 tools/dead_tool_scan.py

@@ -781,12 +781,37 @@ def decider_turn_samples(limit: int = 6) -> list[dict]:
                   reverse=True)[:max(0, limit)]
 
 
+def decider_in_flight(runtime: Path, repo: Path, now: float) -> list[dict]:
+    """Decider turns and closes running now: `turns/*.running` markers whose flock is held (issues/461)."""
+    directory = runtime / f'claude-decider-loop-{repo_scope.repo_scope_id(repo)}' / 'turns'
+    try:
+        markers = sorted(directory.glob('*.running'))
+    except OSError:
+        return []
+    found = []
+    for marker in markers:
+        if not _lock_is_held(marker):
+            continue
+        try:
+            fields = dict(f.split('=', 1) for f in marker.read_text(encoding='utf-8').rstrip('\n').split('\t') if '=' in f)
+        except (OSError, ValueError):
+            continue
+        try:
+            minutes = max(0, int((now - datetime.fromisoformat(fields['started']).timestamp()) // 60))
+        except (KeyError, ValueError):
+            minutes = None
+        found.append({'ticket': fields.get('ticket', ''), 'agent': fields.get('agent', ''),
+                      'action': fields.get('action', ''), 'minutes': minutes})
+    return found
+
+
 def decider_loop_facts(*, repo: Path = REPO, runtime: Path | None = None) -> dict:
     """Probe the loop's singleton lock, using the same runtime scope as the loop."""
     runtime = runtime or Path(os.environ.get('XDG_RUNTIME_DIR') or '/tmp')
     lock = runtime / f'claude-decider-loop-{repo_scope.repo_scope_id(repo)}' / 'loop.lock'
     turns = decider_turn_samples()
-    facts = {'running': _lock_is_held(lock), 'turns': turns}
+    facts = {'running': _lock_is_held(lock), 'turns': turns,
+             'in_flight': decider_in_flight(runtime, repo, time.time())}
     if not turns and os.environ.get('DECIDER_LOOP_AGENT'):
         facts['agent'] = os.environ['DECIDER_LOOP_AGENT']
     return facts
@@ -1079,7 +1104,9 @@ def push_runs() -> list[PushRun] | None:
             agent=record.agent if record else '',
             record_found=record is not None,
             ended_cleanly=record.ended_cleanly if record else False,
-            model=model_display(record, holders_alive=bool(holders)) if record else None,
+            model=model_display(record, holders_alive=bool(holders),
+                                stream=directory / (record.run_id.translate(str.maketrans('/.', '--')) + '.jsonl')
+                                if record.run_id else None) if record else None,
             progress=(_no_commit_progress(directory, record.run_id)
                       or (_codex_progress(directory / (record.run_id.translate(str.maketrans('/.', '--')) + '.jsonl'))
                           if record.agent == 'codex' else None)
@@ -1477,10 +1504,16 @@ def transcript_model(session: str) -> str | None:
     return None
 
 
-def model_display(record: 'PushRecord', holders_alive: bool) -> str | None:
+def model_display(record: 'PushRecord', holders_alive: bool, *, stream: Path | None = None) -> str | None:
     """The one model string both `board.py` and `board_serve` show for a run."""
     if record.model_usage:
         shown = format_model_usage(record.model_usage)
+        if shown:
+            return shown
+    if record.agent == 'codex' and stream is not None:
+        from codex_session import thread_id, rollout_model
+        session = thread_id(stream)
+        shown = rollout_model(session) if session else None
         if shown:
             return shown
     if holders_alive and record.session:

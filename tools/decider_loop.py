@@ -15,6 +15,7 @@ local to this process.
 from __future__ import annotations
 
 import argparse
+import contextlib
 from datetime import datetime
 import fcntl
 import hashlib
@@ -43,6 +44,28 @@ INFO_RECHECK_SECONDS = 1800
 
 def runtime_dir() -> Path:
     return Path(os.environ.get('XDG_RUNTIME_DIR') or '/tmp') / f'claude-decider-loop-{repo_scope_id(REPO)}'
+
+
+@contextlib.contextmanager
+def in_flight_marker(ticket: str):
+    """`turns/<id>.running`, flock-held for the duration; the board reads only held ones (issues/461)."""
+    directory = runtime_dir() / 'turns'
+    path = directory / f'close-{os.getpid()}-{time.time_ns()}.running'
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        handle = open(path, 'w')
+    except OSError:
+        yield
+        return
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        started = datetime.now().astimezone().isoformat(timespec='seconds')
+        handle.write(f'started={started}\tagent=script\taction=關票\tticket={ticket}\tevent=\n')
+        handle.flush()
+        yield
+    finally:
+        path.unlink(missing_ok=True)
+        handle.close()
 
 
 HANDBACK_BOUNDARY = (
@@ -287,7 +310,8 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
             close_bin = os.environ.get('DECIDER_LOOP_CLOSE_BIN') or str(CORE / 'tools/close_reproduced.py')  # mount-literal
             fingerprint = _close_fingerprint(ticket)
             attempted_at = time.monotonic()
-            result = subprocess.run([close_bin, ticket], cwd=REPO, capture_output=True, text=True)
+            with in_flight_marker(ticket):
+                result = subprocess.run([close_bin, ticket], cwd=REPO, capture_output=True, text=True)
             record_close(ticket, result.returncode)
             if result.returncode == 3:
                 print(f'關票 {ticket}：可重試（主樹不乾淨或尚未 verified），下一輪再試', flush=True)

@@ -125,6 +125,7 @@ from board_model import (  # noqa: E402,F401  -- re-export: `board.X` keeps work
     seize_samples,
     decider_turn_samples,
     decider_loop_facts,
+    decider_in_flight,
     _legacy_ticket,
     _dispatch_agents,
     push_cost_samples,
@@ -468,10 +469,20 @@ def dirty_worktree_lines(dirty: list['unmerged_work.DirtyWorktree'] | None) -> l
     return lines
 
 
+def _ticket_key(rel: str) -> str:
+    return rel.removeprefix('.scratch/')
+
+
+def _minutes_text(minutes: int | None) -> str:
+    return '? 分' if minutes is None else f'{minutes} 分'
+
+
 def render(tickets: list[Ticket], runs: list['PushRun'] | None, *, show_all: bool,
            unmerged: list['unmerged_work.UnmergedCommit'] | None = None,
            dirty: list['unmerged_work.DirtyWorktree'] | None = None,
-           status_labels: dict[str, str] | None = None) -> list[str]:
+           status_labels: dict[str, str] | None = None,
+           decider_busy: list[dict] | None = None) -> list[str]:
+    busy_by_ticket = {_ticket_key(d['ticket']): d for d in decider_busy or []}
     if status_labels is None:
         status_labels = ticket_status_labels(tickets, runs, dispatch_plan(tickets, runs, repo=REPO))
     shown = tickets if show_all else [t for t in tickets if not t.closed]
@@ -532,6 +543,9 @@ def render(tickets: list[Ticket], runs: list['PushRun'] | None, *, show_all: boo
                     branch_lines = unmerged_branch_note(stray)
                     note += f'  {branch_lines[0]}'
                     extra_lines = branch_lines[1:]
+            busy = busy_by_ticket.get(_ticket_key(ticket.rel))
+            if busy:
+                note += f"  ⚙ 裁決端處理中（{busy['agent']}，{_minutes_text(busy['minutes'])}）"
             lines.append(f'  {_pad(status_labels[ticket.rel], status_width)}  '
                          f'{_pad(ticket.stage_text, stage_width)}  '
                          f'{_pad(ticket.owner_text, owner_width)}  '
@@ -873,6 +887,8 @@ def trunk_lines(repo: Path = REPO, *, now: float, runtime: Path | None = None,
 def decider_loop_lines(facts: dict) -> list[str]:
     """The loop lock and recent turn outcomes, shared by both terminal views."""
     lines = ['', '裁決 loop', '  loop：' + ('在跑' if facts['running'] else '沒在跑')]
+    lines += [f"  在跑：{d['action']} {d['ticket']} · {d['agent']} · {_minutes_text(d['minutes'])}"
+              for d in facts.get('in_flight', [])]
     lines += [f"  {t['time']} {t['agent']} exit={t['exit']} wall={t['wall']}s {t['event']}"
               for t in facts['turns']]
     if not facts['turns']:
@@ -1212,6 +1228,7 @@ def main() -> int:
         return 0
     print(summary_line(snap, color=use_color(isatty=isatty, env=os.environ)))
     print('\n'.join(render(tickets, runs, show_all=args.all, unmerged=unmerged, dirty=dirty,
+                           decider_busy=snap['decider_loop']['in_flight'],
                            status_labels={t['ticket']: t['status'] for t in snap['open']}
                            | {t.rel: t.status_text for t in tickets if t.closed})))
     # PUSH last, because it is the newest actor and the ticket section above

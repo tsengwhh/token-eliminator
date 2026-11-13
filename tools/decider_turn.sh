@@ -32,6 +32,22 @@ RUN_ID="decider-turn-$(date +%Y%m%dT%H%M%S)-$$"
 RESULT=0
 SESSION_UUID=''
 OUTPUT=''
+PROBE=''
+# In-flight marker (issues/461): the flock on fd 8 is what the board trusts, so a SIGKILLed turn leaves no ghost.
+MARKER_DIR="${XDG_RUNTIME_DIR:-/tmp}/claude-decider-loop-$(repo_scope_id "$REPO")/turns"
+MARKER="$MARKER_DIR/$RUN_ID.running"
+cleanup() { rm -f -- "$MARKER" ${PROBE:+"$PROBE"} ${OUTPUT:+"$OUTPUT"}; }
+trap cleanup EXIT
+MARKER_TICKET="$(sed -n '/^票：/{s/^票：[[:space:]]*//p;q;}' <<< "$EVENT")"
+MARKER_TICKET="${MARKER_TICKET//[$'\t\r\n']/ }"
+MARKER_EVENT="$(basename -- "$EVENT_FILE")"
+MARKER_ACTION=裁決
+[[ "$MARKER_EVENT" != close-* ]] || MARKER_ACTION=關票
+if mkdir -p "$MARKER_DIR" 2>/dev/null && { exec 8>"$MARKER"; } 2>/dev/null; then
+    flock -n 8 || true
+    printf 'started=%s\tagent=%s\taction=%s\tticket=%s\tevent=%s\n' \
+        "$(date -Is)" "$AGENT" "$MARKER_ACTION" "$MARKER_TICKET" "$MARKER_EVENT" >&8
+fi
 if [ "$AGENT" = claude ]; then
     SESSION_UUID="$(python3 -c 'import uuid; print(uuid.uuid4())')"
     SESSION_ROLE=decider DECIDER_TURN=1 DECIDER_AGENT=claude \
@@ -46,7 +62,6 @@ else
     PROBE="$(mktemp)"
     rm -f "$PROBE"
     OUTPUT="$(mktemp)"
-    trap 'rm -f "$PROBE" "$OUTPUT"' EXIT
     SESSION_ROLE=decider DECIDER_TURN=1 DECIDER_AGENT=codex DECIDER_TURN_PROBE="$PROBE" \
         timeout "${DECIDER_TURN_WALL_SECONDS:-900}" \
         "${CODEX_BIN:-codex}" exec --json -C "$REPO" \

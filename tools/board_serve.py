@@ -440,7 +440,7 @@ function columnOf(status, stage) {
   return /^等 .* 落地$/.test(status) ? KANBAN_COLUMNS[0] : status;
 }
 function ticketKey(rel) { return String(rel).replace(/^\.scratch\//, ''); }
-function kanbanCard(t, leg, label, dispatchable) {
+function kanbanCard(t, leg, label, dispatchable, decide) {
   const card = el('div', 'card');
   if (t.status !== label) card.appendChild(el('span', 'chip', t.status));
   card.appendChild(el('div', 'cardnum', '#' + shortTicket(t.ticket)));
@@ -462,6 +462,12 @@ function kanbanCard(t, leg, label, dispatchable) {
     if (leg.progress) run.appendChild(el('div', 'progress', leg.progress));
     card.appendChild(run);
   }
+  if (decide) {
+    const run = el('div', 'running');
+    run.appendChild(el('b', '', '● 裁決中 · 已跑 ' + (decide.minutes === null ? '?' : decide.minutes) + ' 分'));
+    run.appendChild(el('div', '', (decide.agent || '—') + ' · ' + decide.action));
+    card.appendChild(run);
+  }
   return card;
 }
 function renderKanban(snap) {
@@ -474,6 +480,8 @@ function renderKanban(snap) {
   });
   const running = {};
   snap.in_flight.forEach((leg) => { running[ticketKey(leg.ticket)] = leg; });
+  const deciding = {};
+  (snap.decider_loop.in_flight || []).forEach((d) => { deciding[ticketKey(d.ticket)] = d; });
   const kanban = $('kanban');
   kanban.replaceChildren();
   names.forEach((name) => {
@@ -484,7 +492,7 @@ function renderKanban(snap) {
     head.appendChild(el('span', 'count', String(tickets.length)));
     col.appendChild(head);
     if (!tickets.length) col.appendChild(el('div', 'empty', '（空）'));
-    tickets.forEach((t) => col.appendChild(kanbanCard(t, running[ticketKey(t.ticket)], name, snap.dispatchable)));
+    tickets.forEach((t) => col.appendChild(kanbanCard(t, running[ticketKey(t.ticket)], name, snap.dispatchable, deciding[ticketKey(t.ticket)])));
     kanban.appendChild(col);
   });
 }
@@ -574,6 +582,7 @@ function render(snap) {
   const maybe = snap.dispatchable.uncertain.length;
   pills.appendChild(el('span', 'pill', '可派 ' + snap.dispatchable.ok.length + (maybe ? '（' + maybe + ' 缺 Touches 不派）' : '') + Object.entries(snap.paused_agents || {}).map(([a, t]) => '（' + (a === '*' ? '全部' : a) + ' 停派到 ' + new Date(t * 1000).toTimeString().slice(0, 5) + '：用量上限）').join('')));
   pills.appendChild(el('span', 'pill' + (snap.decider_inbox.length ? ' amber' : ''), '等你裁 ' + snap.decider_inbox.length));
+  if ((snap.decider_loop.in_flight || []).length) pills.appendChild(el('span', 'pill', '裁決中 ' + snap.decider_loop.in_flight.length));
   const latest = snap.decider_loop.turns[0];
   const deciderText = snap.decider_loop.running
     ? '裁決 ' + (latest ? latest.agent : (snap.decider_loop.agent || '—')) + (latest ? ' · ' + ago(latest.time) : '')

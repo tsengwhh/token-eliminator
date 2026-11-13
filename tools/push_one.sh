@@ -1226,7 +1226,7 @@ record_finished() {  # record_finished <exit> <wall seconds> <json file> [termin
     local session_id_file
     session_id_file="$(mktemp 2>/dev/null || printf '%s' "$STATE_DIR/.sid.$$")"
     local fields
-    fields="$("$PY" - "$3" "$model_hint" "$session_id_file" "$AGENT" "$1" <<'PYEOF' 2>/dev/null || true
+    fields="$("$PY" - "$3" "$model_hint" "$session_id_file" "$AGENT" "$1" "$PROTOCOL_CORE_ROOT/tools" <<'PYEOF' 2>/dev/null || true
 import json, sys
 payload = {}
 try:
@@ -1294,6 +1294,14 @@ if len(sys.argv) > 4 and sys.argv[4] == 'claude' and isinstance(model_usage, dic
 # `issues/446`: what each model cost, biggest first, so the board can name the
 # model that did the work and show the rest as a share. Key order is not stable.
 model_usage_field = ''
+if sys.argv[4] == 'codex':
+    from pathlib import Path
+    sys.path.insert(0, sys.argv[-1])
+    from codex_session import thread_id, rollout_model
+    session = thread_id(Path(sys.argv[1]))
+    actual = rollout_model(session) if session else None
+    if actual:
+        model_usage_field = f'{actual}:?'
 if len(sys.argv) > 4 and sys.argv[4] == 'claude' and isinstance(model_usage, dict):
     def _cost(entry):
         value = entry.get('costUSD') if isinstance(entry, dict) else None
