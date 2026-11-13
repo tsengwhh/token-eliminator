@@ -9,14 +9,13 @@ protocol is mounted elsewhere, that path names the protocol, not the repo, and
 `.scratch/`, `.protocol.json`, `CLAUDE.md` and `.git` are all looked up in the
 wrong place.
 
-`core_root()` is for `tools/`, `docs/agents/`, `.claude/agents/`, `MANIFEST`,
-`install.sh`. `repo_root()` is for everything else. With `PROTOCOL_REPO_ROOT`
-unset the two are the same directory, which is the only case that exists today.
-
-Deliberately reads no cwd and runs no git: an "auto-detect" here would be a
-silent wrong answer in precisely the layout this exists for.
+`core_root()` pins code to a version. Marked version directories discover the
+consumer from cwd; explicit overrides always win. Unmarked checkouts keep the
+historical core-root default.
 """
 import os
+import subprocess
+import sys
 from pathlib import Path
 
 
@@ -28,4 +27,12 @@ def repo_root() -> Path:
     override = os.environ.get('PROTOCOL_REPO_ROOT')
     if override:
         return Path(override).resolve()
-    return core_root()
+    core = core_root()
+    if (core / '.protocol-core').is_file():
+        result = subprocess.run(['git', '-C', os.getcwd(), 'rev-parse', '--show-toplevel'],
+                                capture_output=True, text=True)
+        if result.returncode != 0:
+            print('不在任何 git repo 裡，協定不知道要服務哪個 repo', file=sys.stderr)
+            raise SystemExit(2)
+        return Path(result.stdout.strip()).resolve()
+    return core

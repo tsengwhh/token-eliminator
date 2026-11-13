@@ -235,11 +235,12 @@ POST_MERGE_RETRIES=3
 # AND committed; any other outcome returns 1 with the conflict left untouched.
 resolve_queue_only_conflict() {  # resolve_queue_only_conflict <worktree>
     local WT="$1" UNMERGED
+    local WT_CORE="$(protocol_companion_root "$WT")"
     UNMERGED="$(git -C "$WT" diff --name-only --diff-filter=U)"
     [ "$UNMERGED" = '.scratch/QUEUE.md' ] || return 1
     python3 "$TOOLS_DIR/queue_merge.py" "$WT/.scratch/QUEUE.md" "$WT" || return 1
-    [ -f "$WT/tools/check_queue.py" ] || return 1
-    PROTOCOL_REPO_ROOT="$WT" python3 "$WT/tools/check_queue.py" --rows-only || return 1
+    [ -f "$WT_CORE/tools/check_queue.py" ] || return 1
+    PROTOCOL_REPO_ROOT="$WT" python3 "$WT_CORE/tools/check_queue.py" --rows-only || return 1
     git -C "$WT" add .scratch/QUEUE.md || return 1
     git -C "$WT" commit --no-edit || return 1
     printf 'QUEUE.md 列衝突已自動解\n'
@@ -249,8 +250,9 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
     local arg="$1"; shift
     local -a TEST_CMD=()
     if [ "${1:-}" = '--' ]; then shift; TEST_CMD=("$@"); fi
-    local WT COMMON REPO BRANCH DIRTY
+    local WT COMMON REPO BRANCH DIRTY WT_CORE
     WT="$(resolve_worktree "$arg")"
+    WT_CORE="$(protocol_companion_root "$WT")"
     COMMON="$(git -C "$WT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" \
         || die "問不出主樹的位置：$WT"
     REPO="$(dirname "$COMMON")"
@@ -332,9 +334,9 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
         # side is right is a judgment. Skipped when the consumer has no
         # check_queue.py, and for branches that did not touch `.scratch/`.
         if git -c core.quotepath=off -C "$WT" diff --name-only "$MASTER_SHA...HEAD" | grep -q '^\.scratch/'; then
-            if [ -f "$WT/tools/check_queue.py" ]; then
+            if [ -f "$WT_CORE/tools/check_queue.py" ]; then
                 printf '\n== check_queue.py --rows-only（在 %s）==\n' "$WT"
-                if ! PROTOCOL_REPO_ROOT="$WT" python3 "$WT/tools/check_queue.py" --rows-only; then
+                if ! PROTOCOL_REPO_ROOT="$WT" python3 "$WT_CORE/tools/check_queue.py" --rows-only; then
                     printf '\n票頭與 QUEUE.md 不一致：merge commit 留著，master 沒動，不自動 --fix。\n' >&2
                     exit 16
                 fi
@@ -347,8 +349,8 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
         # the merged worktree so the check list is the one master carries, and
         # rerun on every retry. Same exit as a failing covering command.
         local FAST_CHECKS='' CHECK
-        if [ -f "$WT/tools/protocol_config.py" ]; then
-            FAST_CHECKS="$(PROTOCOL_REPO_ROOT="$WT" python3 "$WT/tools/protocol_config.py" get premerge_fast_checks)" \
+        if [ -f "$WT_CORE/tools/protocol_config.py" ]; then
+            FAST_CHECKS="$(PROTOCOL_REPO_ROOT="$WT" python3 "$WT_CORE/tools/protocol_config.py" get premerge_fast_checks)" \
                 || die "protocol 設定檔無法讀取（premerge_fast_checks）。"
         fi
         while IFS= read -r CHECK; do
@@ -382,13 +384,13 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
         done
         if [ "$SKIP_TESTS" -eq 1 ]; then
             :
-        elif [ -f "$WT/tools/related_tests.py" ] && [ -d "$WT/tests" ] \
+        elif [ -f "$WT_CORE/tools/related_tests.py" ] && [ -d "$WT/tests" ] \
                 && "$RPY" -c 'import pytest' >/dev/null 2>&1; then
             local RELATED REL_FILES=() REL T
-            if ! ( cd "$WT" && PROTOCOL_REPO_ROOT="$WT" python3 tools/related_tests.py --enabled ); then  # mount-literal
+            if ! ( cd "$WT" && PROTOCOL_REPO_ROOT="$WT" python3 "$WT_CORE/tools/related_tests.py" --enabled ); then  # mount-literal
                 printf '\n（premerge_related_tests 設為 false，略過相關測試）\n'
             else
-                RELATED="$(PROTOCOL_REPO_ROOT="$WT" python3 "$WT/tools/related_tests.py" "$MASTER_SHA" HEAD)" \
+                RELATED="$(PROTOCOL_REPO_ROOT="$WT" python3 "$WT_CORE/tools/related_tests.py" "$MASTER_SHA" HEAD)" \
                     || die "related_tests.py 失敗：$WT"
                 while IFS= read -r REL; do
                     [ -n "$REL" ] || continue

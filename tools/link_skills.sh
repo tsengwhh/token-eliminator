@@ -17,7 +17,7 @@ AGENT_DIRS=(
 [ "$#" -le 1 ] || { echo "usage: link_skills.sh [<repo>]" >&2; exit 2; }
 REPO="${1:-$PROTOCOL_REPO_ROOT}"
 # An explicit <repo> carries its own skills; with no argument they come from the core.
-SKILLS_SRC="${1:+$REPO}"; SKILLS_SRC="${SKILLS_SRC:-$PROTOCOL_CORE_ROOT}"
+SKILLS_SRC="${1:+$REPO/.protocol}"; SKILLS_SRC="${SKILLS_SRC:-$PROTOCOL_CORE_ROOT}"
 [ -d "$REPO" ] || { echo "repo 不存在：$REPO" >&2; exit 2; }
 
 CONFLICT=0
@@ -30,9 +30,12 @@ for skill_md in "$SKILLS_SRC"/docs/agents/skills/*/SKILL.md; do
         up=""
         IFS=/ read -ra parts <<< "$dir"
         for _ in "${parts[@]}"; do up="../$up"; done
-        target="${up}docs/agents/skills/$name"
+        target="${up}.protocol/docs/agents/skills/$name"
         if [ -L "$link" ] && [ "$(readlink "$link")" = "$target" ]; then
             continue
+        elif [ -L "$link" ] && [ "$(readlink "$link")" = "${up}docs/agents/skills/$name" ]; then
+            ln -sfn "$target" "$link" || exit 1
+            printf '更新 %s/%s\n' "$dir" "$name"
         elif [ -e "$link" ] || [ -L "$link" ]; then
             printf '略過 %s/%s：已存在，不是指向 .protocol/docs/agents/skills/%s 的連結\n' "$dir" "$name" "$name"
             CONFLICT=1

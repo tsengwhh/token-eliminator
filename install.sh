@@ -5,19 +5,8 @@
 #   ./install.sh /path/to/consumer            # install or update
 #   ./install.sh /path/to/consumer --dry-run  # print what would change, touch nothing
 #
-# What this is FOR: making an update a *copy*, not a *comparison*. Before
-# `protocol_config.py` existed, a consumer had to edit eight tool files to
-# name its own paths, so every `cp -r tools/` washed those edits out and
-# every update meant diffing which lines had been changed by hand.
-# The consumer now writes one `.protocol.json` and this script overwrites
-# everything else without asking.
-#
-# What this is NOT: a package manager. There is no dependency resolution and
-# no uninstall. `git -C <consumer> checkout -- tools/` is the undo, which is
-# also why this refuses to run against a consumer with uncommitted changes
-# under the paths it is about to overwrite -- without that check the undo
-# would take the consumer's own uncommitted work with it, and this repo has
-# already paid for one restore command that destroyed what it was restoring.
+# Materialize the pinned MANIFEST in a shared cache, then mount it into a
+# consumer. Migration deletes only files proven identical to its old version.
 
 set -uo pipefail
 
@@ -40,8 +29,8 @@ done
 [ -n "$TARGET" ] || die "用法：$0 <消費者 repo 的路徑> [--dry-run]"
 [ -d "$TARGET" ] || die "找不到目錄：$TARGET"
 TARGET="$(cd "$TARGET" && pwd)"
-[ "$TARGET" != "$HERE" ] || die "目標就是協定 repo 自己。這支腳本是投放到別人身上的。"
-[ -d "$TARGET/.git" ] || die "$TARGET 不是 git repo。投放的 undo 是 git checkout，沒有 git 就沒有 undo。補救：git init -b master && git add -A && git commit -m init"
+[ "$TARGET" != "$HERE" ] || die "目標就是協定 repo 自己。這支腳本是掛載到消費者 repo 的。"
+[ -d "$TARGET/.git" ] || die "$TARGET 不是 git repo。掛載需要 Git 版本鎖。補救：git init -b master && git add -A && git commit -m init"
 
 # ---- 執行期依賴：缺什麼一次列完，目標端一個位元組都不動（issues/247）------------
 # 缺 `flock` 以前照樣裝完，錯誤要等第一次跑閘門才出現，而且訊息跟依賴無關。
@@ -87,14 +76,6 @@ done
 
 # ---- 目標端的未提交變更：擋下來，不要幫他決定 --------------------------------
 # 只看要覆寫的那些路徑。消費者在別的地方有未提交的東西不關這支腳本的事。
-DIRTY="$(git -C "$TARGET" status --porcelain -- "${ENTRIES[@]}" 2>/dev/null)"
-if [ -n "$DIRTY" ] && [ "$DRY_RUN" -eq 0 ]; then
-    printf '目標 repo 在要被覆寫的路徑上有未提交的變更：\n\n%s\n\n' "$DIRTY" >&2
-    printf '先 commit 或先確認要丟掉它們。**這支腳本不會幫你決定**——\n' >&2
-    printf '覆寫之後 git checkout 救不回從來沒有進過物件庫的東西。\n' >&2
-    exit 2
-fi
-
 # ---- 來源端的未提交變更：擋下來，不要讓 .protocol-version 記錯事實 ------------
 # 判準比照上面的目標端檢查：只看 MANIFEST 會投放的那些路徑。
 # **這裡不能只印一行資訊就照樣投放**——舊版那樣做，而 HEAD 的 SHA 照樣會寫進
@@ -104,7 +85,7 @@ SOURCE_DIRTY="$(git -C "$HERE" status --porcelain -- "${ENTRIES[@]}" 2>/dev/null
 if [ -n "$SOURCE_DIRTY" ] && [ "$DRY_RUN" -eq 0 ]; then
     printf '來源端（協定 repo 自己）在 MANIFEST 會投放的路徑上有未提交的變更：\n\n%s\n\n' "$SOURCE_DIRTY" >&2
     printf '拒絕投放：投放出去的內容會對不上等一下要寫進\n' >&2
-    printf '.protocol/tools/.protocol-version 的那個 HEAD SHA。先在協定 repo commit，再重跑。\n' >&2
+    printf '.git/session-workflow/version 的那個 HEAD SHA。先在協定 repo commit，再重跑。\n' >&2
     exit 2
 fi
 
@@ -122,9 +103,9 @@ printf '\n'
 # `session-workflow/issues/200`: 這支腳本是安裝與更新同一條指令，但對行為變更
 # 一個字都不說——消費者只會在下一次跑到那個工具時才看到它忽然拒絕。
 #
-# 讀的是目標端**現在裝的、即將被覆寫的那份拷貝**，不是 `.protocol-version` 記的
+# 讀的是目標端**現在裝的、即將被遷移的那份拷貝**，不是 `.protocol-version` 記的
 # SHA：檔案不存在＝這是第一次安裝，沒有東西要遷移；檔案已經帶著新版的標記＝
-# 已經跨過這個邊界，不用再說一次。這個檢查要在下面的 rsync 迴圈覆寫這兩個檔案
+# 已經跨過這個邊界，不用再說一次。這個檢查要在下面清理舊投放集
 # 之前做。
 if [ -f "$TARGET/tools/push_one.sh" ] && ! grep -q '前提查證' "$TARGET/tools/push_one.sh"; then
     cat <<'EOF'
@@ -144,102 +125,110 @@ if [ -f "$TARGET/tools/close_ticket.py" ] && \
 EOF
 fi
 
-RSYNC_FLAGS=(-a --itemize-changes)
-[ "$DRY_RUN" -eq 1 ] && RSYNC_FLAGS+=(--dry-run)
-
-FAILED=0
-for e in "${ENTRIES[@]}"; do
-    case "$e" in
-        */) mkdir -p "$TARGET/$e" 2>/dev/null || true
-            # 尾斜線對 rsync 有意義：來源帶斜線＝「內容」，不是「這個目錄」。
-            #
-            # **刻意沒有 --delete，而這不是疏忽。** 消費者會在這些目錄裡放自己的
-            # 東西（poopgame 的 `docs/agents/INSTALL-CHECKLIST.md` 就是），而
-            # --delete 會安靜地刪掉它們。代價是上游刪掉的檔案會在下游留下來——
-            # **一個過期的檔案讀起來跟正確的一樣**，所以下面會把它們列出來。
-            # 兩種錯裡，「刪掉別人寫的東西」是不可逆的那一種。
-            RSYNC_EXCLUDES=()
-            for x in "${EXCLUDES[@]}"; do
-                case "$x" in
-                    "$e"*) RSYNC_EXCLUDES+=(--exclude "/${x#"$e"}") ;;
-                esac
-            done
-            rsync "${RSYNC_FLAGS[@]}" "${RSYNC_EXCLUDES[@]}" "$HERE/$e" "$TARGET/$e"
-            ;;
-        *)  mkdir -p "$TARGET/$(dirname "$e")" 2>/dev/null || true
-            rsync "${RSYNC_FLAGS[@]}" "$HERE/$e" "$TARGET/$e"
-            ;;
-    esac
-    # rsync 的 exit code 是這個迴圈唯一的訊號。不要接管線。
-    [ $? -eq 0 ] || FAILED=1
-done
-[ "$FAILED" -eq 0 ] || die "rsync 有失敗，上面有輸出。目標端現在是半個版本，不要就這樣走。"
-
-# ---- 補回目標 index 裡遺失的 +x（issues/210）--------------------------------
-# `core.fileMode=false` 的消費者，index 裡的模式不會跟著檔案系統的 +x 走：
-# 不管上面 rsync 用什麼權限寫下檔案，這種消費者只有靠 `git add`／`update-index`
-# 才會改到 index 裡的模式，而 install.sh 從不 `git add`。於是投放出去的東西
-# 在目標 index 裡永遠是 `100644`，即使上游是 `100755`。
-#
-# 三個閘（缺一不做，見 issues/210 的 Decision）：
-#   1. 只對這次投放、且已經在目標 index 裡被追蹤的路徑動手（`ls-files
-#      --error-unmatch`）。從沒進過 index 的檔案不碰——`git add` 是消費者的事。
-#   2. 只對上游 index 是 `100755` 的路徑動手（來源看的是 `git -C "$HERE"
-#      ls-files -s`，不是檔案系統上的權限位元）。
-#   3. 只在目標 `core.fileMode` 為 `false` 時動手——為 `true` 的 repo，檔案系統
-#      的模式下一次 `git add`／`git status` 就會自己反映進 index，不需要這裡插手。
-TARGET_FILEMODE="$(git -C "$TARGET" config --type=bool core.fileMode 2>/dev/null || echo true)"
-if [ "$TARGET_FILEMODE" = "false" ]; then
-    CHMOD_CANDIDATES=()
-    for e in "${ENTRIES[@]}"; do
-        case "$e" in
-            */) while IFS= read -r f; do
-                    CHMOD_CANDIDATES+=("${f#"$TARGET/"}")
-                done < <(find "$TARGET/$e" -type f 2>/dev/null)
-                ;;
-            *)  CHMOD_CANDIDATES+=("$e") ;;
-        esac
-    done
-    for rel in "${CHMOD_CANDIDATES[@]}"; do
-        # 閘 2：上游 index 是不是 100755（不是檔案系統）。先判這個，閘 1 沒過時
-        # 才知道該不該印提示。
-        case "$(git -C "$HERE" ls-files -s -- "$rel" 2>/dev/null)" in
-            100755\ *) ;;
-            *) continue ;;
-        esac
-        # 閘 1：目標 index 裡有沒有追蹤這個路徑。沒有就不碰 index（`git add` 是
-        # 消費者的事），但把消費者要接著跑的那一行印出來（issues/220）：否則每支
-        # 新工具都以 100644 落地一個投放週期，而只有規則書剛好指名它時才被看見。
-        if ! git -C "$TARGET" ls-files --error-unmatch -- "$rel" >/dev/null 2>&1; then
-            printf '新檔案尚未追蹤，git add 之後要跑：git update-index --chmod=+x -- %s\n' "$rel"
-            continue
-        fi
-        if [ "$DRY_RUN" -eq 1 ]; then
-            printf '[dry-run] 會補上 +x（目標 index）：%s\n' "$rel"
-        else
-            git -C "$TARGET" update-index --chmod=+x -- "$rel" \
-                && printf '補上了 +x（目標 index）：%s\n' "$rel"
-        fi
-    done
+# ---- 固定版本與複製模式遷移（issues/433）----------------------------------
+CORE_TOOL="$HERE/tools/protocol_core.py"
+if [ "$DRY_RUN" -eq 1 ]; then
+    printf '[dry-run] materialize %s %s；清理舊投放集（只刪逐位元組相同者）\n' "$HERE" "$UPSTREAM_SHA"
+    printf '[dry-run] git rm --cached .protocol；加上 /.protocol；原子替換絕對連結\n'
+    printf '[dry-run] lock-write %s %s %s；建立 skill 與 agent 連結\n' "$TARGET" "$UPSTREAM_SHA" "$HERE"
+else
+    VERSION_DIR="$(python3 "$CORE_TOOL" materialize "$HERE" "$UPSTREAM_SHA")" || die '無法建立協定版本目錄'
 fi
+OLD_LOCK="$(python3 "$CORE_TOOL" lock-read "$TARGET" 2>&1)"; LOCK_RC=$?
+[ "$LOCK_RC" -eq 0 ] || [ "$LOCK_RC" -eq 3 ] || die "$OLD_LOCK"
+python3 - "$HERE" "$TARGET" "$DRY_RUN" "$LOCK_RC" "$OLD_LOCK" <<'PYCLEAN'
+import subprocess
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(sys.argv[1]) / 'tools'))
+from protocol_core import ship_set
+here, target = Path(sys.argv[1]), Path(sys.argv[2])
+dry = sys.argv[3] == '1'
+old = sys.argv[5].splitlines()[0] if sys.argv[4] == '0' and sys.argv[5] else ''
+try:
+    files = ship_set(str(here), old) if old else None
+except subprocess.CalledProcessError:
+    files = None
+if files is None:
+    print('上次投放的版本不明，不刪任何東西：' + sys.argv[5])
+else:
+    parents = set()
+    for rel in files:  # migrate-old-ship-set
+        path = target / rel
+        # Never follow a consumer-owned directory symlink while cleaning.
+        if any(p.is_symlink() for p in path.parents if p != target and target in p.parents):
+            continue
+        if not path.exists() and not path.is_symlink():
+            continue
+        blob = subprocess.run(['git', '-C', str(here), 'show', f'{old}:{rel}'], capture_output=True)
+        same = path.is_file() and not path.is_symlink() and blob.returncode == 0 and path.read_bytes() == blob.stdout
+        if same:  # preserve-local-changes
+            print(f'{"[dry-run] 會移除" if dry else "已移除"}舊投放：{rel}')
+            if not dry:
+                path.unlink()
+                parents.update(p for p in path.parents if p != target and target in p.parents)
+        else:
+            print(f'與上次投放不同，沒有刪：{rel}')
+    version = target / 'tools/.protocol-version'  # mount-literal: 舊版本鎖的實體位置
+    if version.is_file() and not dry:
+        version.unlink()
+        parents.add(version.parent)
+    if not dry:
+        for directory in sorted(parents, key=lambda p: len(p.parts), reverse=True):
+            try:
+                directory.rmdir()
+            except OSError:
+                pass
+PYCLEAN
+[ $? -eq 0 ] || die '無法清理舊投放'
+# ---- 本機 log 與通知設定：只補缺少的忽略規則（issues/409）-----------------
+python3 - "$TARGET" "$DRY_RUN" <<'PYIGNORE'
+import shlex
+import subprocess
+import sys
+from pathlib import Path
 
-# ---- `.protocol` 橋接連結（issues/431）---------------------------------------
-# 文件與 hook 都用 `.protocol/tools/x` 寫法；在複製模式下它指向消費者根目錄自己。
+target = Path(sys.argv[1])
+dry_run = sys.argv[2] == '1'
+ignore = target / '.gitignore'
+original = ignore.read_bytes() if ignore.exists() else b''
+required = [b'.scratch/rule-hits.log', b'.env.notify', b'/.protocol']
+missing = [line for line in required if line not in original.split(b'\n')]
+if missing:
+    if not dry_run:
+        separator = b'\n' if original and not original.endswith(b'\n') else b''
+        with ignore.open('ab') as stream:
+            stream.write(separator + b'\n'.join(missing) + b'\n')
+    action = '[dry-run] 會加上' if dry_run else '加上'
+    print(f"{action} .gitignore：{' '.join(line.decode() for line in missing)}")
+tracked = subprocess.check_output(['git', '-C', str(target), 'ls-files', '--', '.scratch/rule-hits.log'])
+if tracked:
+    quoted = shlex.quote(str(target))
+    print(f'已追蹤 rule-hits.log，請自行執行：git -C {quoted} rm --cached .scratch/rule-hits.log && git -C {quoted} commit -m "stop tracking rule-hits.log"')
+PYIGNORE
+[ $? -eq 0 ] || die '無法設定本機檔案的忽略規則'
+
+
 if [ "$DRY_RUN" -eq 0 ]; then
-    if [ -L "$TARGET/.protocol" ] && [ "$(readlink "$TARGET/.protocol")" = "." ]; then
-        :
-    elif [ -e "$TARGET/.protocol" ] || [ -L "$TARGET/.protocol" ]; then
-        printf '衝突：%s/.protocol 已存在但不是指向 . 的連結，沒有覆寫。\n' "$TARGET"
-    else
-        ln -s . "$TARGET/.protocol" && printf '建立了 .protocol -> .（橋接連結）\n'
+    git -C "$TARGET" rm --cached -q --ignore-unmatch .protocol || die '無法移除 .protocol 的追蹤'
+    # A real directory cannot be atomically replaced by a symlink.
+    [ ! -e "$TARGET/.protocol" ] || [ -L "$TARGET/.protocol" ] || die '.protocol 是實體目錄，沒有覆寫'
+    VERSION_DIR="$(cd "$VERSION_DIR" && pwd -P)" || die '無法解析版本目錄'
+    MOUNT_TMP="$(mktemp -d "$TARGET/.protocol.XXXXXXXX")" || die '無法建立暫存目錄'
+    if ! { ln -s "$VERSION_DIR" "$MOUNT_TMP/link" && mv -Tf "$MOUNT_TMP/link" "$TARGET/.protocol"; }; then
+        rm -f "$MOUNT_TMP/link"
+        rmdir "$MOUNT_TMP"
+        die '無法原子替換 .protocol'
     fi
+    rmdir "$MOUNT_TMP"
+    python3 "$CORE_TOOL" lock-write "$TARGET" "$UPSTREAM_SHA" "$HERE" || die '無法寫入版本鎖'
 fi
 
 # ---- skill 連結（issues/323）-------------------------------------------------
 # skill 本體隨 docs/agents/ 投放；各 agent 的 skill 目錄由 link_skills.sh 建相對 symlink。
 # exit 3＝有衝突被略過（消費者自己決定），繼續；其他非 0 才中止。
-if [ "$DRY_RUN" -eq 0 ] && [ -x "$TARGET/tools/link_skills.sh" ]; then
-    LINK_OUT="$("$TARGET/tools/link_skills.sh" "$TARGET" 2>&1)"; LINK_RC=$?
+if [ "$DRY_RUN" -eq 0 ] && [ -x "$HERE/tools/link_skills.sh" ]; then
+    LINK_OUT="$("$HERE/tools/link_skills.sh" "$TARGET" 2>&1)"; LINK_RC=$?
     [ -z "$LINK_OUT" ] || printf '%s\n' "$LINK_OUT"
     if [ "$LINK_RC" -ne 0 ] && [ "$LINK_RC" -ne 3 ]; then
         die ".protocol/tools/link_skills.sh 失敗（exit $LINK_RC）"
@@ -247,7 +236,7 @@ if [ "$DRY_RUN" -eq 0 ] && [ -x "$TARGET/tools/link_skills.sh" ]; then
 fi
 
 # ---- 目標端有、上游沒有的：列出來，不要動它 ----------------------------------
-# 上面刻意不用 --delete，所以這裡負責讓「上游已經刪掉了」不是靜默的。
+# 未知來源的舊檔仍只列不刪，避免過期檔案靜默留存。
 # **「上游沒有」不是只問 $HERE 存不存在這個路徑**：docs/agents/legacy/ 這種被
 # EXCLUDES 排除的子路徑，$HERE 底下仍然真實存在（issues/109 明講不刪這棵樹，
 # 只是不投放）。只看存在與否會讓「先前裝過、現在已經不投放」的檔案永遠不出現
@@ -274,67 +263,21 @@ for e in "${ENTRIES[@]}"; do
     esac
 done
 
-# ---- 上游已退役的單檔：只有能證明未被修改才移除（issues/410）---------------
-python3 - "$HERE" "$TARGET" "$DRY_RUN" "${ENTRIES[@]}" <<'PYRETIRE'
-import subprocess
-import sys
-from pathlib import Path
-
-here, target = Path(sys.argv[1]), Path(sys.argv[2])
-dry_run = sys.argv[3] == '1'
-entries = sys.argv[4:]
-
-
-def git(*args):
-    return subprocess.run(['git', '-C', str(here), *args], capture_output=True)
-
-
-version = target / 'tools/.protocol-version'  # mount-literal
-try:
-    old_sha = version.read_text().splitlines()[0]
-except (OSError, UnicodeError, IndexError):
-    old_sha = ''
-if not old_sha or git('cat-file', '-e', f'{old_sha}^{{commit}}').returncode:
-    print('上次投放的版本不明，跳過退役檢查')
-else:
-    old_manifest = git('show', f'{old_sha}:MANIFEST')
-    current_files = {e for e in entries if not e.endswith('/')}
-    directories = [e for e in entries if e.endswith('/')]
-    # Missing historical MANIFEST also provides no proof of provenance.
-    candidates = old_manifest.stdout.decode(errors='surrogateescape').splitlines() if old_manifest.returncode == 0 else []
-    for rel in candidates:
-        if not rel.strip() or rel.lstrip().startswith(('#', '!')) or rel.endswith('/'):
-            continue
-        if rel in current_files or any(rel.startswith(d) for d in directories):
-            continue
-        path = target / rel
-        if not path.exists():
-            continue
-        old_blob = git('show', f'{old_sha}:{rel}')
-        try:
-            unchanged = path.is_file() and not path.is_symlink() and old_blob.returncode == 0 and path.read_bytes() == old_blob.stdout
-        except OSError:
-            unchanged = False
-        if unchanged:
-            if dry_run:
-                print(f'[dry-run] 上游已退役，會移除：{rel}')
-            else:
-                path.unlink()
-                print(f'上游已退役，已移除：{rel}')
-        else:
-            print(f'上游已退役，但目標端的內容與上次投放的不同，沒有刪：{rel}')
-PYRETIRE
-[ $? -eq 0 ] || die '無法完成上游退役檢查'
-
-# ---- 記下「我手上是哪一版」 --------------------------------------------------
-# 沒有這個檔案，「重拉一次」與「已經是最新的」在目標端長得一模一樣。
+# Agent definitions remain relative links, just like skills.
 if [ "$DRY_RUN" -eq 0 ]; then
-    {
-        printf '%s\n' "$UPSTREAM_SHA"
-        printf '# 上游：%s\n' "$HERE"
-        printf '# 這個檔案由 install.sh 寫，不要手改。tools/ 底下的東西也不要手改——\n'
-        printf '# 下一次投放會覆蓋掉，而那個覆蓋是靜默的。要改就去上游改。\n'
-    } > "$TARGET/tools/.protocol-version"
+    for definition in "$VERSION_DIR"/.claude/agents/*.md; do
+        [ -f "$definition" ] || continue
+        name="$(basename "$definition")"
+        link="$TARGET/.claude/agents/$name"
+        wanted="../../.protocol/.claude/agents/$name"
+        if [ -L "$link" ] && [ "$(readlink "$link")" = "$wanted" ]; then
+            continue
+        elif [ -e "$link" ] || [ -L "$link" ]; then
+            printf '衝突：%s 已存在，沒有覆寫。\n' "$link"
+        else
+            mkdir -p "$(dirname "$link")" && ln -s "$wanted" "$link" || die '無法建立 agent 連結'
+        fi
+    done
 fi
 
 # ---- 註冊 hook：**加進去，永遠不拿掉** ---------------------------------------
@@ -393,7 +336,15 @@ for event, entries in want.get('hooks', {}).items():
 for line in rewritten:
     print(f'{"[dry-run] 會改寫" if dry else "改寫了"} hook  {line}')
 
-if not added and not rewritten:
+import os
+allowed = str((pathlib.Path(os.environ.get('XDG_DATA_HOME') or pathlib.Path.home() / '.local/share') / 'session-workflow').resolve())
+additional = cur.setdefault('permissions', {}).setdefault('additionalDirectories', [])
+permission_added = allowed not in additional
+if permission_added:
+    additional.append(allowed)
+    print(f'{"[dry-run] 會加上" if dry else "加上了"} permissions.additionalDirectories：{allowed}')
+
+if not added and not rewritten and not permission_added:
     print('hook 已經都註冊過了，settings.json 沒有動。')
     sys.exit(0)
 
@@ -441,34 +392,6 @@ if [ ! -e "$TARGET/.protocol.json" ] && [ "$DRY_RUN" -eq 0 ]; then
 elif [ -e "$TARGET/.protocol.json" ]; then
     printf '\n.protocol.json 已經在了，沒有動它。**設定是你的，不是上游的。**\n'
 fi
-
-
-# ---- 本機 log 與通知設定：只補缺少的忽略規則（issues/409）-----------------
-"$PYBIN" - "$TARGET" "$DRY_RUN" <<'PYIGNORE'
-import shlex
-import subprocess
-import sys
-from pathlib import Path
-
-target = Path(sys.argv[1])
-dry_run = sys.argv[2] == '1'
-ignore = target / '.gitignore'
-original = ignore.read_bytes() if ignore.exists() else b''
-required = [b'.scratch/rule-hits.log', b'.env.notify']
-missing = [line for line in required if line not in original.split(b'\n')]
-if missing:
-    if not dry_run:
-        separator = b'\n' if original and not original.endswith(b'\n') else b''
-        with ignore.open('ab') as stream:
-            stream.write(separator + b'\n'.join(missing) + b'\n')
-    action = '[dry-run] 會加上' if dry_run else '加上'
-    print(f"{action} .gitignore：{' '.join(line.decode() for line in missing)}")
-tracked = subprocess.check_output(['git', '-C', str(target), 'ls-files', '--', '.scratch/rule-hits.log'])
-if tracked:
-    quoted = shlex.quote(str(target))
-    print(f'已追蹤 rule-hits.log，請自行執行：git -C {quoted} rm --cached .scratch/rule-hits.log && git -C {quoted} commit -m "stop tracking rule-hits.log"')
-PYIGNORE
-[ $? -eq 0 ] || die '無法設定本機檔案的忽略規則'
 
 
 # ---- QUEUE 骨架：只建立不存在的檔案（issues/364）---------------------------
@@ -526,7 +449,7 @@ EOF
 if [ "${#RENAMED_DOCS[@]}" -gt 0 ]; then
     printf '\n目標端的 CLAUDE.md 含舊文件路徑，請依改名對照更新：\n'
     printf '  %s\n' "${RENAMED_DOCS[@]}"
-    printf '舊檔會留在目標端（install 不刪），列在上面的「目標端有、上游沒有」清單。\n'
+    printf '無法證明與舊版本相同的舊檔會留在目標端，列在上面的「目標端有、上游沒有」清單。\n'
     printf '這支工具不改寫目標端的 CLAUDE.md。\n'
 elif ! grep -Fq 'docs/agents/tools.md' "$TARGET/CLAUDE.md" 2>/dev/null; then  # mount-literal: 新舊寫法都算貼過
     cat <<EOF
@@ -585,7 +508,7 @@ if ! grep -q '跨 session 工作流協定' "$GLOBAL_RULEBOOK" 2>/dev/null; then
 
 **這台機器的 $GLOBAL_RULEBOOK 沒有指向這套協定。**
 下一個還沒裝過的 repo，它的 session 會沒有任何方式知道協定在哪
-（記著上游路徑的 .protocol/tools/.protocol-version 是投放之後才有的）。
+（記著上游路徑的 .git/session-workflow/version 是投放之後才有的）。
 貼一次就好，之後每個 repo 都吃得到：
 
   ## 跨 session 工作流協定（所有 repo 共用）
@@ -618,7 +541,7 @@ if git -C "$TARGET" show-ref --verify --quiet refs/heads/verified; then
 else
     printf '  ✗ verified：./.protocol/tools/trunk_verify.sh --once（綠了才建立），接著 ./.protocol/tools/services.sh start\n'
 fi
-if [ -f "$TARGET/tools/protocol_config.py" ] && BOOTSTRAP_LINKS="$(python3 "$TARGET/tools/protocol_config.py" get worktree_links 2>/dev/null)"; then
+if [ -f "$TARGET/.protocol/tools/protocol_config.py" ] && BOOTSTRAP_LINKS="$(PROTOCOL_REPO_ROOT="$TARGET" python3 "$TARGET/.protocol/tools/protocol_config.py" get worktree_links 2>/dev/null)"; then
     if [ -z "$BOOTSTRAP_LINKS" ]; then
         BOOTSTRAP_LINKS=$'.venv\tmake verify 第一步就會死在 `.venv/bin/python: not found`（Makefile 用相對路徑）\nfrontend/node_modules\t前端那一半跑不起來，於是 make verify 只有後端有效'
     fi

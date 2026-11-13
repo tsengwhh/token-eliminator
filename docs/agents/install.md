@@ -4,7 +4,7 @@
 
 ## 0. 一個什麼都還沒裝的 repo，怎麼找得到協定
 
-記錄上游路徑的 `.protocol/tools/.protocol-version` 要投放**之後**才會出現。
+記錄上游路徑的 `.git/session-workflow/version` 要投放**之後**才會出現。
 所以第一次接觸時，需要在**使用者層級**、每個 repo 都會載入的地方（`~/.claude/CLAUDE.md`）放一段指引。
 那段文字在協定 repo `README.md` 的〈第 0 步〉，貼一次就好。
 `install.sh` 每次執行都會檢查 `~/.claude/CLAUDE.md` 有沒有提到協定，沒有就印出要貼的那段（含這台電腦上的實際路徑）。
@@ -42,14 +42,26 @@
 ./install.sh /path/to/consumer --dry-run
 ```
 
-投放會在目標端 `.gitignore` 補上 `.scratch/rule-hits.log` 與 `.env.notify`（已有的整行不重複加）；
-`--dry-run` 只印出缺少的行。若 log 已被 Git 追蹤，安裝器只會提示，請自行執行：
+安裝會把上游 HEAD 的 MANIFEST 投放集解開到
+`${XDG_DATA_HOME:-$HOME/.local/share}/session-workflow/<sha>/`，以 `.protocol-core` 標記版本目錄，
+再原子替換目標端 `.protocol` 絕對 symlink。協定檔留在版本目錄，不再複製進消費者的 `tools/` 或 `docs/agents/`。 <!-- mount-literal: 消費者實體目錄，不再複製 -->
+同版本重裝會沿用快取；快取遺失可重新解開。
 
-```bash
-git -C <target> rm --cached .scratch/rule-hits.log && git -C <target> commit -m "stop tracking rule-hits.log"
-```
+版本鎖寫在 `git rev-parse --path-format=absolute --git-common-dir` 下的 `session-workflow/version`：
+第一行是 SHA，第二行是 `# 上游：<path>`，worktree 與主樹共用。
+安裝器移除 `.protocol` 的 Git 追蹤，在 `.gitignore` 補上 `/.protocol`、`.scratch/rule-hits.log` 與 `.env.notify`，整行已存在就不再加。
+已追蹤的 log 只提示自行 `git rm --cached .scratch/rule-hits.log`。
 
-之後再跑一次同一條指令就是更新：它會重新投放上游清單上的檔案，沒有另外的「更新」指令。
+從複製模式遷移時，安裝器優先讀新位置的鎖，沒有才讀舊 `tools/.protocol-version`。 <!-- mount-literal: 舊版本鎖的歷史位置 -->
+以舊 SHA 的 MANIFEST 投放集為界：與那個版本逐位元組相同的實體檔刪除，
+改過的保留並列出 `與上次投放不同，沒有刪：<rel>`。只移除變空的目錄；不在舊投放集的消費者檔案保留。
+舊 `tools/.protocol-version` 一併移除；舊版本無法辨認時不刪任何東西，印出原因。 <!-- mount-literal: 舊版本鎖的歷史位置 -->
+`--dry-run` 只預告各步驟，不寫目標、版本快取或鎖檔。
+
+skill 與 `.claude/agents/*.md` 以相對 symlink 經由 `.protocol` 讀取。 <!-- mount-literal: 消費者實體 agents 目錄 -->
+舊格式 skill 連結會換到新目標，其他衝突只回報。
+安裝器保留消費者 hook 的 matcher、timeout 與其他權限設定，補入協定 hook，
+並把版本快取根目錄的絕對路徑加到 `permissions.additionalDirectories`，已有不重複。
 
 Claude hook 指令以 [settings-hooks.json](settings-hooks.json) 為準。安裝器按工具名辨識舊的
 `bash tools/<工具>.sh`、`bash .protocol/tools/<工具>.sh` 與帶前綴的指令，原地升級為現行寫法，
@@ -61,29 +73,15 @@ Claude hook 指令以 [settings-hooks.json](settings-hooks.json) 為準。安裝
 補連結後以 `;` 接工具呼叫，讓並行補連結失敗的一方仍執行工具。
 協定 repo 的 `.claude/settings.json` 要同步 hooks 範本，因為安裝器拒絕投放到自己。
 
-更新時會用 `.protocol/tools/.protocol-version` 第 1 行的上次投放 SHA，讀取上游歷史 `MANIFEST`：
-曾以單檔項投放、現在已移除且未改由目錄項涵蓋的檔案，只有內容與上次投放的版本逐位元組相同才刪除，
-印出 `上游已退役，已移除：<rel>`；`--dry-run` 只印 `[dry-run] 上游已退役，會移除：<rel>`。
-內容不同或歷史檔案取不到時保留，印出 `上游已退役，但目標端的內容與上次投放的不同，沒有刪：<rel>`。
-沒有上次版本或上游歷史找不到該 commit（例如從發佈 clone 更新），則印 `上次投放的版本不明，跳過退役檢查`。
-目錄項仍維持只列不刪；不清空目錄，也不代替消費者提交，刪除與其他投放修改一起留在工作樹。
-
 ## 2. 在消費者 repo 裡更新
 
-`install.sh` 一定要在協定 repo 那一端執行。如果你的 session 開在消費者 repo 裡，先看
-`.protocol/tools/.protocol-version` 的第 2 行，格式是 `# 上游：<path>`，那就是協定 repo 的位置。
-到那個路徑底下，再對消費者 repo 跑同一條安裝／更新指令。
+在消費者執行 `python3 .protocol/tools/protocol_core.py lock-read .` 可讀到 SHA 與上游路徑，
+到該上游執行同一條 `./install.sh <consumer>` 即可切換掛載版本。上游的投放路徑有未提交變更時會拒絕安裝。
+消費者自己的 `.protocol.json`、`CLAUDE.md` 與票仍在消費者 repo。
 
-想知道手上這份是不是舊了，**在消費者 repo 裡就能查**，不必先跑去協定 repo：
-
-```bash
-./.protocol/tools/needs_reinstall.sh                # 讀 .protocol-version 第 2 行找上游
-./.protocol/tools/needs_reinstall.sh /new/upstream  # 上游被搬走時用這個覆寫
-```
-
-`exit 0` 代表已經是最新的；`exit 1` 代表舊了，會印出落後幾個 commit，以及要在上游執行的那一行；
-`exit 3` 代表答不出來（沒裝過、上游路徑不存在、上游不是 git repo，或上游找不到記錄下來的那個 SHA）。
-**它只回答問題，不會自己更新。** 投放會覆蓋 `tools/`，什麼時候讓它被覆蓋，由你決定。
+掛載版工具在未指定 `PROTOCOL_REPO_ROOT` 時從 cwd 的 Git repo 尋找消費者；
+不在 Git repo 內會 exit 2 並說明無法判定服務對象。跨目錄呼叫可明確設定 `PROTOCOL_REPO_ROOT`。
+此階段請用上述手動更新指令。
 
 ## 3. 裝完後設定消費者 repo
 
@@ -95,19 +93,7 @@ Claude hook 指令以 [settings-hooks.json](settings-hooks.json) 為準。安裝
 
 消費者 repo 還必須提供一個叫 `verify` 的指令，讓協定的驗證閘門可以包住它。
 
-### `core.fileMode=false` 的消費者：新工具要用 `git add --chmod=+x`
-
-`install.sh` 不會幫你 `git add`。已經追蹤的既有工具，它會直接在 index 裡補上 `+x`（`issues/210`）；
-但**這次投放才第一次出現的新檔案**還不在 index 裡，它只會印出這一行：
-`新檔案尚未追蹤，git add 之後要跑：git update-index --chmod=+x -- tools/<name>`（`issues/220`）。
-照著那一行做，或者一開始就這樣加：
-
-```bash
-git add --chmod=+x -- tools/<name>
-```
-
-否則那支工具會以 `100644` 的權限待上一個投放週期，
-直到規則書指名它的時候，`test_every_tool_the_docs_say_to_run_directly_is_executable` 才會變紅。
+協定工具的執行權限來自版本目錄中的 Git archive；消費者不需把協定工具加入自己的 index。
 
 ## 4. 安裝後冒煙測試
 
@@ -117,8 +103,7 @@ git add --chmod=+x -- tools/<name>
 ./.protocol/tools/board.py && python3 .protocol/tools/check_queue.py && ./.protocol/tools/roster.py
 ```
 
-**全新的 repo 要先建立 `.scratch/QUEUE.md`。** `install.sh` 不會建它，少了它，`check_queue.py` 會 exit 1
-（`missing .scratch/QUEUE.md`）。這是 2026-11-05 在空 repo 上實測的結果，從完整 repo 或發佈分支安裝都一樣。
+安裝器會補上不存在的 `.scratch/QUEUE.md` 與 `.scratch/QUEUE-archive.md`，既有內容保留。
 
 ## 5. 讓工具被想起來：`install.sh` 會自己問這件事
 
@@ -158,6 +143,6 @@ git clone <發佈 repo 的 SSH 網址> <路徑>
 ```
 
 接著照 §0–§4 完成那台電腦上 repo 的安裝與設定。之後要更新，就在 clone 裡執行 `git pull`，
-消費者開 session 時，`auto_reinstall.sh` 會接著把新版裝好。
+再對消費者執行同一條 `install.sh`，掛載會切到新版。版本快取與鎖檔仍放在該機器本地，不進消費者 Git。
 
 協定只在主力機上開發；其他電腦的 clone 只拉不推。
