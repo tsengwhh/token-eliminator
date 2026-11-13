@@ -45,7 +45,7 @@ SOURCE="$(printf '%s' "$PAYLOAD" | "$PY" -c \
 # same function that decides the role.
 ME="$("$PY" -c '
 import sys
-sys.path.insert(0, __import__("os").environ["PROTOCOL_CORE_ROOT"] + "/tools")
+sys.path.insert(0, __import__("os").environ["PROTOCOL_CORE_ROOT"] + "/tools/lib")
 from session_role import panel_name
 print(panel_name() or "")
 ' 2>/dev/null)"
@@ -89,13 +89,13 @@ printf '%s source=%s me=%s\n' "$(date -Is)" "${SOURCE:-?}" "${ME:-<unnamed>}" \
     # enough: this whole `{ ... }` group's stderr is separately redirected to
     # `/dev/null` a few lines down, so only `2>&1` (folding stderr into the
     # command-substitution's captured stdout) actually reaches the brief.
-    CLAIM_MSG="$("$PY" "$PROTOCOL_CORE_ROOT/tools/session_role.py" --claim-decider 2>&1)"
+    CLAIM_MSG="$("$PY" "$PROTOCOL_CORE_ROOT/tools/lib/session_role.py" --claim-decider 2>&1)"
     if [ -n "$CLAIM_MSG" ]; then
         printf '%s\n' "$CLAIM_MSG"
     fi
     ROLE_FACTS="$("$PY" -c '
 import sys
-sys.path.insert(0, __import__("os").environ["PROTOCOL_CORE_ROOT"] + "/tools")
+sys.path.insert(0, __import__("os").environ["PROTOCOL_CORE_ROOT"] + "/tools/lib")
 from session_role import resolve_role
 decision = resolve_role(sys.argv[1] or None)
 print(decision.role)
@@ -178,7 +178,7 @@ print(decision.describe())
     if [ -z "${CLAUDE_PUSH_TICKET:-}" ] && [ -x "$PROTOCOL_CORE_ROOT/tools/services.sh" ]; then
         SVC_STATE="$("$PY" -c '
 import sys
-sys.path.insert(0, __import__("os").environ["PROTOCOL_CORE_ROOT"] + "/tools")
+sys.path.insert(0, __import__("os").environ["PROTOCOL_CORE_ROOT"] + "/tools/lib")
 from session_role import decider_loop_running
 print("running" if decider_loop_running() else "stopped")
 ' 2>/dev/null || true)"

@@ -46,7 +46,7 @@ die() { printf '%s\n' "$*" >&2; exit 1; }
 # unchanged from before. `tools/board.py`'s `push_state_dir()` computes the
 # same default and must keep agreeing with this line.
 # shellcheck source=./repo_lock_scope.sh
-source "$PROTOCOL_CORE_ROOT/tools/repo_lock_scope.sh"
+source "$PROTOCOL_CORE_ROOT/tools/lib/repo_lock_scope.sh"
 if [ -n "${CLAUDE_PUSH_STATE_DIR:-}" ]; then
     STATE_DIR="$CLAUDE_PUSH_STATE_DIR"
 else
@@ -1086,7 +1086,7 @@ EOF
 # same way), so a matcher aimed at Codex's native edit tool would never trigger
 # -- a hook that is registered but never fires is the exact failure this ticket
 # is about, so it stays unwired rather than wired and silently inert.
-source "$PROTOCOL_CORE_ROOT/tools/codex_hooks.sh"
+source "$PROTOCOL_CORE_ROOT/tools/lib/codex_hooks.sh"
 
 if [ "$AGENT" = 'claude' ]; then
     # issues/342: every tool definition and MCP server is re-read each call, so a

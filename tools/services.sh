@@ -22,7 +22,7 @@ TOOLS="$PROTOCOL_CORE_ROOT/tools"
 COMMON="$(git -C "$PROTOCOL_REPO_ROOT" rev-parse --path-format=absolute --git-common-dir)"
 REPO="$(dirname "$COMMON")"
 cd "$REPO"
-source "$TOOLS/repo_lock_scope.sh"
+source "$TOOLS/lib/repo_lock_scope.sh"
 SCOPE="$(repo_scope_id "$REPO")"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/claude-services-$SCOPE"
 RUNTIME="${XDG_RUNTIME_DIR:-/tmp}"
@@ -73,7 +73,7 @@ if [ "$ACTION" = start ]; then
     if ! "$PY" -c '
 import sys
 from pathlib import Path
-sys.path.insert(0, sys.argv[1])
+sys.path.insert(0, sys.argv[1] + "/lib")
 from unmerged_work import newest_per_branch, unattributed_commits, unmerged_non_document_commits
 pending = newest_per_branch(unattributed_commits(unmerged_non_document_commits(Path(sys.argv[2]))))
 for commit in pending:
@@ -162,14 +162,14 @@ for NAME in "${SELECTED[@]}"; do
 done
 # An undeclared session that claimed the lease before decider_loop ran gives it
 # back now, not at its next Stop (issues/341 invariant; the same call stop_gate.sh makes).
-if [ "$ACTION" = start ] && [ -f "$TOOLS/session_role.py" ] && { [ "$#" -eq 0 ] || case " $* " in *" decider_loop "*) true ;; *) false ;; esac; }; then
+if [ "$ACTION" = start ] && [ -f "$TOOLS/lib/session_role.py" ] && { [ "$#" -eq 0 ] || case " $* " in *" decider_loop "*) true ;; *) false ;; esac; }; then
     # The pid file already counts as running; the lock is what session_role probes,
     # and asking before the loop holds it would claim the lease instead (5s bound).
     for ((i=0; i<250; i++)); do
         [ -e "$LOOP_LOCK" ] && ! flock -n "$LOOP_LOCK" true 2>/dev/null && break
         sleep .02
     done
-    "$PY" "$TOOLS/session_role.py" --claim-decider 9>&- || true
+    "$PY" "$TOOLS/lib/session_role.py" --claim-decider 9>&- || true
 fi
 # `stop` stays stopped until the next `start`; watcher_standdown.py --is-down reads this.
 [ "$ACTION" != stop ] || [ "$#" -gt 0 ] || date -Is > "$STATE/stopped"

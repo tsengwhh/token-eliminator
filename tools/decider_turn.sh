@@ -18,7 +18,7 @@ SCRIPT_REPO="$PROTOCOL_REPO_ROOT"
 COMMON="$(git -C "$SCRIPT_REPO" rev-parse --path-format=absolute --git-common-dir)"
 REPO="$(cd "$(dirname "$COMMON")" && pwd -P)"
 COMPANION_ROOT="$(protocol_companion_root "$REPO")"
-source "$COMPANION_ROOT/tools/repo_lock_scope.sh"
+source "$COMPANION_ROOT/tools/lib/repo_lock_scope.sh"
 LEGS_FILE="${CLAUDE_PUSH_LEGS_FILE:-${XDG_STATE_HOME:-$HOME/.local/state}/claude-push-one-$(repo_scope_id "$REPO")/legs.tsv}"
 mkdir -p "$(dirname "$LEGS_FILE")"
 
@@ -58,7 +58,7 @@ if [ "$AGENT" = claude ]; then
         --strict-mcp-config --mcp-config '{"mcpServers":{}}' \
         --max-budget-usd "${DECIDER_TURN_BUDGET_USD:-6}" < /dev/null || RESULT=$?
 else
-    source "$COMPANION_ROOT/tools/codex_hooks.sh"
+    source "$COMPANION_ROOT/tools/lib/codex_hooks.sh"
     write_codex_hooks_json || exit 5
     PROBE="$(mktemp)"
     rm -f "$PROBE"
@@ -97,7 +97,7 @@ try:
         if summary.returncode or not summary.stdout.strip():
             raise ValueError('context_profile.py --summary 失敗或沒有輸出')
         context_fields = dict(field.split('=', 1) for field in summary.stdout.strip().split('\t'))
-        sys.path.insert(0, tools)
+        sys.path.insert(0, str(Path(tools) / 'lib'))
         from record_decider import sum_usage
         usage = sum_usage(transcript)
         fields.update({

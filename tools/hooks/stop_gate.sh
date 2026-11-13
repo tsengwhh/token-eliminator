@@ -158,8 +158,8 @@ STOP_HOOK_ACTIVE="$(printf '%s' "$PAYLOAD" | "$PY" -c \
 # have become a second decider. `claim_decider` already does the right thing
 # (live other holder -> no write; dead or absent -> write self; PUSH leg or an
 # explicit implementer -> no-op); this only stops running it just once.
-"$PY" "$PROTOCOL_CORE_ROOT/tools/session_role.py" --claim-decider >/dev/null 2>&1 || true
-MY_ROLE="$("$PY" "$PROTOCOL_CORE_ROOT/tools/session_role.py" --role-only 2>/dev/null)"
+"$PY" "$PROTOCOL_CORE_ROOT/tools/lib/session_role.py" --claim-decider >/dev/null 2>&1 || true
+MY_ROLE="$("$PY" "$PROTOCOL_CORE_ROOT/tools/lib/session_role.py" --role-only 2>/dev/null)"
 INBOXES=()
 [ "$MY_ROLE" = "$ROLE" ] && INBOXES+=("$ROLE")
 
@@ -268,10 +268,10 @@ fi
 # `trunk_verify.sh` itself pins the trunk as `master`, so this does too.
 if git rev-parse -q --verify refs/heads/verified >/dev/null 2>&1 \
    && [ "$(git rev-parse refs/heads/verified 2>/dev/null)" != "$(git rev-parse -q --verify refs/heads/master 2>/dev/null)" ] \
-   && [ -f "$PROTOCOL_CORE_ROOT/tools/repo_lock_scope.sh" ] \
+   && [ -f "$PROTOCOL_CORE_ROOT/tools/lib/repo_lock_scope.sh" ] \
    && ! "$PY" "$PROTOCOL_CORE_ROOT/tools/internal/watcher_standdown.py" --is-down trunk_verify.sh >/dev/null 2>&1; then
     # shellcheck source=./repo_lock_scope.sh
-    source "$PROTOCOL_CORE_ROOT/tools/repo_lock_scope.sh"
+    source "$PROTOCOL_CORE_ROOT/tools/lib/repo_lock_scope.sh"
     TV_REPO="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)")"
     TV_LOCK="${XDG_RUNTIME_DIR:-/tmp}/claude-trunk-verify-$(repo_scope_id "$TV_REPO" 2>/dev/null)/trunk.lock"
     if [ ! -e "$TV_LOCK" ] || flock -n "$TV_LOCK" true 2>/dev/null; then
@@ -307,7 +307,7 @@ if [ "$MY_ROLE" = "decider" ] \
    && ! "$PY" "$PROTOCOL_CORE_ROOT/tools/internal/watcher_standdown.py" --is-down inbox_wait.py >/dev/null 2>&1; then
     IW_FLYING=""
     # `--in-flight-tickets` hides a lock with no record yet; ask `push_runs()` directly.
-    IW_OUT="$("$PY" -c 'import sys; sys.path.insert(0, __import__("os").environ["PROTOCOL_CORE_ROOT"] + "/tools"); import board_model as b; r = b.push_runs(); sys.exit(2 if r is None else 0 if any(x.in_flight for x in r) else 1)' 2>/dev/null)" && IW_RC=0 || IW_RC=$?
+    IW_OUT="$("$PY" -c 'import sys; sys.path.insert(0, __import__("os").environ["PROTOCOL_CORE_ROOT"] + "/tools/lib"); import board_model as b; r = b.push_runs(); sys.exit(2 if r is None else 0 if any(x.in_flight for x in r) else 1)' 2>/dev/null)" && IW_RC=0 || IW_RC=$?
     if [ "$IW_RC" -ne 1 ]; then
         IW_FLYING=1
     elif [ -f "$PROTOCOL_CORE_ROOT/tools/push_driver.py" ]; then
@@ -329,10 +329,10 @@ fi
 # Blocks once per turn (see the continuation check below), not every stop:
 # waiting for the fix's own verification can take a whole verify run.
 TRUNK_RED=""
-if [ -f "$PROTOCOL_CORE_ROOT/tools/repo_lock_scope.sh" ] \
+if [ -f "$PROTOCOL_CORE_ROOT/tools/lib/repo_lock_scope.sh" ] \
    && git rev-parse -q --verify refs/heads/verified >/dev/null 2>&1; then
     # shellcheck source=./repo_lock_scope.sh
-    source "$PROTOCOL_CORE_ROOT/tools/repo_lock_scope.sh"
+    source "$PROTOCOL_CORE_ROOT/tools/lib/repo_lock_scope.sh"
     TR_REPO="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)")"
     TR_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/claude-trunk-verify-$(repo_scope_id "$TR_REPO" 2>/dev/null)/red"
     if [ -s "$TR_FILE" ]; then

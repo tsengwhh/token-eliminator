@@ -51,7 +51,7 @@ if [ ! -t 0 ]; then
     IFS= read -r -d '' -t 2 _PAYLOAD || true
 fi
 
-source "$PROTOCOL_CORE_ROOT/tools/main_tree_guard.sh"
+source "$PROTOCOL_CORE_ROOT/tools/lib/main_tree_guard.sh"
 
 PY_BIN="$REPO/.venv/bin/python"
 [ -x "$PY_BIN" ] || PY_BIN=python3

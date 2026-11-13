@@ -32,7 +32,7 @@ OWNER="${3:-decider}"
 PYTHON_BIN=.venv/bin/python
 [ -x "$PYTHON_BIN" ] || PYTHON_BIN=python3
 if [ -z "$FEATURE" ] || [ -z "$SLUG" ]; then
-    OWNER_VALUES="$($PYTHON_BIN "$PROTOCOL_CORE_ROOT/tools/session_role.py" --owner-values 2>/dev/null || true)"
+    OWNER_VALUES="$($PYTHON_BIN "$PROTOCOL_CORE_ROOT/tools/lib/session_role.py" --owner-values 2>/dev/null || true)"
     echo "usage: .protocol/tools/new_issue.sh <feature> <slug> [owner]" >&2
     echo "  e.g. .protocol/tools/new_issue.sh session-workflow the-gate-answers-itself" >&2
     echo "  owner: ${OWNER_VALUES:-decider push} (default: decider)" >&2
@@ -48,8 +48,8 @@ fi
 # Keep the shell entry point and Python validators on one source of truth. The
 # command is deliberately run before the lock: this is validation, not ticket
 # allocation, and a missing Python environment should fail closed.
-OWNER_VALUES="$($PYTHON_BIN "$PROTOCOL_CORE_ROOT/tools/session_role.py" --owner-values 2>/dev/null)" || {
-    echo "cannot read legal owners from .protocol/tools/session_role.py" >&2
+OWNER_VALUES="$($PYTHON_BIN "$PROTOCOL_CORE_ROOT/tools/lib/session_role.py" --owner-values 2>/dev/null)" || {
+    echo "cannot read legal owners from .protocol/tools/lib/session_role.py" >&2
     exit 2
 }
 

@@ -2,8 +2,8 @@
 #: role: lib
 """The one derivation of `repo_scope_id`: repo root -> twelve hex characters.
 
-`tools/repo_lock_scope.sh`'s bash `repo_scope_id`, `tools/board.py`'s
-`_repo_scope_id` and `tools/record_decider.py`'s `repo_scope_id` used to be
+`tools/lib/repo_lock_scope.sh`'s bash `repo_scope_id`, `tools/board.py`'s
+`_repo_scope_id` and `tools/lib/record_decider.py`'s `repo_scope_id` used to be
 three separate copies of this formula, and they drifted apart once already
 (`session-workflow/issues/167` fixed two of the three and left the third on
 the old formula -- `session-workflow/issues/172` is that drift, priced at two

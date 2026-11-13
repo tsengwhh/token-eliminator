@@ -64,7 +64,7 @@ if [ -n "${CLAUDE_VERIFY_LOCK_DIR:-}" ]; then
 else
     REPO="$PROTOCOL_REPO_ROOT"
     # shellcheck source=./repo_lock_scope.sh
-    source "$PROTOCOL_CORE_ROOT/tools/repo_lock_scope.sh"
+    source "$PROTOCOL_CORE_ROOT/tools/lib/repo_lock_scope.sh"
     LOCK_DIR="${XDG_RUNTIME_DIR:-/tmp}/claude-verify-lock-$(repo_scope_id "$REPO")"
 fi
 LOCK="$LOCK_DIR/verify.lock"
@@ -125,7 +125,7 @@ record_verify_wait() {  # <seconds>
         local repo
         repo="$PROTOCOL_REPO_ROOT"
         # shellcheck source=./repo_lock_scope.sh
-        source "$PROTOCOL_CORE_ROOT/tools/repo_lock_scope.sh"
+        source "$PROTOCOL_CORE_ROOT/tools/lib/repo_lock_scope.sh"
         dir="${XDG_RUNTIME_DIR:-/tmp}/claude-push-one-$(repo_scope_id "$repo")"
     fi
     mkdir -p "$dir" 2>/dev/null || return 0
@@ -167,7 +167,7 @@ record_decider_verify() {  # record_decider_verify <exit code> <wall seconds>
         legs_tsv="$CLAUDE_PUSH_LEGS_FILE"
     else
         # shellcheck source=./repo_lock_scope.sh
-        source "$PROTOCOL_CORE_ROOT/tools/repo_lock_scope.sh"
+        source "$PROTOCOL_CORE_ROOT/tools/lib/repo_lock_scope.sh"
         legs_tsv="${XDG_STATE_HOME:-$HOME/.local/state}/claude-push-one-$(repo_scope_id "$repo")/legs.tsv"
     fi
     mkdir -p "$(dirname "$legs_tsv")" 2>/dev/null || return 0

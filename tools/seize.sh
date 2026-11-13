@@ -46,7 +46,7 @@ esac
 [ -f "$TICKET_FILE" ] || die "找不到票檔：$TICKET"
 
 # shellcheck source=./repo_lock_scope.sh
-source "$PROTOCOL_CORE_ROOT/tools/repo_lock_scope.sh"
+source "$PROTOCOL_CORE_ROOT/tools/lib/repo_lock_scope.sh"
 if [ -n "${CLAUDE_PUSH_LEGS_FILE:-}" ]; then
     LEGS_FILE="$CLAUDE_PUSH_LEGS_FILE"
 else

@@ -126,7 +126,7 @@ EXEMPT: dict[str, str] = {
 #: `nottools/x.sh` cannot match as `tools/x.sh`) and deliberately allows a
 #: preceding `/` (so `"$REPO/tools/x.sh"` and `./tools/x.sh` both match --
 #: the first version of this excluded `/` too and missed
-#: `source "$REPO/tools/main_tree_guard.sh"`, a real, non-comment call).
+#: `source "$REPO/tools/lib/main_tree_guard.sh"`, a real, non-comment call).
 _TOOL_TOKEN_TEMPLATE = r'(?<![\w-])tools/(?:hooks/)?{name}(?![\w.-])'
 
 #: `Path` division is this suite's idiom for building a tool path

@@ -138,10 +138,10 @@ git 的硬限制是同一個 branch 只能被一個 worktree 簽出，而主樹�
         TOOLS="$PROTOCOL_CORE_ROOT/tools"
         PY="$PROTOCOL_REPO_ROOT/.venv/bin/python"
         [ -x "$PY" ] || PY=python3
-        if "$PY" -c 'import sys; sys.path.insert(0, sys.argv[1]); from unmerged_work import branch_slug, fix_branch_number; sys.exit(0 if branch_slug(sys.argv[2]) is not None or fix_branch_number(sys.argv[2]) is not None else 1)' "$TOOLS" "$BRANCH"; then
+        if "$PY" -c 'import sys; sys.path.insert(0, sys.argv[1] + "/lib"); from unmerged_work import branch_slug, fix_branch_number; sys.exit(0 if branch_slug(sys.argv[2]) is not None or fix_branch_number(sys.argv[2]) is not None else 1)' "$TOOLS" "$BRANCH"; then
             :
         else
-            source "$TOOLS/repo_lock_scope.sh"
+            source "$TOOLS/lib/repo_lock_scope.sh"
             SCOPE="$(repo_scope_id "$REPO")"
             STATE="${XDG_STATE_HOME:-$HOME/.local/state}/claude-services-$SCOPE"
             if [ -e "$STATE/stopped" ]; then

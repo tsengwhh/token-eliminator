@@ -18,4 +18,4 @@ cd "$PROTOCOL_REPO_ROOT" || exit 1
 PY=.venv/bin/python
 [ -x "$PY" ] || PY=python3
 
-exec "$PY" "$PROTOCOL_CORE_ROOT/tools/close_ticket.py" "$@"
+exec "$PY" "$PROTOCOL_CORE_ROOT/tools/lib/close_ticket.py" "$@"

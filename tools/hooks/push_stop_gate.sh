@@ -71,7 +71,7 @@ if [ -n "${CLAUDE_PUSH_STATE_DIR:-}" ]; then
     STATE_DIR="$CLAUDE_PUSH_STATE_DIR"
 else
     # shellcheck source=./repo_lock_scope.sh
-    source "$PROTOCOL_CORE_ROOT/tools/repo_lock_scope.sh"
+    source "$PROTOCOL_CORE_ROOT/tools/lib/repo_lock_scope.sh"
     STATE_DIR="${XDG_RUNTIME_DIR:-/tmp}/claude-push-one-$(repo_scope_id "$REPO")"
 fi
 # Keyed by **run**, not by ticket-and-stage. Measured in `issues/01`'s review: a

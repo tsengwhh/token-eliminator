@@ -29,9 +29,9 @@
 repo_scope_id() {
     local dir py
     dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-    py="$dir/../.venv/bin/python"
+    py="$dir/../../.venv/bin/python"
     [ -x "$py" ] || py=python3
-    "$py" "$dir/lib/repo_scope.py" "$1"
+    "$py" "$dir/repo_scope.py" "$1"
 }
 
 # `session-workflow/issues/413`: the one address of the lock integration and the

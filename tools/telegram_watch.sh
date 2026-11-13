@@ -259,7 +259,7 @@ _yield_follower() {
 _follow_answer() {
     local qs="$PROTOCOL_CORE_ROOT/tools/internal/quota_state.py" resets="" msg
     msg="session 沒有在聽（watcher 沒有重掛）。訊息已收下，session 重掛 watcher 時會交給它。"
-    if "$PY" -c 'import sys; sys.path.insert(0, sys.argv[1]); from session_role import decider_loop_running; sys.exit(0 if decider_loop_running() else 1)' "$(dirname "$(readlink -f "$PROTOCOL_CORE_ROOT/tools/telegram_watch.sh")")" 8<&-; then
+    if "$PY" -c 'import sys; sys.path.insert(0, sys.argv[1] + "/lib"); from session_role import decider_loop_running; sys.exit(0 if decider_loop_running() else 1)' "$(dirname "$(readlink -f "$PROTOCOL_CORE_ROOT/tools/telegram_watch.sh")")" 8<&-; then
         msg="訊息已收下，交給 headless 裁決 turn 處理。"
     elif [ -f "$qs" ]; then
         resets="$("$PY" "$qs" --json 2>/dev/null 8<&- | "$PY" -c '

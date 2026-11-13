@@ -270,7 +270,7 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
     # through all retries and the master update. Timeout preserves the old race
     # path. Waiting in a child lets SIGTERM interrupt the bounded flock wait.
     local QLOCK QWAIT="${INTEGRATE_QUEUE_WAIT:-1800}" QSTART=$SECONDS QPID
-    QLOCK="$(bash -c 'source "$1/repo_lock_scope.sh"; integration_queue_lock "$2"' _ "$TOOLS_DIR" "$REPO")"
+    QLOCK="$(bash -c 'source "$1/lib/repo_lock_scope.sh"; integration_queue_lock "$2"' _ "$TOOLS_DIR" "$REPO")"
     if mkdir -p "$(dirname "$QLOCK")" 2>/dev/null && exec 9>"$QLOCK"; then
         flock -x -w "$QWAIT" 9 &
         QPID=$!
@@ -289,7 +289,7 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
     # Several integrations may hold it at once. Bounded wait; on timeout run
     # anyway. fd 7 is closed for children, the lock stays with this process.
     local YLOCK YWAIT="${INTEGRATE_YIELD_WAIT:-300}" YSTART=$SECONDS
-    YLOCK="$(bash -c 'source "$1/repo_lock_scope.sh"; integration_yield_lock "$2"' _ "$TOOLS_DIR" "$REPO")"
+    YLOCK="$(bash -c 'source "$1/lib/repo_lock_scope.sh"; integration_yield_lock "$2"' _ "$TOOLS_DIR" "$REPO")"
     if mkdir -p "$(dirname "$YLOCK")" 2>/dev/null && exec 7>"$YLOCK"; then
         if flock -s -w "$YWAIT" 7; then
             [ $((SECONDS - YSTART)) -gt 1 ] \
@@ -384,13 +384,13 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
         done
         if [ "$SKIP_TESTS" -eq 1 ]; then
             :
-        elif [ -f "$WT_CORE/tools/related_tests.py" ] && [ -d "$WT/tests" ] \
+        elif [ -f "$WT_CORE/tools/lib/related_tests.py" ] && [ -d "$WT/tests" ] \
                 && "$RPY" -c 'import pytest' >/dev/null 2>&1; then
             local RELATED REL_FILES=() REL T
-            if ! ( cd "$WT" && PROTOCOL_REPO_ROOT="$WT" python3 "$WT_CORE/tools/related_tests.py" --enabled ); then  # mount-literal
+            if ! ( cd "$WT" && PROTOCOL_REPO_ROOT="$WT" python3 "$WT_CORE/tools/lib/related_tests.py" --enabled ); then  # mount-literal
                 printf '\n（premerge_related_tests 設為 false，略過相關測試）\n'
             else
-                RELATED="$(PROTOCOL_REPO_ROOT="$WT" python3 "$WT_CORE/tools/related_tests.py" "$MASTER_SHA" HEAD)" \
+                RELATED="$(PROTOCOL_REPO_ROOT="$WT" python3 "$WT_CORE/tools/lib/related_tests.py" "$MASTER_SHA" HEAD)" \
                     || die "related_tests.py 失敗：$WT"
                 while IFS= read -r REL; do
                     [ -n "$REL" ] || continue
@@ -443,7 +443,7 @@ PYEOF
                 fi
             fi
         else
-            printf '\n（%s 沒有 .protocol/tools/related_tests.py、tests/ 或 .venv，略過相關測試）\n' "$WT"
+            printf '\n（%s 沒有 .protocol/tools/lib/related_tests.py、tests/ 或 .venv，略過相關測試）\n' "$WT"
         fi
         [ "$SKIP_TESTS" -eq 1 ] || TESTED_MASTER="$MASTER_SHA"
         BEFORE="$(git -C "$REPO" rev-parse master)"
@@ -486,7 +486,7 @@ PYEOF
     # Say (never start) whether anyone is verifying master after this merge.
     local lock
     lock="${XDG_RUNTIME_DIR:-/tmp}/claude-trunk-verify-$(bash -c \
-        'source "$1/repo_lock_scope.sh"; repo_scope_id "$2"' _ "$TOOLS_DIR" "$REPO")/trunk.lock"
+        'source "$1/lib/repo_lock_scope.sh"; repo_scope_id "$2"' _ "$TOOLS_DIR" "$REPO")/trunk.lock"
     # `issues/229`: consumers saw this line while a verifier *was* running, and
     # could not tell why. Name the lock that was asked and what it answered, so
     # a false report explains itself instead of teaching people to ignore it.

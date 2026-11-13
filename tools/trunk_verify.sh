@@ -34,7 +34,7 @@ set -uo pipefail
 
 TOOLS_DIR="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 # shellcheck source=repo_lock_scope.sh
-source "$TOOLS_DIR/repo_lock_scope.sh"
+source "$TOOLS_DIR/lib/repo_lock_scope.sh"
 
 die() { printf '%s\n' "$1" >&2; exit 2; }
 
@@ -374,7 +374,7 @@ if [ "$MODE" = once ]; then
 fi
 
 # Watch only this script and its sourced helper, never freshly executed children.
-WATCHED=("$0" "$TOOLS_DIR/repo_lock_scope.sh")
+WATCHED=("$0" "$TOOLS_DIR/lib/repo_lock_scope.sh")
 FINGERPRINTS=()
 for file in "${WATCHED[@]}"; do
     digest=$(sha256sum -- "$file" 2>/dev/null) || digest=''

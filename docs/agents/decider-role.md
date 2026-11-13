@@ -59,7 +59,7 @@
 decider 卡住（例如撞每週額度停在等輸入）、而使用者只能遠端操作時，換手走這一條，**它不殺任何行程**：
 
 ```bash
-.venv/bin/python .protocol/tools/session_role.py --take-over --reason "<使用者授權的原因>"
+.venv/bin/python .protocol/tools/lib/session_role.py --take-over --reason "<使用者授權的原因>"
 ```
 
 - 允許的條件（任一）：沒有活著的持有者；持有者的 transcript 閒置 ≥ `${CLAUDE_DECIDER_STALE_HOURS:-2}` 小時；

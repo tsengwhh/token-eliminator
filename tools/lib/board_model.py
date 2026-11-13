@@ -483,7 +483,7 @@ class DeciderCostSample:
 
     Unlike `PushCostSample`, this has no tmpfs counterpart -- a decider run
     has no run id, no lock, no `.record` file (`session-workflow/issues/160`).
-    `tools/record_decider.py` appends straight to the persistent file.
+    `tools/lib/record_decider.py` appends straight to the persistent file.
     """
 
     cost: float
@@ -496,7 +496,7 @@ class SeizeSample:
 
     No `cost` field on purpose: the decider's dollar cost for the surrounding
     session is already counted once, under `stage=decide`
-    (`tools/record_decider.py`) -- giving a seize event its own cost would
+    (`tools/lib/record_decider.py`) -- giving a seize event its own cost would
     double-count the same session. What `184` asks `board.py` to make visible
     is that the seize *happened at all* (before it, nothing did), not a second
     dollar figure for it.

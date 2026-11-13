@@ -21,7 +21,7 @@
 它**不會**幫你安裝任何東西。
 
 - Debian／Ubuntu：`apt install util-linux coreutils rsync python3`
-- macOS：**目前不支援**。依賴檢查會過，但 `.protocol/tools/roster.py`、`.protocol/tools/session_role.py` 直接讀 `/proc`，macOS 沒有。
+- macOS：**目前不支援**。依賴檢查會過，但 `.protocol/tools/roster.py`、`.protocol/tools/lib/session_role.py` 直接讀 `/proc`，macOS 沒有。
   安裝依賴可參考 `brew install flock coreutils rsync python`；coreutils 提供的 `timeout` 叫 `gtimeout`，
   要自己用 alias 或 link 接成 `timeout`；協定沒有相容層。
 - Windows：只支援 WSL。
