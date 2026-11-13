@@ -137,4 +137,5 @@ git -C "$REPO" diff --name-only "$BASE...$MASTER" \
 （附上 culprit commit、發 Telegram，`verified` 停在最後一個綠的 commit）。
 
 - **裁決端收到紅燈**：開一張票指名 culprit，票頭要有 `Red: <culprit 前 7 碼>`（看板與派工器只認這個，內文提到不算；紅的期間只派有 `Red:` 的票）。要修還是 revert，由那張票決定。**各棒不要自己去修別人的紅。**
+- **紅燈期間 master 前進**：tip 的失敗集合沒有超出上次，就沿用 culprit、不重新二分、不重發通知；出現新的失敗才重新二分（issues/472）。
 - 裁決端自己往 master 提交的東西，同樣要走 `--post-merge` 跑覆蓋測試；全套交給驗證者。

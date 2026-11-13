@@ -294,7 +294,7 @@ round() {
                 printf 'verified 被別人動過，CAS 失敗，不覆寫（期望舊值 %s）。\n' "$OLD" >&2
                 return 6
             fi
-            rm -f "$RED_FILE" "$STATE_DIR/red-tests"
+            rm -f "$RED_FILE" "$STATE_DIR/red-tests" "$STATE_DIR/red-nodes"
             printf 'verified -> %s\n' "$TIP"
             # Publish only where the tool exists (protocol repo; downstream copies
             # never ship it). Its exit code does not change this round's verdict.
@@ -312,6 +312,22 @@ round() {
                           if (n <= 20) print name }
              END { if (n > 20) printf "…另外 %d 條\n", n - 20 }' \
             "$LOCK_DIR/tip-output" > "$STATE_DIR/red-tests.tmp"
+        # Full, untruncated node ids of this tip (issues/472): lets the next red
+        # tell "same failures, only master moved" from "something new broke".
+        mkdir -p "$STATE_DIR"
+        awk '/^FAILED / { name = substr($0, 8); sub(/ - .*/, "", name); print name }' \
+            "$LOCK_DIR/tip-output" > "$STATE_DIR/red-nodes.tmp"
+
+        # Reuse the known culprit when it is still an ancestor and this tip fails
+        # nothing the last red did not (empty set counts). Otherwise bisect.
+        local KNOWN=''
+        if [ -f "$RED_FILE" ] && [ -f "$STATE_DIR/red-nodes" ]; then
+            KNOWN="$(cut -f1 "$RED_FILE" | head -n1)"
+            if [ -z "$KNOWN" ] || ! git -C "$REPO" merge-base --is-ancestor "$KNOWN" "$TIP" 2>/dev/null \
+                || [ -n "$(sort -u "$STATE_DIR/red-nodes.tmp" | comm -23 - <(sort -u "$STATE_DIR/red-nodes"))" ]; then
+                KNOWN=''
+            fi
+        fi
 
         local -a CANDS
         if [ -n "$VER" ]; then
@@ -321,22 +337,33 @@ round() {
         fi
         [ "${#CANDS[@]}" -gt 0 ] || CANDS=("$TIP")
         local CULPRIT SUBJECT
-        bisect_first_red "${CANDS[@]}"
+        if [ -n "$KNOWN" ]; then
+            CULPRIT="$KNOWN"
+        else
+            bisect_first_red "${CANDS[@]}"
+        fi
         SUBJECT="$(git -C "$REPO" log -1 --format=%s "$CULPRIT")"
         local ENV_NOTE=''
         [ -n "$MISSING_LINKS" ] && ENV_NOTE="（驗證環境缺 $MISSING_LINKS，可能不是 trunk 紅）"
-        printf 'trunk red: %s %s%s\n' "$CULPRIT" "$SUBJECT" "$ENV_NOTE"
+        if [ -n "$KNOWN" ]; then
+            printf 'trunk red（沿用 culprit %s：失敗集合未超出上次，不重新二分）\n' "${CULPRIT:0:12}"
+        else
+            printf 'trunk red: %s %s%s\n' "$CULPRIT" "$SUBJECT" "$ENV_NOTE"
+        fi
         mkdir -p "$STATE_DIR"
         printf '%s\t%s\t%s\t%s\n' "$CULPRIT" "$TIP" "$(date -Is)" "$ENV_NOTE" > "$RED_FILE"
         mv "$STATE_DIR/red-tests.tmp" "$STATE_DIR/red-tests"
+        mv "$STATE_DIR/red-nodes.tmp" "$STATE_DIR/red-nodes"
         # `issues/286`: red/red-tests vanish on the next green; this one never does.
         local FAILED
         FAILED="$(awk '/^FAILED / { n++ } END { print n + 0 }' "$LOCK_DIR/tip-output")"
         printf '%s\t%s\t%s\t%s\t%s\n' "$(date -Is)" "$CULPRIT" "$TIP" "$FAILED" "$SUBJECT" \
             >> "$STATE_DIR/red-history.tsv"
-        bash "$TOOLS_DIR/notify.sh" "trunk red at ${CULPRIT:0:8}: $SUBJECT$ENV_NOTE" >/dev/null 2>&1 || true
         LAST_RED_TIP="$TIP"
-        NEW_RED=1
+        if [ -z "$KNOWN" ]; then
+            bash "$TOOLS_DIR/notify.sh" "trunk red at ${CULPRIT:0:8}: $SUBJECT$ENV_NOTE" >/dev/null 2>&1 || true
+            NEW_RED=1
+        fi
         return 1
     done
 }
