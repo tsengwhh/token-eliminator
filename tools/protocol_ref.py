@@ -22,6 +22,16 @@ it loudly.
 
 from __future__ import annotations
 
+# Tool import bootstrap: independent of cwd and migration depth.
+import sys
+from pathlib import Path
+
+_tools_dir = next(p for p in Path(__file__).resolve().parents if p.name == "tools")
+for _tool_slot in (_tools_dir, _tools_dir / "lib", _tools_dir / "internal"):
+    sys.path.insert(0, str(_tool_slot))
+# End tool import bootstrap
+
+
 import subprocess
 from pathlib import Path
 from protocol_roots import repo_root  # noqa: E402
