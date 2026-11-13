@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
 #: role: cli
 # tools/subagent_brief.sh -- print the fixed prompt for a spec-complete
 # ticket's fast-lane subagent. `session-workflow/issues/211`.

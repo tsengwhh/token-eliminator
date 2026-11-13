@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
 #: usage: ./tools/push_one.sh <票> <階段> [--model M]
 #: role: cli
 # Run **one** stage of **one** ticket in a one-shot session, then exit.

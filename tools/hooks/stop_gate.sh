@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-source "$(dirname "${BASH_SOURCE[0]}")/../protocol_roots.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/protocol_roots.sh"
 #: role: hook
 # Stop hook: refuse to end the turn while someone's inbox holds live work --
 # a ruling the decider owes, or a ticket an implementer is still holding.

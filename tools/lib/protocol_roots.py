@@ -20,7 +20,7 @@ from pathlib import Path
 
 
 def core_root() -> Path:
-    return Path(__file__).resolve().parent.parent
+    return Path(__file__).resolve().parents[2]
 
 
 def repo_root() -> Path:

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-source "$(dirname "${BASH_SOURCE[0]}")/../protocol_roots.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/protocol_roots.sh"
 #: role: internal
 # One `make verify` at a time, and the lock reaches past it to the `--ff-only`.
 # `session-workflow/issues/77`.

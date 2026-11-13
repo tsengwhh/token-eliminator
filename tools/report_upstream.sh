@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
 #: usage: ./tools/report_upstream.sh <草稿檔>
 #: role: cli
 # Submit an explicitly requested report to the installed protocol's upstream.

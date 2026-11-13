@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
 #: usage: ./tools/seize.sh <票檔> --reason <為什麼比派棒快>
 #: role: cli
 #

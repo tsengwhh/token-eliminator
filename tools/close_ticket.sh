@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
 #: usage: ./tools/close_ticket.sh <票檔>
 #: role: cli
 # Close one ticket. The logic is in close_ticket.py; this is the name you type.

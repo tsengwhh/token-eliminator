@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
 #: role: cli
 # tools/integrate.sh -- automate the two hand-typed halves of CLAUDE.md's
 # integration sequence (`session-workflow/issues/120`).

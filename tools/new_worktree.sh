@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
 #: usage: ./tools/new_worktree.sh fix-<票號> --branch
 #: role: cli
 # Open a worktree that can actually run `make verify`, in one command.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
 #: usage: ./tools/premise_backfill.sh <理由> <票檔...>
 #: role: cli
 # Batch amnesty for tickets that predate the premise-checked gate

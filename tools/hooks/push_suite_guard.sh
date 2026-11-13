@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-source "$(dirname "${BASH_SOURCE[0]}")/../protocol_roots.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/protocol_roots.sh"
 #: role: hook
 # PreToolUse/Bash hook: refuse the whole suite in a PUSH leg (`issues/440`).
 #

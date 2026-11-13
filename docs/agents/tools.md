@@ -54,7 +54,7 @@
 ### Python 工具的根目錄
 
 寫 Python 工具時，從 `protocol_roots` 匯入 `core_root()`／`repo_root()`，不要各自從 `__file__` 推 repo 根目錄。
-協定檔案用 `core_root()`，消費者 repo 內容用 `repo_root()`；路徑分類見 `.protocol/tools/protocol_roots.py` 的 docstring。
+協定檔案用 `core_root()`，消費者 repo 內容用 `repo_root()`；路徑分類見 `.protocol/tools/lib/protocol_roots.py` 的 docstring。
 `repo_root()` 以非空的 `PROTOCOL_REPO_ROOT` 經 `Path.resolve()` 後為準；未設或空字串時，core root 有 `.protocol-core` 標記（掛載的版本目錄）
 就取 cwd 的 `git rev-parse --show-toplevel`，不在 git repo 裡 exit 2；沒有標記（協定 repo 本身）回傳 `core_root()`。
 所以在消費者執行協定工具時，cwd 要在那個 repo 裡；shell 端 `protocol_roots.sh` 的 `PROTOCOL_REPO_ROOT` 預設值同一條規則。
@@ -66,7 +66,7 @@
 
 新增頂層 CLI 時，同步在 `tests/test_tools_cli_isolation.py` 登記經查證無副作用的 probe 參數及預期 exit code；只有確認先解析 help 才執行動作的入口才放進 `HELP_ENTRIES`。該測試以隔離的 core、消費者與狀態目錄，在外部 cwd、無 PYTHONPATH 下執行；Python 入口另用 `-I`。未知或過時的 probe 由完整性斷言擋住。
 
-搬動工具時，每批搬檔與現行引用一起提交，並同步移除 `tests/test_tools_layout_follows_role.py` 的已搬 `UNMOVED` 項目；過渡清單只接受仍在 tools 頂層的具名檔案，不豁免新增檔，也不留相容 symlink。分批遷移的順序與範圍依各票 Decision。
+工具依第一個 role 放在 .protocol/tools/、.protocol/tools/hooks/、.protocol/tools/lib/、.protocol/tools/internal/；全檔 role 守衛不留過渡豁免。搬檔與現行引用必須一起提交，不留相容 symlink。
 
 ## 你要知道現在是什麼狀況
 

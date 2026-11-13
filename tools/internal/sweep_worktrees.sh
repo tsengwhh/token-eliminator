@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-source "$(dirname "${BASH_SOURCE[0]}")/../protocol_roots.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/protocol_roots.sh"
 #: role: internal
 # tools/internal/sweep_worktrees.sh -- sweep .worktrees/ for trees and branches git
 # itself already says are safe to remove, so a leg that never reached

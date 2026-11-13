@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-source "$(dirname "${BASH_SOURCE[0]}")/../protocol_roots.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/protocol_roots.sh"
 #: role: hook
 # PreToolUse hook (matcher `Write|Edit|MultiEdit|NotebookEdit`): stop a PUSH leg
 # from making its *first* repository write in the main tree, rather than

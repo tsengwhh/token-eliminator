@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
 #: usage: ./tools/decider_turn.sh <agent> <event-file>
 #: role: cli
 # Run one headless decider turn; event selection and leases belong to the caller.

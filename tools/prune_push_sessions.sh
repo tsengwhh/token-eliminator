@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
 #: usage: ./tools/prune_push_sessions.sh [--apply] [--older-than N]
 #: role: cli
 # List (or, with --apply, delete) spent PUSH-leg transcripts. The logic is in

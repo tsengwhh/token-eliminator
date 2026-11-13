@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
 #: usage: ./tools/link_skills.sh [<repo>]
 #: role: cli
 # Link every skill in docs/agents/skills/<name>/ into each agent's skill directory

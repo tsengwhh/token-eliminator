@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
 #: usage: ./tools/new_issue.sh <feature> <slug> [decider|push]
 #: role: cli
 # Allocate the next ticket number and create the file, atomically.

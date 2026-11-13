@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #: role: cli
-source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
 # 消費者端回答一個機械問題：我手上這份協定是不是舊的？
 #
 # `session-workflow/issues/107`。投放是推的（`install.sh` 從協定端 rsync
