@@ -55,8 +55,10 @@
 
 寫 Python 工具時，從 `protocol_roots` 匯入 `core_root()`／`repo_root()`，不要各自從 `__file__` 推 repo 根目錄。
 協定檔案用 `core_root()`，消費者 repo 內容用 `repo_root()`；路徑分類見 `.protocol/tools/protocol_roots.py` 的 docstring。
-`repo_root()` 以非空的 `PROTOCOL_REPO_ROOT` 經 `Path.resolve()` 後為準；未設或空字串時回傳 `core_root()`。
-這個介面不從 cwd 或 git 偵測 repo，也不驗證目錄存在；import 工具模組時的 `sys.path` 仍相對該模組所在目錄。
+`repo_root()` 以非空的 `PROTOCOL_REPO_ROOT` 經 `Path.resolve()` 後為準；未設或空字串時，core root 有 `.protocol-core` 標記（掛載的版本目錄）
+就取 cwd 的 `git rev-parse --show-toplevel`，不在 git repo 裡 exit 2；沒有標記（協定 repo 本身）回傳 `core_root()`。
+所以在消費者執行協定工具時，cwd 要在那個 repo 裡；shell 端 `protocol_roots.sh` 的 `PROTOCOL_REPO_ROOT` 預設值同一條規則。
+import 工具模組時的 `sys.path` 仍相對該模組所在目錄。
 
 ## 你要知道現在是什麼狀況
 
