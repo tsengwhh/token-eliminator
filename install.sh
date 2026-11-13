@@ -316,7 +316,7 @@ for event, entries in want.get('hooks', {}).items():
         cmds = {h.get('command') for h in entry.get('hooks', [])}
         # 三代指令依工具名識別；只換指令，保留消費者的 matcher 與 timeout。
         def hook_tool(command):
-            match = re.search(r'(?:bash (?:\.protocol/)?tools/|\)/tools/)([\w-]+\.sh)(?:[\'"]|$)', command)
+            match = re.search(r'(?:bash (?:\.protocol/)?tools/(?:hooks/)?|\)/tools/(?:hooks/)?)([\w-]+\.sh)(?:[\'"]|$)', command)
             return match.group(1) if match else None
 
         wanted = {hook_tool(c): c for c in cmds if hook_tool(c)}

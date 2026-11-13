@@ -32,7 +32,7 @@
 | `decider_agents` | `decider_select.py` | 裁決端的候選順序（只支援 codex、claude）。查不到額度的會被排除；找到第一個符合條件的就不再往下查 | `["codex", "claude"]` |
 | `decider_min_quota_percent` | `decider_select.py`、`agent_pick.py`、`push_driver.py` | 裁決端與 PUSH agent 的 5h 與週額度，剩餘百分比至少要有多少 | `1` |
 | `protected_paths` | `kill_guard.py` | 在 Bash 層絕對不能被寫入或移除的檔名。**比對的是 basename，不是路徑**：`["saves"]` 擋得住 `rm -rf saves`，**卻擋不住 `rm -f saves/world.dat`**。想保護某個目錄底下的個別檔案，這個鍵做不到 | `["app.db"]` |
-| `protected_paths_reason` | `kill_guard.py` | 擋下寫入時印給人看的整段訊息，裡面有 `{form}` 佔位符，會填入命中的那個寫入形式。**要整段替換，不是只填名字**：如果只把名字做成模板，就會印出「saves 是正式開發資料庫」這種一半還留著領域內容的句子 | 上游 `~/20260223-FTP-trainning` 的 `CLAUDE.md` 的 Production DB Hard Guard 那一整段中文 <!-- default: "這個指令會寫入 app.db，已擋下（.protocol/tools/kill_guard.py）：{form}\n\napp.db 是正式開發資料庫，CLAUDE.md 的 Production DB Hard Guard 禁止在除錯、手動驗證、臨時腳本裡對它做任何寫入或 schema 操作。\n要動資料就複製一份：`cp app.db /tmp/app_debug_copy.db`（這個方向沒有被擋），或用 pytest 的資料庫。唯讀查詢用 `sqlite3.connect(\"file:<絕對路徑>?mode=ro\", uri=True)`。\n這裡沒有 override 旗標，這是刻意的——真的需要就請使用者在自己的終端機做。" --> |
+| `protected_paths_reason` | `kill_guard.py` | 擋下寫入時印給人看的整段訊息，裡面有 `{form}` 佔位符，會填入命中的那個寫入形式。**要整段替換，不是只填名字**：如果只把名字做成模板，就會印出「saves 是正式開發資料庫」這種一半還留著領域內容的句子 | 上游 `~/20260223-FTP-trainning` 的 `CLAUDE.md` 的 Production DB Hard Guard 那一整段中文 <!-- default: "這個指令會寫入 app.db，已擋下（.protocol/tools/hooks/kill_guard.py）：{form}\n\napp.db 是正式開發資料庫，CLAUDE.md 的 Production DB Hard Guard 禁止在除錯、手動驗證、臨時腳本裡對它做任何寫入或 schema 操作。\n要動資料就複製一份：`cp app.db /tmp/app_debug_copy.db`（這個方向沒有被擋），或用 pytest 的資料庫。唯讀查詢用 `sqlite3.connect(\"file:<絕對路徑>?mode=ro\", uri=True)`。\n這裡沒有 override 旗標，這是刻意的——真的需要就請使用者在自己的終端機做。" --> |
 | `document_exemptions` | `needs_reverify.sh`、`unmerged_work.py` | 改動這些路徑**不會**改變 `make verify` 的結論，所以不必重跑，也不算未合併的工作。**結尾有 `/` 的是前綴比對，沒有的是比對整個路徑** | `.scratch/`、`docs/`、`CLAUDE.md`、`COACH.md`、`CONTEXT.md`、`FITTER.md`、`TRAINING_STATE.md` <!-- default: [".scratch/","docs/","CLAUDE.md","COACH.md","CONTEXT.md","FITTER.md","TRAINING_STATE.md"] --> |
 | `protocol_features` | `board.py` | `.scratch/` 底下哪些 feature 目錄算是「維護協定本身」 | `session-workflow`、`push-lifecycle`、`two-clients` <!-- default: ["session-workflow","push-lifecycle","two-clients"] --> |
 | `product_features` | `board.py` | 另一半的清單。**兩份清單都沒列到的目錄會被印出來**，因為漏算的目錄會安靜地把比例往下拉 | 十個產品 feature <!-- default: ["architecture","frontend-ui","p2-model-retirement","plan-calendar-ui","plan-detail-honesty","planner-serves-prescription","planner-two-modules","readiness-signals","training-system","weekly-report-readonly"] --> |
@@ -76,7 +76,7 @@
 ```json
 {
   "protected_paths": ["saves", "data"],
-  "protected_paths_reason": "這個指令會寫入 saves/data，已擋下（.protocol/tools/kill_guard.py）：{form}\n\nsaves 與 data 是這個 repo 的存檔，AGENTS.md 禁止在除錯、手動驗證、臨時腳本裡對它們做任何寫入或刪除。",
+  "protected_paths_reason": "這個指令會寫入 saves/data，已擋下（.protocol/tools/hooks/kill_guard.py）：{form}\n\nsaves 與 data 是這個 repo 的存檔，AGENTS.md 禁止在除錯、手動驗證、臨時腳本裡對它們做任何寫入或刪除。",
   "document_exemptions": [".scratch/", "docs/", "AGENTS.md"],
   "protocol_features": ["session-workflow"],
   "product_features": ["gameplay"],

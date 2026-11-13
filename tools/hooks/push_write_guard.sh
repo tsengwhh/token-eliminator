@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../protocol_roots.sh"
 #: role: hook
 # PreToolUse hook (matcher `Write|Edit|MultiEdit|NotebookEdit`): stop a PUSH leg
 # from making its *first* repository write in the main tree, rather than
@@ -26,7 +26,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
 set -uo pipefail
 # `$( cd … && pwd )`, **not a bare `cd`**, and that is the whole of
 # `session-workflow/issues/122`. The hook is registered as
-# `bash tools/push_write_guard.sh`, resolved against the session's project
+# `bash tools/hooks/push_write_guard.sh`, resolved against the session's project
 # directory -- the main tree -- so a bare `cd` here moves this process into the
 # main tree and the `git rev-parse --show-toplevel` below then answers "main
 # tree" for **every** leg in **every** worktree. Measured 2026-08-18: every

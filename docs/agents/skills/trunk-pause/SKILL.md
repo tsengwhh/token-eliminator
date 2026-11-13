@@ -21,7 +21,7 @@ description: 主動暫停 trunk 驗證者——trunk 紅著、驗證者還在跑
    **red 檔要等二分結束才會寫。** 二分還沒跑完就停，就不會有 red 檔，派工器也就不會限制「只派 `Red:` 票」。
    所以二分還沒跑完時，只有 culprit 已經人工確認、`Red:` 票已提交，而且看板「現在可以派」裡沒有非 `Red:` 的票會被誤派，才可以停。
 2. **要修的東西是驗證者自己依賴的。** 例如 `trunk_verify.sh`、`repo_lock_scope.sh`（它只在一輪結束時重讀），
-   或 `.protocol` 掛載（`install.sh`、auto-update）、`.worktrees/trunk-verify`、`verified` ref、驗證者的 state 目錄。
+   或 `.worktrees/trunk-verify`、`verified` ref、驗證者的 state 目錄。
    讓它邊跑邊被改，它的結果就不能信。
 3. **驗證者本身異常**：同一個 tip 反覆重驗、持鎖超過 `TRUNK_YIELD_MAX`、log 暴增，
    或單跑綠它卻一直紅（環境問題，例如驗證樹用到別的 repo 的 venv）——它的紅已經不帶資訊。停的同時照 [`trunk-red`](../trunk-red/SKILL.md) 開票。
@@ -34,6 +34,7 @@ description: 主動暫停 trunk 驗證者——trunk 紅著、驗證者還在跑
 - **紅燈還沒有人確認 culprit 時打斷二分**：二分是唯一自動指名 culprit 的機制。
 - **為了讓紅燈、閘門提醒消失，或想手動推進 `verified`。** `verified` 只由驗證者推進。
 - **只為了讓一張普通票（非修紅、不碰驗證者依賴）整合快一點**：讓路鎖已經處理了，最多等 300 秒。
+- **只是協定換版**（`install.sh`、auto-update 換了 `.protocol` 掛載點）：驗證者在一輪結束後自己從新掛載點重新執行，跑到一半的那輪用的舊版本目錄不會被 `gc` 刪掉。
 
 ## 步驟
 

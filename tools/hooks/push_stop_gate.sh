@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../protocol_roots.sh"
 #: role: hook
 # Experimental Stop hook for PUSH sessions only (`push-lifecycle/issues/01`, P0).
 #

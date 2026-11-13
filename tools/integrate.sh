@@ -404,7 +404,7 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
                     REL_DEFER_REASON="$(python3 - "$TOOLS_DIR" "${REL_FILES[@]}" <<'PYEOF'
 import os
 import sys
-sys.path.insert(0, sys.argv[1])
+sys.path.insert(0, sys.argv[1] + '/hooks')
 try:
     import push_suite_guard
 except ModuleNotFoundError as exc:

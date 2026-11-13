@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../protocol_roots.sh"
 #: role: hook
 # PreToolUse/Bash hook: drop the commands that cannot contain the shape, cheaply.
 #
@@ -61,5 +61,5 @@ fi
 # library, and a worktree without the .venv symlink would otherwise disable it
 # silently -- the exact failure this hook is meant to make impossible.
 command -v python3 >/dev/null 2>&1 || exit 0
-printf '%s' "$PAYLOAD" | timeout 5 python3 "$PROTOCOL_CORE_ROOT/tools/pipeline_guard.py" 2>/dev/null || exit 0
+printf '%s' "$PAYLOAD" | timeout 5 python3 "$PROTOCOL_CORE_ROOT/tools/hooks/pipeline_guard.py" 2>/dev/null || exit 0
 exit 0

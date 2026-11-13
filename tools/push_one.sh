@@ -7,7 +7,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
 #
 # PULL is untouched by this file. Nothing here reads or writes a slot, no
 # watcher is armed, and the seven PULL tools are not imported, edited or called.
-# Backing it out is `rm tools/push_one.sh tools/push_stop_gate.sh`.
+# Backing it out is `rm tools/push_one.sh tools/hooks/push_stop_gate.sh`.
 #
 # Exit 5: missing premise heading; exit 9: explicit agent conflicts with ticket.
 # Exit 10: no weighted agent has enough quota.
@@ -1061,7 +1061,7 @@ PROMPT="${PROMPT//__PREVIOUS_BRANCH_NOTE__/$PREVIOUS_BRANCH_NOTE}"
 PROMPT="${PROMPT//__CLOSE_AUTHORITY_NOTE__/$CLOSE_AUTHORITY_NOTE}"
 
 SETTINGS="$(cat <<'EOF'
-{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"bash .protocol/tools/push_stop_gate.sh","timeout":15}]}]}}
+{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"bash .protocol/tools/hooks/push_stop_gate.sh","timeout":15}]}]}}
 EOF
 )"
 
@@ -1126,7 +1126,7 @@ fi
 # matcher is `run_command`; `agy_hook_adapter.py` translates to the repo's own guards.
 write_agy_hooks_json() {
     local dir="$REPO/.agents" file="$REPO/.agents/hooks.json" tmp adapter
-    adapter="python3 $PROTOCOL_CORE_ROOT/tools/agy_hook_adapter.py"
+    adapter="python3 $PROTOCOL_CORE_ROOT/tools/hooks/agy_hook_adapter.py"
     tmp="$file.tmp.$$"
     if mkdir -p "$dir" 2>/dev/null &&
        printf '{"protocol-guards":{"PreToolUse":[{"matcher":"run_command","hooks":[{"type":"command","command":"%s pre","timeout":15}]}],"Stop":[{"hooks":[{"type":"command","command":"%s stop","timeout":15}]}]}}\n' \

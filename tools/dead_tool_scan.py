@@ -117,7 +117,7 @@ EXEMPT: dict[str, str] = {
 #: preceding `/` (so `"$REPO/tools/x.sh"` and `./tools/x.sh` both match --
 #: the first version of this excluded `/` too and missed
 #: `source "$REPO/tools/main_tree_guard.sh"`, a real, non-comment call).
-_TOOL_TOKEN_TEMPLATE = r'(?<![\w-])tools/{name}(?![\w.-])'
+_TOOL_TOKEN_TEMPLATE = r'(?<![\w-])tools/(?:hooks/)?{name}(?![\w.-])'
 
 #: `Path` division is this suite's idiom for building a tool path
 #: (`ROOT / 'tools' / 'needs_reinstall.sh'`, `tests/test_integrate.py`'s
@@ -159,6 +159,9 @@ def _caller_sources(repo_root: Path, core_root: Path) -> list[Path]:
     tests_dir = repo_root / 'tests'
     if tools_dir.is_dir():
         paths += sorted(tools_dir.glob('*.py')) + sorted(tools_dir.glob('*.sh'))
+        hooks_dir = tools_dir / 'hooks'
+        if hooks_dir.is_dir():
+            paths += sorted(hooks_dir.glob('*.py')) + sorted(hooks_dir.glob('*.sh'))
     if tests_dir.is_dir():
         paths += sorted(tests_dir.glob('*.py'))
     return paths
@@ -168,7 +171,11 @@ def _all_tools(repo_root: Path) -> list[Path]:
     tools_dir = repo_root / 'tools'
     if not tools_dir.is_dir():
         return []
-    return sorted(tools_dir.glob('*.py')) + sorted(tools_dir.glob('*.sh'))
+    found = sorted(tools_dir.glob('*.py')) + sorted(tools_dir.glob('*.sh'))
+    hooks_dir = tools_dir / 'hooks'
+    if hooks_dir.is_dir():
+        found += sorted(hooks_dir.glob('*.py')) + sorted(hooks_dir.glob('*.sh'))
+    return found
 
 
 def _is_called_by(text: str, name: str) -> bool:

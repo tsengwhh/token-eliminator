@@ -35,7 +35,7 @@ def _workspace(payload: dict) -> str:
     paths = payload.get('workspacePaths')
     if isinstance(paths, list) and paths and isinstance(paths[0], str):
         return paths[0]
-    return str(TOOLS.parent)
+    return str(TOOLS.parent.parent)
 
 
 def pre(payload: dict) -> dict:

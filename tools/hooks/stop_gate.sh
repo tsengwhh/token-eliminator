@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-source "$(dirname "${BASH_SOURCE[0]}")/protocol_roots.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../protocol_roots.sh"
 #: role: hook
 # Stop hook: refuse to end the turn while someone's inbox holds live work --
 # a ruling the decider owes, or a ticket an implementer is still holding.
@@ -410,7 +410,7 @@ fi
 # gate actually blocked -- a continuation with only already-seen tickets falls
 # through above and is not a firing (session-workflow/issues/13). Both codes can
 # appear for the same block.
-REASON=".protocol/tools/stop_gate.sh："
+REASON=".protocol/tools/hooks/stop_gate.sh："
 if [ -n "$TRUNK_RED" ]; then
     "$PY" "$PROTOCOL_CORE_ROOT/tools/rule_hit.py" stop_gate.sh trunk-red 2>/dev/null || true
     REASON="$REASON

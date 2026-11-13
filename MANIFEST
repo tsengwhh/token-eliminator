@@ -21,7 +21,7 @@
 # （`/home/tsengwh/20260227-poopgame`）之後剩下來的就是它。
 tools/agent_pick.py
 tools/agent_scorecard.py
-tools/agy_hook_adapter.py
+tools/hooks/agy_hook_adapter.py
 tools/agy_quota.py
 tools/auto_reinstall.sh
 tools/board.py
@@ -35,7 +35,7 @@ tools/close_ticket.sh
 tools/codex_catalog.py
 tools/codex_quota.py
 tools/codex_session.py
-tools/codex_stop_dispatch.sh
+tools/hooks/codex_stop_dispatch.sh
 tools/context_profile.py
 tools/dead_tool_scan.py
 tools/deadref.py
@@ -48,8 +48,8 @@ tools/integrate.sh
 tools/queue_merge.py
 tools/quota_state.py
 tools/related_tests.py
-tools/kill_guard.py
-tools/kill_guard.sh
+tools/hooks/kill_guard.py
+tools/hooks/kill_guard.sh
 tools/link_skills.sh
 tools/list_claude_sessions.py
 tools/main_tree_guard.sh
@@ -61,8 +61,8 @@ tools/protocol_core.py
 tools/report_upstream.sh
 tools/new_worktree.sh
 tools/notify.sh
-tools/pipeline_guard.py
-tools/pipeline_guard.sh
+tools/hooks/pipeline_guard.py
+tools/hooks/pipeline_guard.sh
 tools/premise_gate.py
 tools/premise_backfill.sh
 tools/protocol_config.py
@@ -76,10 +76,10 @@ tools/push_one.sh
 tools/codex_hooks.sh
 tools/push_prompt_marker.txt
 tools/decider_prompt_marker.txt
-tools/push_stop_gate.sh
-tools/push_suite_guard.py
-tools/push_suite_guard.sh
-tools/push_write_guard.sh
+tools/hooks/push_stop_gate.sh
+tools/hooks/push_suite_guard.py
+tools/hooks/push_suite_guard.sh
+tools/hooks/push_write_guard.sh
 tools/record_decider.py
 tools/record_kill.py
 tools/repo_lock_scope.sh
@@ -92,9 +92,9 @@ tools/rulebook_drift.py
 tools/seize.sh
 tools/services.sh
 tools/session_role.py
-tools/session_start_brief.sh
-tools/statusline.py
-tools/stop_gate.sh
+tools/hooks/session_start_brief.sh
+tools/hooks/statusline.py
+tools/hooks/stop_gate.sh
 tools/stop_gate_turn.py
 tools/subagent_brief.sh
 tools/sweep_worktrees.sh

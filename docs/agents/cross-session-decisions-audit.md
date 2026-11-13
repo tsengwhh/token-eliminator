@@ -150,7 +150,7 @@ staged 但未 commit 的檔案：
 **輪替規則刻意不加機械後盾**：曾考慮擋「`needs-review` 的 `Owner:` 不可以是 `decider`」，
 否決是它要讀 `roster`，而 `issues/28` 剛裁定檢查器不依賴行程狀態；
 而且**這條的失敗形狀本來就看得見**——交錯的票會出現在裁決端收件匣，看到就改派，
-與「散文擋不住」的那些靜默形狀不同。（`.protocol/tools/stop_gate.sh` 不用改：`needs-review` 早就
+與「散文擋不住」的那些靜默形狀不同。（`.protocol/tools/hooks/stop_gate.sh` 不用改：`needs-review` 早就
 在它掃自己槽位的那條 `grep` 裡，**tests/test_stop_gate_slots.py** 兩條 e2e 釘住它。）
 
 **迴圈的終點：關票是一個不帶內容的動作。** 關 = 「讀過、同意、沒有要補的」，
@@ -551,8 +551,8 @@ hook payload 與 transcript 都沒有（兩邊都查過）——所以在擴充�
 
   ```
   28  .protocol/tools/inbox_watch.sh          ← 同一個子系統
-  12  .protocol/tools/session_start_brief.sh     合計 62 個 commit
-  11  .protocol/tools/stop_gate.sh
+  12  .protocol/tools/hooks/session_start_brief.sh     合計 62 個 commit
+  11  .protocol/tools/hooks/stop_gate.sh
   11  .protocol/tools/roster.py
   ─────
   18  app/services/planner_service.py  ← 產品核心，它的 18 是合理的

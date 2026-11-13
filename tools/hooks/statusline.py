@@ -45,6 +45,8 @@ import sys
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 from protocol_roots import core_root, repo_root  # noqa: E402
 REPO = repo_root()
 CORE = core_root()

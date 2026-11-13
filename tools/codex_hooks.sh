@@ -2,7 +2,7 @@
 #: role: lib
 # Shared Codex hook registration for PUSH legs and decider turns.
 CODEX_HOOKS_JSON="$(cat <<'EOF'
-{"hooks":{"PreToolUse":[{"matcher":"^Bash$","hooks":[{"type":"command","command":"bash .protocol/tools/kill_guard.sh","timeout":10},{"type":"command","command":"bash .protocol/tools/pipeline_guard.sh","timeout":10},{"type":"command","command":"bash .protocol/tools/push_suite_guard.sh","timeout":10}]}],"Stop":[{"hooks":[{"type":"command","command":"bash .protocol/tools/codex_stop_dispatch.sh","timeout":15}]}]}}
+{"hooks":{"PreToolUse":[{"matcher":"^Bash$","hooks":[{"type":"command","command":"bash .protocol/tools/hooks/kill_guard.sh","timeout":10},{"type":"command","command":"bash .protocol/tools/hooks/pipeline_guard.sh","timeout":10},{"type":"command","command":"bash .protocol/tools/hooks/push_suite_guard.sh","timeout":10}]}],"Stop":[{"hooks":[{"type":"command","command":"bash .protocol/tools/hooks/codex_stop_dispatch.sh","timeout":15}]}]}}
 EOF
 )"
 

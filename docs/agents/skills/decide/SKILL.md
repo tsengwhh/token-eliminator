@@ -28,7 +28,7 @@ description: 裁決——收件匣有 needs-triage／ready-for-human 以外要�
 
 「同一種呼叫、同一個改法」判不出來時，**不算**命中，照舊停放。
 
-**機械後盾**：`.protocol/tools/stop_gate.sh` 掛在 `Stop` hook 上，收件匣裡只要有
+**機械後盾**：`.protocol/tools/hooks/stop_gate.sh` 掛在 `Stop` hook 上，收件匣裡只要有
 `needs-triage`／`needs-review`／`needs-close` 指名給你，**它會擋住這個回合結束**。
 一回合只擋一次，`ready-for-human` 不擋——**那就是「這題該使用者決定」的正式出口**。
 

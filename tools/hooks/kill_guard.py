@@ -153,6 +153,7 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 # `issues/94`: a tool copied without its neighbour still has to run. Several
@@ -668,7 +669,7 @@ def _read_targets(args: list[str], out: Scan) -> None:
 #: The only exit this rule has, so it carries the working idiom rather than just
 #: a refusal (`issues/21`: a deny with no way through gets routed around).
 _PATTERN_KILL_REASON = (
-    '這個 kill 用「比對整條命令列」的方式選目標（{form}），已擋下（.protocol/tools/kill_guard.py）。\n\n'
+    '這個 kill 用「比對整條命令列」的方式選目標（{form}），已擋下（.protocol/tools/hooks/kill_guard.py）。\n\n'
     '**它會比對到你自己。** 這個 harness 把你剛下的整段指令 eval 進包裝行程的 cmdline，\n'
     '所以 `pgrep -f <pattern>` 裡的 <pattern> 自己就在那條 cmdline 裡，第一個命中的\n'
     '往往是你的 shell，而它的父行程就是這個 session。\n'
@@ -946,7 +947,7 @@ def _db_write_reading(command: str) -> str | None:
 #: no longer has to edit an eighth thing in `kill_guard.py`'s own source to get a
 #: reason that matches their repo.
 _DB_WRITE_REASON = configured('protected_paths_reason', (
-    '這個指令會寫入 app.db，已擋下（.protocol/tools/kill_guard.py）：{form}\n\n'
+    '這個指令會寫入 app.db，已擋下（.protocol/tools/hooks/kill_guard.py）：{form}\n\n'
     'app.db 是正式開發資料庫，CLAUDE.md 的 Production DB Hard Guard 禁止在除錯、'
     '手動驗證、臨時腳本裡對它做任何寫入或 schema 操作。\n'
     '要動資料就複製一份：`cp app.db /tmp/app_debug_copy.db`（這個方向沒有被擋），'
@@ -1090,7 +1091,7 @@ def _tree_kind(directory: str | None) -> str | None:
 
 
 _RESTORE_REASON = (
-    '這個指令是還原類的 git 操作（{form}），目標是主樹，已擋下（.protocol/tools/kill_guard.py）。\n\n'
+    '這個指令是還原類的 git 操作（{form}），目標是主樹，已擋下（.protocol/tools/hooks/kill_guard.py）。\n\n'
     'CLAUDE.md〈我在哪一棵樹〉：`git stash`、`git checkout --`、`cp` 都分不出'
     '「你想丟的」與「你不想丟的」。2026-08-22 有 review 棒解合併衝突時誤在主樹跑了'
     '`git stash` 與 `git checkout <sha> -- .`（session-workflow/issues/158）——'
@@ -1187,7 +1188,7 @@ def evaluate(command: str, protected: list[Protected], *, cwd: str | None = None
     return Decision(
         permission='deny',
         reason=(
-            '這個 kill 的目標是活著的 Claude session，已擋下（.protocol/tools/kill_guard.py）：\n'
+            '這個 kill 的目標是活著的 Claude session，已擋下（.protocol/tools/hooks/kill_guard.py）：\n'
             f'{listed}\n\n'
             '2026-08-07 有 session 這樣殺掉了自己（session-workflow/issues/06）：'
             '它自己的 ps 印出了 --resume=<自己的 session id>，然後照樣把那個 pid 放進 kill。\n'

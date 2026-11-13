@@ -31,7 +31,7 @@ These exist here because this tracker also carries the *close* of a ticket, whic
 
 Why the extra round trip: a Resolution can be honest, complete, and still contain a fact that contradicts the Decision — `issues/24` shipped a floor whose own report said `measurable: False`, i.e. "done, and it did not achieve what you asked for". Under implementer-closes, nothing routed that back; the gap surfaced only because the user asked. Routing every finished ticket through one review is unconditional, and unconditional beats "notice when it matters" — noticing is a judgement, and a judgement that fails leaves no trace.
 
-`needs-review` and `needs-close` both count as **open**: they block the addressed session's turn from ending (`.protocol/tools/stop_gate.sh` reads the inbox itself at the end of every turn -- P4 deleted the watcher that used to carry this, and the gate is now the only delivery mechanism), and `.protocol/tools/check_queue.py` still requires a `QUEUE.md` row for each.
+`needs-review` and `needs-close` both count as **open**: they block the addressed session's turn from ending (`.protocol/tools/hooks/stop_gate.sh` reads the inbox itself at the end of every turn -- P4 deleted the watcher that used to carry this, and the gate is now the only delivery mechanism), and `.protocol/tools/check_queue.py` still requires a `QUEUE.md` row for each.
 
 `needs-review` now means exactly one thing — *somebody changed something, review that change* — and `check_queue.py` enforces it: a `needs-review` ticket whose last section is a `## Decision` is a ruling nobody was asked to implement, and it fails. That check was refused in `issues/51` and became possible only once `needs-close` took the second meaning away.
 
