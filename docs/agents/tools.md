@@ -164,6 +164,12 @@ SESSION_ROLE=implementer claude
 每支工具的檔頭都有一行 `#: role: <角色>[, <角色>]`（`issues/244`），一支工具可以有兩個角色。
 **角色只是註解，執行時沒有任何東西會讀它**；`tests/test_every_tool_declares_its_role.py` 負責檢查它跟實際的掛載、import 以及下面這份清單一致。
 
+新增或搬動工具時，依第一個 `#: role:` 行定位：`cli`／`cli, lib` 留在 `.protocol/tools/`，
+`hook`／`hook, lib` 放在 `.protocol/tools/hooks/`；`tests/test_tools_layout_follows_role.py` 檢查目錄與角色一致。
+搬動 hook 時，更新所有現行引用，包含 `.claude/settings.json` 與 `.protocol/docs/agents/settings-hooks.json`；
+`tests/test_settings_tool_paths_exist.py` 檢查兩份設定的 `command` 內每個 `.protocol/tools/...` 引用存在。
+這條守衛只量檔案存在性；確認 hook 實際執行仍須觸發對應事件。
+
 - **hook：由 Claude Code／Codex 的 hook 直接呼叫，或本身就是 hook 的主體**（13）：`agy_hook_adapter.py`、`codex_stop_dispatch.sh`、`kill_guard.py`、`kill_guard.sh`、`pipeline_guard.py`、`pipeline_guard.sh`、`push_stop_gate.sh`、`push_suite_guard.py`、`push_suite_guard.sh`、`push_write_guard.sh`、`session_start_brief.sh`、`statusline.py`、`stop_gate.sh`
 - **cli：人或 session 手動執行的指令**（46）：`agent_pick.py`、`agent_scorecard.py`、`agy_quota.py`、`auto_reinstall.sh`、`board.py`、`board_serve.py`、`check_queue.py`、`claude_quota.py`、`close_reproduced.py`、`close_ticket.sh`、`codex_quota.py`、`context_profile.py`、`cut_release.py`、`dead_tool_scan.py`、`deadref.py`、`decider_loop.py`、`decider_select.py`、`decider_turn.sh`、`import_issues.py`、`inbox_wait.py`、`integrate.sh`、`link_skills.sh`、`mutate.sh`、`needs_reinstall.sh`、`needs_reverify.sh`、`new_issue.sh`、`new_worktree.sh`、`notify.sh`、`premise_backfill.sh`、`premise_gate.py`、`prune_push_sessions.sh`、`publish_release.sh`、`push_driver.py`、`push_one.sh`、`record_kill.py`、`report_upstream.sh`、`roster.py`、`rule_anchor_scan.py`、`rulebook_churn.py`、`seize.sh`、`services.sh`、`subagent_brief.sh`、`telegram_watch.sh`、`ticket_preflight.py`、`trunk_red_report.py`、`trunk_verify.sh`
 - **lib：被其他工具 import 或 source**（34）：`agent_pick.py`、`agy_quota.py`、`board.py`、`board_model.py`、`check_queue.py`、`claude_quota.py`、`close_ticket.py`、`codex_session.py`、`codex_hooks.sh`、`codex_quota.py`、`decider_select.py`、`inbox_scan.py`、`inbox_wait.py`、`list_claude_sessions.py`、`main_tree_guard.sh`、`pipeline_guard.py`、`premise_gate.py`、`protocol_config.py`、`protocol_ref.py`、`protocol_roots.py`、`protocol_roots.sh`、`push_driver.py`、`quota_state.py`、`record_decider.py`、`related_tests.py`、`repo_lock_scope.sh`、`repo_scope.py`、`roster.py`、`rule_anchor_scan.py`、`rule_hit.py`、`session_role.py`、`ticket_header.py`、`touches.py`、`unmerged_work.py`

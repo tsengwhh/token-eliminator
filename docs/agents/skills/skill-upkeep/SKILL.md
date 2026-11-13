@@ -30,7 +30,7 @@ decider_loop 關掉 `Touches:` 含 `CLAUDE.md`／`.protocol/docs/agents/` 的票
    | 只有這張票會用到 | 不落，寫理由 |
 
 4. **核對過時**：對這次碰到的每個 skill，把它引用的工具、旗標、exit 碼對照 master：
-   `grep -oE 'tools/[a-z_]+\.(sh|py)' <SKILL.md> | sort -u | xargs ls`；exit 碼與旗標對照該工具的 `#: usage:` 與原始碼。
+   `rg -o --no-filename 'tools/[A-Za-z0-9_./-]+\.(sh|py)' <SKILL.md> | sort -u | xargs -r ls`（包含子目錄）；exit 碼與旗標對照該工具的 `#: usage:` 與原始碼。
    對不上 → **程式是事實，改 skill 去配合它**。程式看起來才是錯的 → 照 CLAUDE.md〈不一致要說出來〉開 `needs-triage` 票，skill 先不動。
 5. **改**：
    - **skill 與 `CLAUDE.md` 只寫「怎麼做」，不寫稽核式紀錄**：不留事件日期、票號出處、事故經過、量測數字當作理由。
