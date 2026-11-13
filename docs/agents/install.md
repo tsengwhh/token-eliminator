@@ -51,6 +51,16 @@ git -C <target> rm --cached .scratch/rule-hits.log && git -C <target> commit -m 
 
 之後再跑一次同一條指令就是更新：它會重新投放上游清單上的檔案，沒有另外的「更新」指令。
 
+Claude hook 指令以 [settings-hooks.json](settings-hooks.json) 為準。安裝器按工具名辨識舊的
+`bash tools/<工具>.sh`、`bash .protocol/tools/<工具>.sh` 與帶前綴的指令，原地升級為現行寫法，
+保留消費者的 matcher 與 timeout；更新時直接重跑安裝器。
+
+消費者 worktree 的 `.protocol` 由每條 hook 的前綴補上，不靠 `.worktreeinclude`。
+連結指向主樹的 `.protocol`，主樹換版後 worktree 會跟著換。
+維護 hook 時，每條指令都保留共同前綴：session 中途進入 worktree 也需要守衛；
+補連結後以 `;` 接工具呼叫，讓並行補連結失敗的一方仍執行工具。
+協定 repo 的 `.claude/settings.json` 要同步 hooks 範本，因為安裝器拒絕投放到自己。
+
 更新時會用 `.protocol/tools/.protocol-version` 第 1 行的上次投放 SHA，讀取上游歷史 `MANIFEST`：
 曾以單檔項投放、現在已移除且未改由目錄項涵蓋的檔案，只有內容與上次投放的版本逐位元組相同才刪除，
 印出 `上游已退役，已移除：<rel>`；`--dry-run` 只印 `[dry-run] 上游已退役，會移除：<rel>`。
@@ -151,5 +161,3 @@ git clone <發佈 repo 的 SSH 網址> <路徑>
 消費者開 session 時，`auto_reinstall.sh` 會接著把新版裝好。
 
 協定只在主力機上開發；其他電腦的 clone 只拉不推。
-
-消費者 worktree 的 `.protocol` 由每條 hook 的前綴補上，不靠 `.worktreeinclude`。
