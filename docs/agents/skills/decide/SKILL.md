@@ -32,6 +32,8 @@ description: 裁決——收件匣有 needs-triage／ready-for-human 以外要�
 `needs-triage`／`needs-review`／`needs-close` 指名給你，**它會擋住這個回合結束**。
 一回合只擋一次，`ready-for-human` 不擋——**那就是「這題該使用者決定」的正式出口**。
 
+停放給使用者時，照 decider_loop.py 的 HANDBACK_BOUNDARY：先給排序好的 2 到 4 個選項、A 是建議，票尾留 ## 待裁 一節，使用者回「票號 + 字母」就算裁示。
+
 **這條同樣涵蓋「派誰做什麼」。** 有人閒著就派，沒有合適的票就開一張；優先序、誰做哪張、要不要拆，
 全部是你的判斷。要問使用者的只有上面那兩種，而「哪個 agent 做哪張技術票」**兩種都不是**。
 

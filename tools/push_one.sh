@@ -136,9 +136,9 @@ if [ -n "${CLAUDE_PUSH_MAX_CONCURRENT:-}" ] && [ "$CHAIN_LEG" -le 1 ]; then
         printf '  ① 併發 %s 的時間佔比 ≥ 30%%\n' "$BASELINE_MAX_CONCURRENT" >&2
         printf '  ② verify_wait 佔比仍 < 5%%\n' >&2
         printf '  兩個都成立才調，而且一次調一格再重量。當下量到的值：\n' >&2
-        "$PY" - "$REPO" "$BASELINE_MAX_CONCURRENT" <<'PYEOF' >&2
+        "$PY" - "$REPO" "$BASELINE_MAX_CONCURRENT" "$PROTOCOL_CORE_ROOT/tools" <<'PYEOF' >&2
 import sys, time
-sys.path.insert(0, sys.argv[1] + '/tools')
+sys.path.insert(0, sys.argv[-1])
 import board
 cap = int(sys.argv[2])
 sat_pct, sat_n = board.cap_saturation_pct(cap, now=time.time())
@@ -526,10 +526,10 @@ fi
 # around; when it did not, the path is still the one this run *would* take.
 # One exclusion covers both, and it keeps this probe identical to the one below.
 in_flight_legs() {  # -> "<ticket>\t<stage>\t<pid>" per held lock, ours excluded
-    CLAUDE_PUSH_STATE_DIR="$STATE_DIR" "$PY" - "$REPO" "$LOCK" <<'PYEOF'
+    CLAUDE_PUSH_STATE_DIR="$STATE_DIR" "$PY" - "$REPO" "$LOCK" "$PROTOCOL_CORE_ROOT/tools" <<'PYEOF'
 import sys
 from pathlib import Path
-sys.path.insert(0, sys.argv[1] + '/tools')
+sys.path.insert(0, sys.argv[-1])
 import board
 runs = board.push_runs()
 if runs is None:  # the directory is there and unreadable -- not an empty queue
@@ -583,13 +583,13 @@ fi
 # In-flight comes from `in_flight_legs()`, not a second probe. A probe failure is
 # loud and lets the dispatch through, like the two gates above.
 touches_report() {  # $TLEGS: in-flight legs -> "clear" or "overlap\t<ticket>\t<mine>\t<theirs>"
-    TOUCHES_LEGS="$TLEGS" "$PY" - "$REPO" "$TICKET" <<'PYEOF'
+    TOUCHES_LEGS="$TLEGS" "$PY" - "$REPO" "$TICKET" "$PROTOCOL_CORE_ROOT/tools" <<'PYEOF'
 import os
 import sys
 from pathlib import Path
 
 repo, mine_ticket = Path(sys.argv[1]), sys.argv[2]
-sys.path.insert(0, str(repo / 'tools' / 'lib'))
+sys.path.insert(0, sys.argv[-1] + '/lib')
 from touches import declared as _declared, overlaps  # noqa: E402
 
 
@@ -661,9 +661,9 @@ fi
 # either block or wave through every dispatch -- same "loud, not a shrug"
 # rule as `in_flight_legs()`'s own probe failure above.
 leg_hit_report() {  # -> "reached\t<hits>\t<max>" or "clear\t<hits>\t<max>"
-    CLAUDE_PUSH_STATE_DIR="$STATE_DIR" "$PY" - "$REPO" "$TICKET" "$STAGE" <<'PYEOF'
+    CLAUDE_PUSH_STATE_DIR="$STATE_DIR" "$PY" - "$REPO" "$TICKET" "$STAGE" "$PROTOCOL_CORE_ROOT/tools" <<'PYEOF'
 import sys
-sys.path.insert(0, sys.argv[1] + '/tools')
+sys.path.insert(0, sys.argv[-1])
 import push_driver
 ticket, stage = sys.argv[2], sys.argv[3]
 header = push_driver._header(ticket)

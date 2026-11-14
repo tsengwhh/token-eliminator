@@ -78,16 +78,28 @@ def in_flight_marker(ticket: str):
         handle.close()
 
 
+MESSAGE_STYLE = (
+    '給使用者的訊息（notify.sh）是寫給在手機上看的人：先講結論，用完整、通順的中文句子；'
+    '不要逐字翻譯英文，句子裡不夾英文片語（票號、檔名、指令除外）；'
+    '不用 verified、棒、trunk 鎖、needs-triage、branch 這類內部詞，改用白話說出它代表的意思；'
+    '一則訊息講一件事，超過 5 行就條列；一個回合只在做完時回報一次。'
+)
+
 HANDBACK_BOUNDARY = (
     '只做查表的路由（CLAUDE.md 與 .protocol/docs/agents/ 已寫明的規則）。'
     'skill decide〈規則已決定的取捨〉表列的情形不算需要設計或取捨，照表寫 Decision、開票並路由，不停放。'
     '任何需要設計、取捨或使用者決定的事，不要自己裁：'
     '把票改成 Status: ready-for-human / Owner: decider / Stage: parked，'
     '在票尾寫一行為什麼，commit，然後用 ./.protocol/tools/notify.sh 通知使用者。'
-    '通知要帶票號、待決的問題（一句）、可選的答案（若有）；'
-    '票尾停放說明與通知都要明示：需要設計或取捨時，啟動互動裁決端 SESSION_ROLE=decider claude；'
+    '停放前先自己想出 2 到 4 個可行選項並排序，最優解放第一個、標 A（建議），'
+    '每個選項用一句話說它的好處或代價；不可以只丟問題不給建議。'
+    '票尾寫一節 ## 待裁（<日期>），逐行列出 A、B、C… 的選項全文。'
+    '通知格式：第一行「#<票號> <這張票在做什麼，白話一句> 需要你裁決：<問題一句>」，'
+    '接著每個選項一行「A（建議）：…」「B：…」，'
+    '最後一行「回覆「<票號> A」即可；要別的做法就寫「<票號> <你的裁示>」。」'
+    '票尾停放說明要明示：需要設計或取捨時，啟動互動裁決端 SESSION_ROLE=decider claude；'
     '僅在票尾補授權不會解除本回合的固定查表邊界。'
-    '已有明確裁示則可直接在 Telegram 回覆「<票號> <裁示>」。'
+    + MESSAGE_STYLE
 )
 
 
@@ -130,6 +142,9 @@ TELEGRAM_BOUNDARY = (
     '狀態查詢、D0／D1 的查表路由可以直接做。\n'
     'b. 使用者的裁示：訊息裡有票號（數字，對應 .scratch/*/issues/<號>-*.md），'
     '且唯一對應票的 Status 是 ready-for-human、needs-triage 或 needs-info 時，'
+    '訊息是「<票號> <字母>」（字母不分大小寫，票號前可帶 #）時，'
+    '到該票最後一節 ## 待裁 找那個字母的選項，Decision 逐字引用使用者原文並寫出該選項全文；'
+    '字母對不到選項就走 c 回問。'
     '視為使用者已經裁了，turn 照做：在票裡加一節 '
     '## Decision（使用者 Telegram 裁示，<日期>），逐字引用原文，照裁示路由。'
     '要做事 → Status: ready-for-agent / Owner: push / Stage: implement；'
@@ -142,6 +157,7 @@ TELEGRAM_BOUNDARY = (
     '只有要求新工作、設計或取捨、且沒有指名票的訊息，'
     '用 notify.sh 回覆「已記下，等互動 session」，'
     '並把訊息原文 append 到 .scratch/QUEUE.md 的「冷啟動接手」段下面一行再 commit。'
+    + MESSAGE_STYLE
 )
 
 
