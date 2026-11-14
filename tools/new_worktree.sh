@@ -306,6 +306,6 @@ for line in "${STATUS_LINES[@]}"; do printf '%s\n' "$line"; done
 # date.` -- indistinguishable from the "you forgot to commit" red flag.
 printf '\n%s\n' '下一步（.protocol/docs/agents/integration.md，一律絕對路徑）：'
 printf '%s\n' "  git -C $WT commit ..."
-printf '%s\n' "  $REPO/tools/integrate.sh --post-merge $WT -- <覆蓋測試指令>"
+printf '%s\n' "  $PROTOCOL_CORE_ROOT/tools/integrate.sh --post-merge $WT -- <覆蓋測試指令>"
 
 [ "$MISSING_HARD" -eq 0 ] || exit 1

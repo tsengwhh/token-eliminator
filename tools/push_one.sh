@@ -956,7 +956,7 @@ fi
 # (`session-workflow/issues/189`). One definition means the two cannot drift out
 # of step silently -- a hand-edit to this heredoc's first line used to be
 # invisible to that other file entirely.
-PUSH_PROMPT_MARKER="$(cat "$REPO/tools/internal/push_prompt_marker.txt")"
+PUSH_PROMPT_MARKER="$(cat "$PROTOCOL_CORE_ROOT/tools/internal/push_prompt_marker.txt")"
 
 # The stage -> sections table (`issues/322`). The only copy: the tests read the
 # prompt this produces, they do not carry a second table of their own.
@@ -1564,11 +1564,11 @@ else
         "${CMD[@]}" "$PROMPT" < /dev/null 9<&- > "$JSON_OUT" &
     CLAUDE_PID=$!
     RUN_MARKER="$STATE_DIR/$(printf '%s' "$RUN_ID" | tr '/.' '--')"
-    "$PY" - "$CLAUDE_PID" "$REPO" "$CLAUDE_SESSION_ID" "$RUN_MARKER" "$TICKET" "$RUN_ID" 9<&- <<'WATCHER' &
+    "$PY" - "$CLAUDE_PID" "$REPO" "$CLAUDE_SESSION_ID" "$RUN_MARKER" "$TICKET" "$RUN_ID" "$PROTOCOL_CORE_ROOT/tools/notify.sh" 9<&- <<'WATCHER' &
 import os, re, signal, subprocess, sys, time
 from pathlib import Path
 pid = int(sys.argv[1])
-repo, session, marker, ticket, run = sys.argv[2:]
+repo, session, marker, ticket, run, core_notify = sys.argv[2:]
 started = time.time()
 poll = float(os.environ.get('CLAUDE_PUSH_STALL_POLL_SECONDS', '60'))
 stall = float(os.environ.get('CLAUDE_PUSH_STALL_SECONDS', '660'))
@@ -1577,7 +1577,7 @@ project = re.sub(r'[^a-zA-Z0-9]', '-', repo)
 transcript = Path(os.environ.get('CLAUDE_CONFIG_DIR', str(Path.home() / '.claude'))) / 'projects' / project / (session + '.jsonl')
 stalled = Path(marker + '.stalled')
 warning = Path(marker + '.no-commit')
-notify = os.environ.get('CLAUDE_PUSH_NOTIFY_BIN', str(Path(repo) / 'tools/notify.sh'))  # mount-literal
+notify = os.environ.get('CLAUDE_PUSH_NOTIFY_BIN', core_notify)
 last_commit = None
 
 def alive():

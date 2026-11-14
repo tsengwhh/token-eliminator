@@ -351,8 +351,8 @@ $DIRTY
 
 **這句話沒有指控你。** 兩種成因，處置不同：
 
-  1. 是你寫的 → PUSH 棒不在主樹寫入。開一棵 worktree（$REPO/tools/new_worktree.sh），
-     把改動搬過去，commit 後用 $REPO/tools/integrate.sh --post-merge <worktree> -- <覆蓋測試> 整合。
+  1. 是你寫的 → PUSH 棒不在主樹寫入。開一棵 worktree（$PROTOCOL_CORE_ROOT/tools/new_worktree.sh），
+     把改動搬過去，commit 後用 $PROTOCOL_CORE_ROOT/tools/integrate.sh --post-merge <worktree> -- <覆蓋測試> 整合。
   2. 是裁決端同時在主樹編輯 → **不是你的，什麼都不用做**，
      這個閘門會在第 $MAX_BLOCKS 次之後自己放行。
 EOF
