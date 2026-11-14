@@ -13,7 +13,7 @@ PUSH 棒的提示詞、`stop_gate.sh`、`subagent_brief.sh` 指向的都是這�
 每個節點記入 `flakes.tsv`；同一節點累積次數每逢 3 的倍數，就追加 `flake-alerts.tsv` 並通知。
 `decider_loop` 不論 trunk 紅綠都讀取告警，以 node id 與累積次數為鍵排 `flake-` 回合，依 [trunk-red skill](skills/trunk-red/SKILL.md) 開票或更新既有未結票。
 回合實際 exit 0 才把鍵寫入同一 verifier state 目錄的 `flake-alerts.handled`，重啟後也不重派；無可用 agent、啟動失敗或非零退出都保留到下一輪重試。同節點有新的累積次數會再排回合。
-沒有 `FAILED ` 節點、超過 5 條、關閉確認或任一次單跑非 0，仍走原本的紅燈與 bisect 路徑。
+沒有 `FAILED ` 節點、超過 20 條、關閉確認或任一次單跑非 0，仍走原本的紅燈與 bisect 路徑。
 單跑指令前綴與關閉方式見 [`protocol-config.md`](protocol-config.md) 的 `trunk_flake_rerun`。
 **`master` 是樂觀主線（可以暫時是紅的），`verified` 是最後一個驗證通過（含確認為 flake）的 commit。**
 
