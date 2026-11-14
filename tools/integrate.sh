@@ -246,6 +246,29 @@ resolve_queue_only_conflict() {  # resolve_queue_only_conflict <worktree>
     printf 'QUEUE.md 列衝突已自動解\n'
 }
 
+# related_flake_confirmed <pytest-output>: 1-20 `FAILED` nodes that pass 3 solo
+# reruns are a flake (`issues/506`); logged to integrate-flakes.tsv, never to
+# trunk's flakes.tsv. Anything else returns 1.
+related_flake_confirmed() {
+    local out="$1" node attempt scope state stamp
+    local -a nodes
+    mapfile -t nodes < <(awk '/^FAILED / { name = substr($0, 8); sub(/ - .*/, "", name); print name }' "$out")
+    [ "${#nodes[@]}" -ge 1 ] && [ "${#nodes[@]}" -le 20 ] || return 1
+    for attempt in 1 2 3; do
+        printf '\n== 相關測試單跑確認 %s/3（%s 條）==\n' "$attempt" "${#nodes[@]}"
+        ( cd "$WT" && timeout 600 "$RPY" -m pytest -q -p no:xdist "${nodes[@]}" ) 7>&- 9>&- || return 1
+    done
+    printf '相關測試 flake：%s 條，單跑 3 次皆綠，照常整合\n' "${#nodes[@]}"
+    printf '  %s\n' "${nodes[@]}"
+    scope="$(bash -c 'source "$1/lib/repo_lock_scope.sh"; repo_scope_id "$2"' _ "$TOOLS_DIR" "$REPO")"
+    state="${XDG_STATE_HOME:-$HOME/.local/state}/claude-trunk-verify-$scope"
+    mkdir -p "$state"
+    stamp="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    for node in "${nodes[@]}"; do
+        printf '%s\t%s\t%s\n' "$stamp" "$(git -C "$WT" rev-parse HEAD)" "$node" >> "$state/integrate-flakes.tsv"
+    done
+}
+
 post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
     local arg="$1"; shift
     local -a TEST_CMD=()
@@ -432,10 +455,20 @@ PYEOF
                         # Makefile's 6: legs and the trunk verifier share the machine.
                         local -a XDIST=()
                         "$RPY" -c 'import xdist' >/dev/null 2>&1 && XDIST=(-n 4)
-                        if ! ( cd "$WT" && "$RPY" -m pytest -q "${XDIST[@]}" "${REL_FILES[@]}" ) 7>&- 9>&-; then
-                            printf '\n相關測試紅：merge commit 留著，master 沒動。\n' >&2
-                            exit 12
+                        local REL_OUT REL_RC
+                        REL_OUT="$(mktemp)"
+                        ( cd "$WT" && "$RPY" -m pytest -q "${XDIST[@]}" "${REL_FILES[@]}" ) 7>&- 9>&- 2>&1 | tee "$REL_OUT"
+                        REL_RC="${PIPESTATUS[0]}"
+                        if [ "$REL_RC" -ne 0 ]; then
+                            # `issues/506`: a load flake costs one node, not the file --
+                            # rerun the failed nodes alone 3 times, as trunk_verify.sh does.
+                            if ! related_flake_confirmed "$REL_OUT"; then
+                                rm -f "$REL_OUT"
+                                printf '\n相關測試紅：merge commit 留著，master 沒動。\n' >&2
+                                exit 12
+                            fi
                         fi
+                        rm -f "$REL_OUT"
                         printf '相關測試：%s 個檔，%s 秒\n' "${#REL_FILES[@]}" "$(( SECONDS - T0 ))"
                     fi
                 else

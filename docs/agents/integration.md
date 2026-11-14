@@ -47,7 +47,7 @@ git -C "$WT" commit ...                                          # 先提交
 `push_suite_guard.sh` 在 `CLAUDE_PUSH_RUN` 非空時生效；互動 session 與裁決端不受這道閘門限制。
 被拒絕時依下列方式調整指令：
 
-- **測試指定覆蓋的檔案**：從票的驗收條件或 `./.protocol/tools/ticket_preflight.py <票檔>` 選測試檔，
+- **測試指定覆蓋的檔案**：從票的驗收條件選測試檔（相關測試由 `integrate.sh` 自動補跑，不放進指令），
   例如 `python -m pytest -q tests/test_x.py`。閘門擋下 `make verify`、`make verify-steps`、`make test`
   與不帶測試目標的 pytest（只帶 `-k` 也會擋）；`integrate.sh -- …` 後的 pytest 同樣檢查。
 - **等待要有上限**：含 `sleep` 的頂層 `until`／`while` 迴圈改包成
@@ -91,6 +91,8 @@ PUSH 棒裡一次 pytest 收到超過 30 個測試檔，就在收集階段以 ex
   如果 master 從上一輪測試通過的那個 SHA 之後，多出來的只有豁免清單（`needs_reverify.sh --exempt-regex`）裡的檔案，
   就沿用上一輪覆蓋測試與相關測試的結果（`check_queue` 和 `premerge_fast_checks` 照跑）；只要有一個不在豁免清單的路徑，整組就重跑。
   依據：2026-10-28，`issues/281` 的 implement 棒做完只花 3 分鐘，整合卻耗了約 15 分鐘（41 個檔、531 條相關測試，每一筆票務 commit 都重跑一次）。
+
+- **相關測試紅時先單跑失敗節點 3 次**（`issues/506`）。`integrate.sh --post-merge` 解析 `FAILED` 行（1–20 條），皆綠記為 flake、追加到 `integrate-flakes.tsv`（與 trunk 的 `flakes.tsv` 分開）並繼續整合；任一次紅、0 條或超過 20 條照舊 `exit 12`。覆蓋測試指令（`TEST_CMD`）不做這件事。
 
 ## 舊路徑（仍然可用）
 

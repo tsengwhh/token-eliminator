@@ -26,6 +26,7 @@ for _tool_slot in (_tools_dir, _tools_dir / "lib", _tools_dir / "internal"):
 
 import argparse
 import contextlib
+import shutil
 from datetime import datetime
 import fcntl
 import hashlib
@@ -50,6 +51,7 @@ REPO = repo_root()
 CORE = core_root()
 CLOSE_RETRY_SECONDS = 600
 INFO_RECHECK_SECONDS = 1800
+DRAIN_SECONDS = 1800
 
 
 def runtime_dir() -> Path:
@@ -99,33 +101,47 @@ HANDBACK_BOUNDARY = (
     '最後一行「回覆「<票號> A」即可；要別的做法就寫「<票號> <你的裁示>」。」'
     '票尾停放說明要明示：需要設計或取捨時，啟動互動裁決端 SESSION_ROLE=decider claude；'
     '僅在票尾補授權不會解除本回合的固定查表邊界。'
+    '要改主體以外的票，先 ./.protocol/tools/claim_ticket.sh <票>；領不到就不改，寫進自己票的〈只列不擋〉。'
     + MESSAGE_STYLE
 )
 
 
-def start_turn(prefix: str, content: str) -> bool:
+def _notify(message: str) -> None:
+    notify_bin = os.environ.get('DECIDER_LOOP_NOTIFY_BIN') or str(CORE / 'tools/notify.sh')  # mount-literal
+    try:
+        subprocess.run([notify_bin, message], cwd=REPO)
+    except OSError as error:
+        print(f'通知失敗：{error}', flush=True)
+
+
+def _write_event(prefix: str, content: str) -> str:
     events = runtime_dir() / 'events'
     events.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=events,
                                      prefix=prefix, suffix='.txt', delete=False) as event:
         event.write(content)
-        event_path = event.name
-    turn_bin = os.environ.get('DECIDER_LOOP_TURN_BIN') or str(CORE / 'tools/decider_turn.sh')  # mount-literal
+        return event.name
+
+
+def _pick_agent(event_path: str) -> str | None:
     if 'DECIDER_LOOP_AGENT' in os.environ:
-        agent = os.environ['DECIDER_LOOP_AGENT']
-    else:
-        agent, reasons = decider_select.choose()
-        for reason in reasons:
-            print(f'裁決端選擇：{reason}', flush=True)
-        if agent is None:
-            message = f'沒有有額度的裁決端：{event_path}：' + '；'.join(reasons)
-            print(message, flush=True)
-            notify_bin = os.environ.get('DECIDER_LOOP_NOTIFY_BIN') or str(CORE / 'tools/notify.sh')  # mount-literal
-            try:
-                subprocess.run([notify_bin, message], cwd=REPO)
-            except OSError as error:
-                print(f'通知失敗：{error}', flush=True)
-            return False
+        return os.environ['DECIDER_LOOP_AGENT']
+    agent, reasons = decider_select.choose()
+    for reason in reasons:
+        print(f'裁決端選擇：{reason}', flush=True)
+    if agent is None:
+        message = f'沒有有額度的裁決端：{event_path}：' + '；'.join(reasons)
+        print(message, flush=True)
+        _notify(message)
+    return agent
+
+
+def start_turn(prefix: str, content: str) -> bool:
+    event_path = _write_event(prefix, content)
+    turn_bin = os.environ.get('DECIDER_LOOP_TURN_BIN') or str(CORE / 'tools/decider_turn.sh')  # mount-literal
+    agent = _pick_agent(event_path)
+    if agent is None:
+        return False
     print(f'起 turn（{agent}）：事件 {event_path}', flush=True)
     try:
         turn = subprocess.run([turn_bin, agent, event_path], cwd=REPO)
@@ -135,6 +151,170 @@ def start_turn(prefix: str, content: str) -> bool:
     print(f'turn 結束：事件 {event_path}，exit {turn.returncode}', flush=True)
     return turn.returncode == 0
 
+
+
+ORIGIN_NOTE = '新開的票，票頭要寫一行 Origin: {event}（落地時用來擋重複處理）。\n'
+STARTED, DEFERRED, FAILED = 'started', 'deferred', 'failed'
+URGENT, GENERAL = 'urgent', 'general'
+
+
+class Turn:
+    def __init__(self, proc, lane, subject, tree, claims, snapshot, owner, on_success, undo):
+        self.proc, self.lane, self.subject, self.tree = proc, lane, subject, tree
+        self.claims, self.snapshot, self.owner = claims, snapshot, owner
+        self.on_success, self.undo = on_success, undo
+
+
+class Scheduler:
+    """Non-blocking lanes (issues/494): each turn runs in its own worktree and lands through land.sh.
+
+    Invariant: at most one turn per subject ticket; a turn writes only in its worktree.
+    """
+
+    def __init__(self) -> None:
+        self.turns: list[Turn] = []
+        self.backlog: list[tuple] = []
+        self.slots = {URGENT: int(os.environ.get('DECIDER_LOOP_URGENT_SLOTS', '1')),
+                      GENERAL: int(os.environ.get('DECIDER_LOOP_GENERAL_SLOTS', '2'))}
+        self.claims_dir = runtime_dir() / 'claims'
+
+    def _env(self, owner: str, claims: Path, snapshot: Path) -> dict[str, str]:
+        return {**os.environ, 'DECIDER_TURN_OWNER': owner, 'DECIDER_CLAIMS_FILE': str(claims),
+                'DECIDER_SNAPSHOT_FILE': str(snapshot), 'DECIDER_CLAIMS_DIR': str(self.claims_dir)}
+
+    def _claim_bin(self) -> str:
+        return os.environ.get('DECIDER_LOOP_CLAIM_BIN') or str(CORE / 'tools/claim_ticket.sh')  # mount-literal
+
+    def running_in(self, lane: str) -> int:
+        return sum(1 for t in self.turns if t.proc is not None and t.lane == lane)
+
+    def submit(self, prefix, content, subject, lane, on_success=None, undo=None) -> str:
+        if self.running_in(lane) >= self.slots[lane]:
+            return self._defer(prefix, content, subject, lane, on_success, undo)
+        name = f'dl-{prefix}{time.time_ns()}'
+        owner = name
+        self.claims_dir.mkdir(parents=True, exist_ok=True)
+        claims = self.claims_dir / f'{name}.claims'
+        snapshot = self.claims_dir / f'{name}.snapshot'
+        claims.touch()
+        snapshot.touch()
+        env = self._env(owner, claims, snapshot)
+        if subject is not None:
+            held = subprocess.run([self._claim_bin(), subject], cwd=REPO, env=env,
+                                  capture_output=True, text=True)
+            if held.returncode == 1:
+                print(f'票 {subject} 已有 turn 在處理，跳過：{held.stdout.strip()}', flush=True)
+                return self._defer(prefix, content, subject, lane, on_success, undo)
+            if held.returncode != 0:
+                # Not "held": the tool refused the subject (e.g. not a ticket file), so nobody owns it.
+                print(f'認領 {subject} 失敗（exit {held.returncode}），不認領照跑：{held.stderr.strip()}', flush=True)
+        event_path = _write_event(prefix, content + '\n' + ORIGIN_NOTE.format(event=Path(name).name + '.txt'))
+        agent = _pick_agent(event_path)
+        if agent is None:
+            self._release(owner, claims)
+            return FAILED
+        wt_bin = os.environ.get('DECIDER_LOOP_WORKTREE_BIN') or str(CORE / 'tools/new_worktree.sh')  # mount-literal
+        # A branch with no ticket is refused while services run; the ticket env is new_worktree.sh's own opt-out.
+        made = subprocess.run([wt_bin, name, '--branch'], cwd=REPO, capture_output=True, text=True,
+                              env={**os.environ, 'CLAUDE_PUSH_TICKET': subject or name})
+        if made.returncode != 0:
+            print(f'turn 的 worktree 開不起來：{made.stderr.strip()}', flush=True)
+            self._release(owner, claims)
+            return FAILED
+        tree = REPO / '.worktrees' / name
+        turn_bin = os.environ.get('DECIDER_LOOP_TURN_BIN') or str(CORE / 'tools/decider_turn.sh')  # mount-literal
+        print(f'起 turn（{agent}，{lane}）：事件 {event_path}，樹 {tree}', flush=True)
+        try:
+            proc = subprocess.Popen([turn_bin, '--tree', str(tree), agent, event_path], cwd=REPO, env=env)
+        except OSError as error:
+            print(f'turn 無法啟動：{error}', flush=True)
+            self._release(owner, claims)
+            return FAILED
+        self.turns.append(Turn(proc, lane, subject, tree, claims, snapshot, owner, on_success, undo))
+        return STARTED
+
+    def _defer(self, prefix, content, subject, lane, on_success, undo) -> str:
+        """Events that can be re-derived from state undo themselves; the rest wait in the backlog."""
+        if undo is not None:
+            undo()
+        else:
+            self.backlog.append((prefix, content, subject, lane, on_success, None))
+        return DEFERRED
+
+    def _release(self, owner: str, claims: Path) -> None:
+        subprocess.run([self._claim_bin(), '--release', str(claims)], cwd=REPO,
+                       env={**os.environ, 'DECIDER_TURN_OWNER': owner, 'DECIDER_CLAIMS_DIR': str(self.claims_dir)},
+                       capture_output=True, text=True)
+
+    def reap(self) -> None:
+        for turn in list(self.turns):
+            if turn.proc is not None:
+                rc = turn.proc.poll()
+                if rc is None:
+                    continue
+                turn.proc = None
+                print(f'turn 結束：樹 {turn.tree}，exit {rc}', flush=True)
+                if rc != 0:
+                    print(f'turn 失敗，不落地；樹與分支保留：{turn.tree}', flush=True)
+                    self._finish(turn)
+                    continue
+            self._land(turn)
+        pending, self.backlog = self.backlog, []
+        for item in pending:
+            self.submit(*item)
+
+    def _finish(self, turn: Turn) -> None:
+        self.turns.remove(turn)
+        self._release(turn.owner, turn.claims)
+
+    def _land(self, turn: Turn) -> None:
+        land_bin = os.environ.get('DECIDER_LOOP_LAND_BIN') or str(CORE / 'tools/land.sh')  # mount-literal
+        result = subprocess.run([land_bin, str(turn.tree), '--claims', str(turn.claims),
+                                 '--snapshot', str(turn.snapshot)], cwd=REPO, capture_output=True, text=True)
+        rc = result.returncode
+        if rc == 3:
+            print(f'落地 {turn.tree.name}：exit 3，下一輪重試', flush=True)
+            return
+        if rc in (0, 2):
+            print(f'落地 {turn.tree.name}：exit {rc}', flush=True)
+            if rc == 2:
+                subprocess.run(['git', 'worktree', 'remove', str(turn.tree)], cwd=REPO, capture_output=True)
+                subprocess.run(['git', 'branch', '-d', turn.tree.name], cwd=REPO, capture_output=True)
+            if turn.on_success is not None:
+                turn.on_success()
+        elif rc in (4, 6, 7, 8):
+            print(f'落地 {turn.tree.name}：exit {rc}，結果丟棄（分支保留），事件重新判斷', flush=True)
+            if turn.undo is not None:
+                turn.undo()
+        else:
+            message = f'裁決 turn 落地失敗 exit {rc}，樹留在 {turn.tree}：{result.stderr.strip()[-200:]}'
+            print(message, flush=True)
+            _notify(message)
+        self._finish(turn)
+
+    def drain(self, poll: float = 0.5) -> None:
+        """--once and shutdown wait here so no turn outlives the loop unlanded."""
+        for _ in range(int(DRAIN_SECONDS / poll)):
+            self.reap()
+            if not self.turns and not self.backlog:
+                return
+            time.sleep(poll)
+        print(f'drain 逾時，仍有 {len(self.turns)} 個 turn 沒收完', flush=True)
+
+
+_scheduler: Scheduler | None = None
+
+
+def start_event(prefix: str, content: str, *, subject: str | None = None, lane: str = GENERAL,
+                on_success=None, undo=None) -> str:
+    """Run one event as a turn: queued in the scheduler when there is one, else synchronously."""
+    if _scheduler is not None:
+        return _scheduler.submit(prefix, content, subject, lane, on_success, undo)
+    if start_turn(prefix, content):
+        if on_success is not None:
+            on_success()
+        return STARTED
+    return FAILED
 
 
 TELEGRAM_BOUNDARY = (
@@ -169,8 +349,8 @@ def take_telegram() -> None:
     events.mkdir(parents=True, exist_ok=True)
     captured = events / f'telegram-{time.time_ns()}.txt'
     os.replace(pending, captured)
-    start_turn('telegram-', '事件：使用者從 Telegram 傳來訊息\n'
-               + captured.read_text(encoding='utf-8') + '\n' + TELEGRAM_BOUNDARY + '\n')
+    start_event('telegram-', '事件：使用者從 Telegram 傳來訊息\n'
+                + captured.read_text(encoding='utf-8') + '\n' + TELEGRAM_BOUNDARY + '\n')
 
 
 def record_close(ticket: str, rc: int) -> None:
@@ -202,6 +382,9 @@ def _close_fingerprint(ticket: str) -> str:
     return hashlib.sha256(refs.stdout + (REPO / ticket).read_bytes()).hexdigest()
 
 
+_flake_inflight: set[str] = set()
+
+
 def handle_flake_alerts() -> None:
     directory = trunk_state_dir(REPO)
     alerts = directory / 'flake-alerts.tsv'
@@ -217,11 +400,20 @@ def handle_flake_alerts() -> None:
         content = (f'事件：trunk flake 累積 {count} 次\n'
                    f'測試：{node}\n最近的 tip：{tip}\n'
                    '照 skill `trunk-red`（.protocol/docs/agents/skills/trunk-red/SKILL.md）的 flake 告警分支開票。\n')
-        if start_turn('flake-', content):
+        if key in _flake_inflight:
+            continue
+
+        def mark(key=key) -> None:
+            _flake_inflight.discard(key)
             with handled_path.open('a', encoding='utf-8') as output:
                 output.write(key + '\n')
             handled.add(key)
             print(f'trunk flake {node} ×{count}：已排一個回合', flush=True)
+        # Marked handled only once the turn lands; in flight meanwhile, so it is not started twice.
+        _flake_inflight.add(key)
+        if start_event('flake-', content, lane=URGENT, on_success=mark,
+                       undo=lambda key=key: _flake_inflight.discard(key)) == FAILED:
+            _flake_inflight.discard(key)
 
 
 def recheck_info(info_checks: dict[str, tuple[str, float]], verified: str | None) -> None:
@@ -247,10 +439,11 @@ def recheck_info(info_checks: dict[str, tuple[str, float]], verified: str | None
                                      or now - previous[1] < INFO_RECHECK_SECONDS):
             continue
         info_checks[ticket] = (fingerprint, now)
-        start_turn('info-', f'事件：needs-info 恢復條件重查\n票：{ticket}\n'
+        start_event('info-', f'事件：needs-info 恢復條件重查\n票：{ticket}\n'
                    '只照票尾最後一個恢復條件表查表；條件成立就照表上寫的路由並 commit；'
                    '不成立就什麼都不寫、不 commit、不 notify；需要新判斷就照以下邊界處理。\n'
-                   f'{HANDBACK_BOUNDARY}\n')
+                   f'{HANDBACK_BOUNDARY}\n', subject=ticket,
+                   undo=lambda ticket=ticket: info_checks.pop(ticket, None))
 
 
 InboxKey = str | tuple[str, str, str]
@@ -272,6 +465,8 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
               failed_closes: dict[str, tuple[str, float]],
               info_checks: dict[str, tuple[str, float]] | None = None) -> None:
     global _lease_held
+    if _scheduler is not None:
+        _scheduler.reap()
     holder = _decider_holder()
     if holder is not None:
         _lease_held = True
@@ -286,13 +481,14 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
         culprit = trunk['culprit']
         if trunk['red_handler'] is None and culprit not in red_processed:
             red_processed.add(culprit)
-            start_turn('red-',
+            start_event('red-',
                        '事件：trunk 紅，沒有票指名 culprit\n'
                        f"culprit: {culprit} {trunk['culprit_subject']}\n"
                        + '\n'.join(trunk['red_tests']) + '\n'
                        '依 .protocol/docs/agents/integration.md〈master 紅了〉開票指名 culprit 前 7 碼；\n'
                        '開的票票頭要有 Red: <culprit 前 7 碼>（看板與派工器只認這個）。\n'
-                       '開完跑 ./.protocol/tools/services.sh start 讓驗證者重新驗。\n')
+                       '開完跑 ./.protocol/tools/services.sh start 讓驗證者重新驗。\n',
+                       lane=URGENT, undo=lambda: red_processed.discard(culprit))
         print('trunk 紅，這一輪跳過', flush=True)
     handle_flake_alerts()
     if trunk['state'] == 'red':
@@ -352,17 +548,19 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
                 failed_closes.pop(line, None)
             print(f'關票 {ticket}：exit {result.returncode}', flush=True)
             if result.returncode != 0:
-                start_turn('close-', f'票：{ticket}\nclose_reproduced.py exit: {result.returncode}\n'
-                           f'stdout:\n{result.stdout}\nstderr:\n{result.stderr}\n')
+                start_event('close-', f'票：{ticket}\nclose_reproduced.py exit: {result.returncode}\n'
+                            f'stdout:\n{result.stdout}\nstderr:\n{result.stderr}\n', subject=ticket)
             elif process_change:
-                start_turn('skills-', f'事件：流程變更的票已關，做一次技能維護\n票：{ticket}\n'
-                           '照 skill `skill-upkeep`（.protocol/docs/agents/skills/skill-upkeep/SKILL.md）。\n')
+                start_event('skills-', f'事件：流程變更的票已關，做一次技能維護\n票：{ticket}\n'
+                            '照 skill `skill-upkeep`（.protocol/docs/agents/skills/skill-upkeep/SKILL.md）。\n',
+                            subject=ticket)
                 print(f'技能維護 {ticket}：已排一個回合', flush=True)
             continue
         else:
             continue
         processed.add(key)
-        start_turn(prefix, f'事件：{status} 交回\n票：{ticket}\n{HANDBACK_BOUNDARY}\n')
+        start_event(prefix, f'事件：{status} 交回\n票：{ticket}\n{HANDBACK_BOUNDARY}\n', subject=ticket,
+                    undo=lambda key=key: processed.discard(key))
 
 
 def main() -> int:
@@ -386,6 +584,10 @@ def main() -> int:
         except OSError:
             print('已有另一個 decider_loop.py 在跑', flush=True)
             return 4
+        global _scheduler
+        shutil.rmtree(runtime_dir() / 'claims', ignore_errors=True)  # stale owners: this loop holds loop.lock
+        # DECIDER_LOOP_SERIAL=1: the old one-turn-at-a-time, main-tree behavior (debugging fallback).
+        _scheduler = None if os.environ.get('DECIDER_LOOP_SERIAL') else Scheduler()
         deadline = time.monotonic() + args.duration
         processed: set[InboxKey] = set()
         red_processed: set[str] = set()
@@ -394,6 +596,8 @@ def main() -> int:
         while True:
             run_round(processed, red_processed, failed_closes, info_checks)
             if args.once or time.monotonic() >= deadline:
+                if _scheduler is not None:
+                    _scheduler.drain()
                 return 0
             time.sleep(max(0, min(args.interval, deadline - time.monotonic())))
 

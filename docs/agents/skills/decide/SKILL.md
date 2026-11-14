@@ -74,6 +74,8 @@ description: 裁決——收件匣有 needs-triage／ready-for-human 以外要�
 判準是「這個決定要成立，程式需要跟現在不一樣嗎？」。**文件不會執行自己。**
 票可以只有三行。詳見 `.protocol/docs/agents/cross-session-decisions.md`〈裁決端的對稱義務：自己的決定自己開票〉——只讀那一節，不必整份讀。
 
+decider_loop 的 turn 在自己的 worktree 並行（一張票同時一個 turn，改動經 `land.sh` 落地）：要改主體以外的票，先 `./.protocol/tools/claim_ticket.sh <票>`，領不到就不改，寫進自己票的〈只列不擋〉；新開的票票頭要寫 `Origin: <事件檔名>`。
+
 開票照 skill `open-ticket`；派工照 `dispatch`；審票照 `review-ticket`；關票照 `close-ticket`。
 
 ### 6. 只回報增量

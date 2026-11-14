@@ -1494,10 +1494,29 @@ export CLAUDE_PUSH_WORKTREE_DIR
 # inherit it -- `codex_stop_dispatch.sh` reads `CLAUDE_PUSH_TICKET` the same way.
 export SESSION_ROLE=implementer
 
+# `session-workflow/issues/504`: a leg's hand-run multi-file pytest was single
+# core (15 files: 392 s serial, 199 s with `-n 6`). Same `-n 4` and the same
+# reason as `integrate.sh`'s `XDIST` (legs and the trunk verifier share the
+# machine). Default lives here, as `max_concurrent`'s does; a consumer sets
+# `"push_pytest_addopts": ""` to turn it off. `get` prints a newline for `""` and
+# nothing for an unset key, so the trailing `x` is what tells them apart.
+PYTEST_PAR='-n 4'
+if [ -f "$PROTOCOL_CORE_ROOT/tools/lib/protocol_config.py" ]; then
+    if ! RAW_PAR="$("$PY" "$PROTOCOL_CORE_ROOT/tools/lib/protocol_config.py" get push_pytest_addopts; printf x)"; then
+        die 'protocol 設定檔無法讀取（push_pytest_addopts）。'
+    fi
+    RAW_PAR="${RAW_PAR%x}"
+    [ -n "$RAW_PAR" ] && PYTEST_PAR="${RAW_PAR%$'\n'}"
+fi
+if [ -n "$PYTEST_PAR" ] && "$PY" -c 'import xdist' >/dev/null 2>&1; then
+    export PYTEST_ADDOPTS="${PYTEST_ADDOPTS:+$PYTEST_ADDOPTS }$PYTEST_PAR"
+fi
+
 if [ "$DRY_RUN" = 1 ]; then
     printf '票：%s\n階段：%s\nagent：%s\n界線：%s 秒（Codex wall clock）\n預算：%s\nbase：%s\n鎖：%s\n' \
         "$TICKET" "$STAGE" "$AGENT" "$WALL_CLOCK_TIMEOUT_SECONDS" "$BUDGET" "$BASE" "$LOCK"
     printf '選擇理由：%s\n' "$AGENT_REASON"
+    printf 'PYTEST_ADDOPTS：%s\n' "${PYTEST_ADDOPTS:-}"
     printf '指令：%s <prompt> < /dev/null\n' "${CMD[*]}"
     if [ "$AGENT" = 'agy' ]; then
         printf '閘門：%s/.agents/hooks.json（真跑時現生，dry-run 不寫檔）——PreToolUse/Stop → agy_hook_adapter.py\n' "$REPO"

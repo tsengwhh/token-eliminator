@@ -1,13 +1,20 @@
 #!/usr/bin/env bash
 source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
-#: usage: ./tools/decider_turn.sh <agent> <event-file>
+#: usage: ./tools/decider_turn.sh [--tree <worktree>] <agent> <event-file>
 #: role: cli
 # Run one headless decider turn; event selection and leases belong to the caller.
+# --tree runs the agent inside that worktree (issues/494); locks and markers stay keyed to the main tree.
 # Tests replace CLAUDE_BIN and CODEX_BIN; Codex requires Stop hook evidence.
 # claude gets only the tools it uses and no MCP (issues/342); Agent stays for subagent review.
 set -euo pipefail
 
-[ "$#" -eq 2 ] || { printf '用法：%s <agent> <event-file>\n' "$0" >&2; exit 2; }
+TREE=''
+if [ "${1:-}" = --tree ]; then
+    [ "$#" -ge 2 ] && [ -d "$2" ] || { printf '--tree 要接存在的目錄：%s\n' "${2:-}" >&2; exit 2; }
+    TREE="$(cd "$2" && pwd -P)"
+    shift 2
+fi
+[ "$#" -eq 2 ] || { printf '用法：%s [--tree <worktree>] <agent> <event-file>\n' "$0" >&2; exit 2; }
 AGENT="$1"
 [[ "$AGENT" = claude || "$AGENT" = codex ]] || { printf '尚未支援的 agent：%s\n' "$1" >&2; exit 2; }
 EVENT_FILE="$2"
@@ -27,7 +34,8 @@ PROMPT="$(cat "$COMPANION_ROOT/tools/internal/decider_prompt_marker.txt")要裁�
 事件檔原文：
 $EVENT
 "
-cd "$REPO"
+WORK_DIR="${TREE:-$REPO}"
+cd "$WORK_DIR"
 START="$(date +%s)"
 RUN_ID="decider-turn-$(date +%Y%m%dT%H%M%S)-$$"
 RESULT=0
@@ -59,13 +67,13 @@ if [ "$AGENT" = claude ]; then
         --max-budget-usd "${DECIDER_TURN_BUDGET_USD:-6}" < /dev/null || RESULT=$?
 else
     source "$COMPANION_ROOT/tools/lib/codex_hooks.sh"
-    write_codex_hooks_json || exit 5
+    REPO="$WORK_DIR" write_codex_hooks_json || exit 5
     PROBE="$(mktemp)"
     rm -f "$PROBE"
     OUTPUT="$(mktemp)"
     SESSION_ROLE=decider DECIDER_TURN=1 DECIDER_AGENT=codex DECIDER_TURN_PROBE="$PROBE" \
         timeout "${DECIDER_TURN_WALL_SECONDS:-900}" \
-        "${CODEX_BIN:-codex}" exec --json -C "$REPO" \
+        "${CODEX_BIN:-codex}" exec --json -C "$WORK_DIR" \
         --dangerously-bypass-approvals-and-sandbox \
         --dangerously-bypass-hook-trust --disable plugins "$PROMPT" < /dev/null > "$OUTPUT" || RESULT=$?
     cat -- "$OUTPUT"
