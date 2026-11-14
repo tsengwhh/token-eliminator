@@ -16,7 +16,7 @@ description: 審票——審一張 needs-review 的票（自己審或當審票�
 審票棒交接 `needs-close` 時，收尾閘門會執行 `./.protocol/tools/close_reproduced.py --check <票檔>`，檢查 **master 已提交版本**的最後一個 Review；被拒絕就依原因改好、重新 commit（最多擋 3 次，第 4 次放行交關票端處理）。
 也可用同一指令自查：它只解析、不跑突變、不寫檔，工作樹不必乾淨；通過 exit 0，拒絕 exit 1。
 
-**量完一項就先落盤**（審票棒可能在任何一步被預算收掉，結論只存在 context 裡等於沒做）：每量完一項（覆蓋測試、每一發突變、preflight 清單）就把實際輸出附到票末的 `## 進行中（Review，<run id>）` 小節（標題不用 `## Review（…）`，`close_reproduced.py` 會把它當成最後一個 Review），並在自己的 branch 上 commit——秒級，不必整合。
+**量完一項就先落盤**（審票棒可能在任何一步被預算收掉，結論只存在 context 裡等於沒做）：每量完一項（覆蓋測試、每一發突變）就把實際輸出附到票末的 `## 進行中（Review，<run id>）` 小節（標題不用 `## Review（…）`，`close_reproduced.py` 會把它當成最後一個 Review），並在自己的 branch 上 commit——秒級，不必整合。
 接手的審票棒讀到前一棒的「進行中」小節時：**被審的實作 commit 沒變**（記下的 SHA 等於現在的）就沿用那幾項、在 Review 註明「沿用 <run id> 的量測」，只補沒量完的；SHA 變了就全部重量。
 最後的 Review 段取代「進行中」小節，同一張票只留一個 Review 結論。
 
