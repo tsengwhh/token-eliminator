@@ -11,7 +11,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
 # 這支腳本只做兩件查表的事，不做判斷（`CLAUDE.md`〈可重複的工作要落成腳本〉：
 # 判準是「這一步有沒有判斷」）：
 #   1. 印出 docs/agents/decider-role.md〈裁決端可以搶下一張票，而搶的條件是列舉的〉那三個條件目前讀得到的值。
-#   2. 在 legs.tsv 寫一列 `stage=seize`，在票 header 加一行 `Seized:`。
+#   2. 在 legs.tsv 寫一列 `stage=seize`，在票 header 加一行 `Seized:` 並把 `Owner:` 改成 `decider`。
 # 要不要搶仍然是人的判斷——三個條件裡任一個成立「可以搶」，
 # 但這支腳本不會替你按下去。
 set -euo pipefail
@@ -83,19 +83,37 @@ printf '%s\t%s\tseize\tfinished\trun=%s\texit=0\twall=0\tverify_wait=0\tagent=de
 # `Seized:`是 append-only，跟 `Actor:` 同一種形狀（check_queue.py 的
 # `_header_field`／`ticket_actors`：header block 在第一個空行結束，
 # 用名字找,不是固定行號）——已經在那裡的 `Seized:` 別動，加新的一行。
-"$PY" - "$TICKET_FILE" "$RUN_ID" "$TIMESTAMP" <<'PYEOF'
+"$PY" - "$TICKET_FILE" "$RUN_ID" "$TIMESTAMP" "$TICKET" "$PROTOCOL_CORE_ROOT/tools" <<'PYEOF'
 import sys
 
-path, run_id, timestamp = sys.argv[1], sys.argv[2], sys.argv[3]
+path, run_id, timestamp, ticket, tools = sys.argv[1:]
+sys.path.insert(0, tools + '/lib')
+import board_model
+
+# Match the driver's lock-based liveness, including the lock-before-record window.
+for run in board_model.push_runs() or []:
+    matches = run.ticket == ticket if run.record_found else any(
+        run.lock.name == (ticket + '-' + stage).replace('/', '-').replace('.', '-') + '.lock'
+        for stage in board_model.unmerged_work._LEG_STAGES
+    )
+    if run.in_flight and matches:
+        print(f'這張票有一棒在跑（run={run.run_id or "未知"}），seize 不會停它；整合時後到的一方會衝突', file=sys.stderr)
+
 with open(path, encoding='utf-8') as handle:
     lines = handle.read().split('\n')
 end = 0
 while end < len(lines) and lines[end].strip():
     end += 1
+for index in range(end):
+    head, sep, rest = lines[index].partition(':')
+    if sep and head.strip().lower() == 'owner':
+        leading_ws = rest[:len(rest) - len(rest.lstrip(' '))]
+        lines[index] = f'{head}:{leading_ws}decider'
 lines.insert(end, f'Seized: {run_id}/{timestamp}')
 with open(path, 'w', encoding='utf-8') as handle:
     handle.write('\n'.join(lines))
 PYEOF
 
+printf '%s\n' '已把 Owner 改成 decider，派工器不會再派' >&2
 printf '[seize] 已記錄：%s / run=%s\n' "$TICKET" "$RUN_ID" >&2
 printf '%s\n' "$RUN_ID"
