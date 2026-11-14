@@ -65,6 +65,11 @@ RED_FILE="$STATE_DIR/red"
 TREE="$REPO/.worktrees/trunk-verify"
 CMD="${TRUNK_VERIFY_CMD:-make verify-steps}"
 LIMIT="${TRUNK_VERIFY_TIMEOUT:-1800}"
+# `issues/500`: development first. A leg's own tests and an integration's
+# covering tests run at normal priority; the full suite here only takes the CPU
+# and disk they leave idle, so it can no longer push a leg into its wall clock.
+LOW_PRIO=(nice -n 19)
+command -v ionice >/dev/null 2>&1 && LOW_PRIO+=(ionice -c3)
 ZERO=0000000000000000000000000000000000000000
 
 mkdir -p "$LOCK_DIR" || die "建不出鎖目錄 $LOCK_DIR"
@@ -186,18 +191,20 @@ green_at() {
     ensure_tree "$1" || { printf '建不出驗證用的樹：%s\n' "$TREE" >&2; return 2; }
     git -C "$TREE" checkout -q -f --detach "$1" || return 2
     yield_to_integration
+    # `issues/500`: the lock only orders the start. Once running at low priority,
+    # integrations no longer wait for this round to finish.
+    exec 7>&-
     # `issues/227`: what is being verified right now, for `board.py`. Runtime
     # dir, beside the lock: it means nothing once the lock is gone.
     local started rc output="${2:-$LOCK_DIR/verify-output}"
     started="$(date +%s)"
     printf '%s\t%s\t%s\n' "$1" "$started" "${BISECT_STEP:-0}" > "$LOCK_DIR/current"
-    timeout "$LIMIT" bash -c 'cd "$1" && exec bash -c "$2"' bash "$TREE" "$CMD" > "$output" 2>&1 &
+    timeout "$LIMIT" "${LOW_PRIO[@]}" bash -c 'cd "$1" && exec bash -c "$2"' bash "$TREE" "$CMD" > "$output" 2>&1 &
     VERIFY_PID=$!
     wait "$VERIFY_PID"
     rc=$?
     VERIFY_PID=''
     cat "$output" >&2
-    exec 7>&-  # release the yield lock: integrations may run again
     rm -f "$LOCK_DIR/current"
     mkdir -p "$STATE_DIR"
     printf '%s\n' "$(( $(date +%s) - started ))" >> "$STATE_DIR/durations"
@@ -231,7 +238,9 @@ confirm_flake() {  # confirm_flake <tip>
     local -a nodes
     mapfile -t nodes < <(awk '/^FAILED / { name = substr($0, 8); sub(/ - .*/, "", name); print name }' \
         "$LOCK_DIR/tip-output")
-    [ "${#nodes[@]}" -ge 1 ] && [ "${#nodes[@]}" -le 5 ] || return 1
+    # `issues/505`: up to 20 -- a niced suite can lose a handful of time-bound
+    # tests to load at once; the rerun below is what tells them from real reds.
+    [ "${#nodes[@]}" -ge 1 ] && [ "${#nodes[@]}" -le 20 ] || return 1
     if [ -f "$PROTOCOL_CORE_ROOT/tools/lib/protocol_config.py" ]; then
         prefix="$(PROTOCOL_REPO_ROOT="$REPO" python3 "$PROTOCOL_CORE_ROOT/tools/lib/protocol_config.py" get trunk_flake_rerun)" || return 1
     fi

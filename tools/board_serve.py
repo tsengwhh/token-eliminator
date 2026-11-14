@@ -235,7 +235,8 @@ tr:last-child td { border-bottom: 0; }
 .cmd code { flex: 1; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
 button { font: inherit; border: 1px solid var(--line); background: var(--bg); color: var(--fg);
   border-radius: 6px; padding: 2px 10px; cursor: pointer; }
-.dispatch-tag { display: inline-block; margin-top: 6px; padding: 0 6px; border: 1px solid; border-radius: 4px; font-size: 11px; }
+.dispatch-tag { display: inline-block; max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere;
+  margin-top: 6px; padding: 0 6px; border: 1px solid; border-radius: 4px; font-size: 11px; }
 .dispatch-tag.amber, .decision-result.amber { color: var(--amber); }
 .dispatch-tag.red { color: var(--red); }
 .dispatch-tag.blue, .decision-result.blue { color: var(--blue); }
@@ -455,7 +456,7 @@ function columnOf(status, stage) {
 function ticketKey(rel) { return String(rel).replace(/^\.scratch\//, ''); }
 function kanbanCard(t, leg, label, dispatchable, decide) {
   const card = el('div', 'card');
-  if (t.status !== label) card.appendChild(el('span', 'chip', t.status));
+  if (t.status !== label && !CLASH_LABEL.test(t.status)) card.appendChild(el('span', 'chip', t.status));
   card.appendChild(el('div', 'cardnum', '#' + shortTicket(t.ticket)));
   card.appendChild(el('div', 'title', t.title || baseName(t.ticket).replace(/\.md$/, '')));
   card.appendChild(el('div', 'meta', (t.agent ? t.agent + ' · ' : '') + t.owner + ' · ' + t.stage + ' · 停 ' + t.age));

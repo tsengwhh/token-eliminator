@@ -8,7 +8,7 @@ PUSH 棒的提示詞、`stop_gate.sh`、`subagent_brief.sh` 指向的都是這�
 
 **全套 verify 不在任何一棒的關鍵路徑上。** 每一棒只跑覆蓋自己那段程式碼的測試檔，通過就 `--ff-only` 進 master。
 全套測試由**唯一的背景驗證者**對 master 跑：綠了就用 CAS 推進 `verified`，紅了就 bisect 出 culprit 並發出通知。
-全套失敗且輸出有 1–5 條 `FAILED ` node id 時，先在同一個 tip 把這些節點一起單跑 3 次，每次限時 600 秒。
+全套失敗且輸出有 1–20 條 `FAILED ` node id 時，先在同一個 tip 把這些節點一起單跑 3 次，每次限時 600 秒。全套以最低 CPU 優先權跑，單跑以一般優先權跑——單跑要分得到 CPU，才分得出負載逾時與真的壞（issues/500、505）。
 3 次皆 exit 0 就記為 flake，共用綠燈分支（CAS 推進 `verified`、清除 `red`／`red-tests`、發布版本、追上新 master），不 bisect、不寫 `red-history.tsv`；`--once` 回傳 0，CAS 失敗仍回傳 6。
 每個節點記入 `flakes.tsv`；同一節點累積次數每逢 3 的倍數，就追加 `flake-alerts.tsv` 並通知。
 `decider_loop` 不論 trunk 紅綠都讀取告警，以 node id 與累積次數為鍵排 `flake-` 回合，依 [trunk-red skill](skills/trunk-red/SKILL.md) 開票或更新既有未結票。

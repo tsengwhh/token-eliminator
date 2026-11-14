@@ -10,10 +10,15 @@ description: 審票——審一張 needs-review 的票（自己審或當審票�
 ## 最低動作：重新量，不是讀一遍
 
 照 `.protocol/docs/agents/cross-session-decisions.md`〈② 審票的最低動作：重新量，不是讀一遍〉：自己跑覆蓋測試、自己重算報告裡的數字、自己重跑突變（skill `reverse-mutation`）。
+**「覆蓋測試」＝票的驗收條件列的測試檔**，不含相關測試清單：相關測試由實作棒的 `integrate.sh` 整合時已跑過（綠才能合進 master），審票棒**不重跑**，改在 Review 引用實作棒 `## Resolution` 裡貼的那一行 `相關測試：N 個檔，M 秒`（或「整份延後交給 trunk_verify.sh」）。找不到那行就寫「沒找到整合的相關測試紀錄」列進「只列不擋」，**不因此自己補跑**。
 每一發突變寫一行 `重現：./.protocol/tools/mutate.sh …`（**不要包反引號**，`close_reproduced.py` 會照這行重跑），下面貼紅綠輸出。**沒被殺的突變不要用 `重現：` 前綴**（改寫 `未殺：`）——關票會重跑每一行 `重現：`，全被殺才關（issues/410）。
 這一行用 `shlex.split` 解析、**不經 shell**：不能用 `$(…)`、變數或多行字串；多行突變改挑一段單行、只命中一次的子字串（issues/342 的第 4 發因此重現失敗）。
 審票棒交接 `needs-close` 時，收尾閘門會執行 `./.protocol/tools/close_reproduced.py --check <票檔>`，檢查 **master 已提交版本**的最後一個 Review；被拒絕就依原因改好、重新 commit（最多擋 3 次，第 4 次放行交關票端處理）。
 也可用同一指令自查：它只解析、不跑突變、不寫檔，工作樹不必乾淨；通過 exit 0，拒絕 exit 1。
+
+**量完一項就先落盤**（審票棒可能在任何一步被預算收掉，結論只存在 context 裡等於沒做）：每量完一項（覆蓋測試、每一發突變、preflight 清單）就把實際輸出附到票末的 `## 進行中（Review，<run id>）` 小節（標題不用 `## Review（…）`，`close_reproduced.py` 會把它當成最後一個 Review），並在自己的 branch 上 commit——秒級，不必整合。
+接手的審票棒讀到前一棒的「進行中」小節時：**被審的實作 commit 沒變**（記下的 SHA 等於現在的）就沿用那幾項、在 Review 註明「沿用 <run id> 的量測」，只補沒量完的；SHA 變了就全部重量。
+最後的 Review 段取代「進行中」小節，同一張票只留一個 Review 結論。
 
 ## 退回（bounce）的判準是列舉的，其餘一律「只列不擋」
 
