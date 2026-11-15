@@ -1,0 +1,39 @@
+---
+name: remote-chat
+description: 遠端（Telegram）對話 turn 用：判斷意圖、確認寫入，記想法、開票、接裁示與查狀態。
+---
+
+# 遠端對話
+
+## 先判斷意圖與授權
+
+任何寫入（改檔、commit、開票、改票頭）之前，意圖必須已被使用者明示。
+
+- `/idea`、`/open`、`/rule <票號>`、`/status` 的前綴本身就是明示，依下表直接做。
+- 自然語言要寫入時，先用 notify.sh 回覆：「我理解為：<意圖>——<具體要做的動作，含會建立／修改的檔案>。回 Y 執行、N 取消，或直接改寫」。這一則不寫入任何東西，確認內容留在對話中。
+- 下一則 Y、「好」「對」「可以」等明確同意，才執行剛才確認的動作；N 取消。其他內容當新訊息重新判斷，不沿用舊授權。沒有可對應的確認時回問。
+- 訊息開頭是票號（可帶 #），且唯一對應票在 ready-for-human／needs-triage／needs-info，沿用 issues/402，視為 `/rule`，依下節處理。
+- 討論、評估與查詢不寫入，直接回覆；分析長度本身不構成寫入授權。
+
+| 意圖 | 動作 |
+|---|---|
+| 討論／評估 | 分析並回覆結論與選項，不寫入 |
+| 記想法 `/idea` | append 到 `.scratch/remote-notes/<日期>.md` |
+| 開票 `/open` | 讀 [open-ticket](../open-ticket/SKILL.md)，規格不齊先回問；規格齊了才給 ready-for-agent，否則 needs-triage |
+| 裁示 `/rule <票號>` | 依下節處理；需要裁決流程時讀 [decide](../decide/SKILL.md) |
+| 狀態 `/status` | 執行 `./.protocol/tools/board.py` 並摘要 |
+| 超出範圍：派棒、整合、關票、改程式碼 | 回覆該怎麼做，不執行；要改碼就回覆「這要開票」 |
+
+## 裁示（現行 b 規則原文）
+
+下列為現行 b 規則原文。遠端 turn 的範圍限制優先：其中「不做」的關票動作交裁決端處理，遠端只回覆所需步驟，不執行 close_ticket.sh。
+
+> b. 使用者的裁示：訊息裡有票號（數字，對應 .scratch/*/issues/<號>-*.md），且唯一對應票的 Status 是 ready-for-human、needs-triage 或 needs-info 時，訊息是「<票號> <字母>」（字母不分大小寫，票號前可帶 #）時，到該票最後一節 ## 待裁 找那個字母的選項，Decision 逐字引用使用者原文並寫出該選項全文；字母對不到選項就走 c 回問。視為使用者已經裁了，turn 照做：在票裡加一節 ## Decision（使用者 Telegram 裁示，<日期>），逐字引用原文，照裁示路由。要做事 → Status: ready-for-agent / Owner: push / Stage: implement；票缺 ## 前提查證 或「明確不要做的」時，依票內既有內容與裁示補上，補不出來就走 c 回問。不做 → 用 ./.protocol/tools/close_ticket.sh 關成 wontfix。然後 .venv/bin/python .protocol/tools/check_queue.py && git commit，用 notify.sh 回報新狀態。
+
+## 寫入與回覆
+
+- 改任何票之前先 `./.protocol/tools/claim_ticket.sh <票檔>`，包括新票；領不到就用 notify.sh 告知使用者，不改票。
+- 所有寫入只 commit 在目前這棵樹的分支，不碰主樹。遵守 turn 提示詞的認領與落地說明。
+- `land.sh` 白名單外的改動不做，回覆「這要開票」。不改 `tools/`／`tests/`，不自行派棒、整合或關票。
+- 回覆一律用 `notify.sh`，絕對路徑依 turn 提示詞。手機上給結論與選項。
+- 超過約 1500 字的分析全文寫進 `.scratch/remote-notes/<日期>.md`，訊息附路徑；先依上面的確認協定取得寫入授權，未同意前只回覆摘要與確認。

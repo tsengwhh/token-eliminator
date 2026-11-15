@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 #: usage: ./tools/decider_loop.py --once | --watch [--interval N] [--for SECONDS]
-#: role: cli
+#: role: cli, lib
 """Handle D0/D1 events while no interactive decider holds the lease.
 
 Remember D1 ticket/status/last-ticket-commit identities until they disappear;
@@ -432,18 +432,6 @@ TELEGRAM_BOUNDARY = (
 )
 
 
-def take_telegram() -> None:
-    pending = Path(os.environ.get('XDG_RUNTIME_DIR') or '/tmp') / 'claude-telegram-pending'
-    if not pending.exists() or pending.stat().st_size == 0:
-        return
-    events = runtime_dir() / 'events'
-    events.mkdir(parents=True, exist_ok=True)
-    captured = events / f'telegram-{time.time_ns()}.txt'
-    os.replace(pending, captured)
-    start_event('telegram-', '事件：使用者從 Telegram 傳來訊息\n'
-                + captured.read_text(encoding='utf-8') + '\n' + TELEGRAM_BOUNDARY + '\n')
-
-
 def _last_commit(ticket: str) -> str | None:
     result = subprocess.run(['git', 'log', '-1', '--format=%H', '--', ticket],
                             cwd=REPO, capture_output=True, text=True)
@@ -573,7 +561,6 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
     if _lease_held:
         _lease_held = False
         print('租約回到 decider_loop，由 loop 裁決', flush=True)
-    take_telegram()
     trunk = _trunk_facts(REPO, now=time.time(), runtime=None, state=None)
     if trunk['state'] == 'red':
         culprit = trunk['culprit']

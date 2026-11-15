@@ -14,15 +14,21 @@ for _tool_slot in (_tools_dir, _tools_dir / "lib", _tools_dir / "internal"):
 # End tool import bootstrap
 
 
+import json
+import os
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import claude_quota
 import codex_quota
 import protocol_config
+from protocol_roots import repo_root
+from repo_scope import repo_scope_id
 
 SUPPORTED = ('claude', 'codex')
+CACHE_SECONDS_DEFAULT = 600
 
 
 def quota_reason(agent: str, quota, min_quota: float, *, unknown_allowed=False) -> str | None:
@@ -49,6 +55,51 @@ def select(quotas: dict, allowed, min_quota: float) -> tuple[str | None, list[st
     return None, reasons
 
 
+def _cache_path() -> Path:
+    if os.environ.get('DECIDER_QUOTA_CACHE'):
+        return Path(os.environ['DECIDER_QUOTA_CACHE'])
+    base = Path(os.environ.get('XDG_RUNTIME_DIR') or '/tmp')
+    return base / f'claude-decider-select-{repo_scope_id(repo_root())}' / 'quota-cache.json'
+
+
+def _cache_ttl() -> float:
+    return float(os.environ.get('DECIDER_QUOTA_CACHE_SECONDS', CACHE_SECONDS_DEFAULT))
+
+
+def _read_cache() -> dict:
+    try:
+        data = json.loads(_cache_path().read_text())
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _store_quota(agent: str, quota) -> None:
+    """Atomically record a successful reading; a failed write only loses the cache."""
+    path = _cache_path()
+    data = _read_cache()
+    data[agent] = {'fetched_at': time.time(), 'quota': quota}
+    tmp = path.with_name(f'{path.name}.{os.getpid()}.tmp')
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps(data))
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def _cached_quota(agent: str):
+    """Return (age_seconds, quota) for a reading within the TTL, else None."""
+    entry = _read_cache().get(agent)
+    if not isinstance(entry, dict) or not isinstance(entry.get('quota'), dict):
+        return None
+    fetched_at = entry.get('fetched_at')
+    if not isinstance(fetched_at, (int, float)):
+        return None
+    age = time.time() - fetched_at
+    return (age, entry['quota']) if age <= _cache_ttl() else None
+
+
 def choose() -> tuple[str | None, list[str]]:
     allowed = protocol_config.configured('decider_agents', ('codex', 'claude'))
     min_quota = protocol_config.configured('decider_min_quota_percent', protocol_config.DEFAULT_MIN_QUOTA_PERCENT)
@@ -59,7 +110,15 @@ def choose() -> tuple[str | None, list[str]]:
             try:
                 quotas[agent] = {'claude': claude_quota, 'codex': codex_quota}[agent].fetch_quota()
             except Exception as error:
-                quotas[agent] = error
+                cached = _cached_quota(agent)
+                if cached is None:
+                    quotas[agent] = error
+                else:
+                    age, quota = cached
+                    reasons.append(f'{agent}：沿用 {age:.0f} 秒前的額度讀數（本次查詢失敗：{error}）')
+                    quotas[agent] = quota
+            else:
+                _store_quota(agent, quotas[agent])
         selected, excluded = select(quotas, (agent,), min_quota)
         reasons.extend(excluded)
         if selected is not None:

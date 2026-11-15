@@ -8,7 +8,7 @@ set -euo pipefail
 ACTION="${1:-}"
 case "$ACTION" in start|stop|status) ;; *) echo '用法：./.protocol/tools/services.sh start|stop|status [<service>...]' >&2; exit 2 ;; esac
 shift
-ALL_SERVICES=(push_driver trunk_verify board_serve telegram decider_loop import_issues)
+ALL_SERVICES=(push_driver trunk_verify board_serve telegram remote_chat decider_loop import_issues)
 for ARG in "$@"; do
     case " ${ALL_SERVICES[*]} " in *" $ARG "*) ;; *)
         echo "不認得的服務：$ARG；可用：${ALL_SERVICES[*]}" >&2; exit 2 ;;
@@ -28,6 +28,7 @@ STATE="${XDG_STATE_HOME:-$HOME/.local/state}/claude-services-$SCOPE"
 RUNTIME="${XDG_RUNTIME_DIR:-/tmp}"
 DURATION="${SERVICES_FOR:-86400}"
 LOOP_LOCK="$RUNTIME/claude-decider-loop-$SCOPE/loop.lock"
+REMOTE_LOCK="$RUNTIME/claude-remote-chat-$SCOPE/loop.lock"
 if ! [[ "$DURATION" =~ ^[0-9]+$ ]] || [ "$DURATION" -le 0 ]; then
     echo 'SERVICES_FOR 必須是正整數秒數。' >&2; exit 2
 fi
@@ -98,6 +99,10 @@ for NAME in "${SELECTED[@]}"; do
         telegram)
             LOCK="$RUNTIME/claude-telegram-watch.lock"
             CMD=("$TOOLS/telegram_watch.sh" --follow)
+            [ -f "$REPO/.env.notify" ] || ENABLED=0 ;;
+        remote_chat)
+            LOCK="$REMOTE_LOCK"
+            CMD=("$PY" "$TOOLS/remote_chat.py" --watch --for "$DURATION")
             [ -f "$REPO/.env.notify" ] || ENABLED=0 ;;
         import_issues)
             CMD=("$PY" "$TOOLS/import_issues.py" --watch --for "$DURATION")

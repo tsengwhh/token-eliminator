@@ -64,6 +64,32 @@ def git(*args: str) -> str:
     return result.stdout.rstrip('\n')
 
 
+def backslash_escape_in_double_quotes(command: str) -> str:
+    # Return the escaped char ('$' or '`') when a backslash sits inside double
+    # quotes before it: bash expands that pair, shlex does not. Single quotes are literal.
+    state = None
+    i = 0
+    while i < len(command):
+        char = command[i]
+        if state == "'":
+            if char == "'":
+                state = None
+            i += 1
+        elif char == '\\':
+            if state == '"' and i + 1 < len(command) and command[i + 1] in '$`':
+                return command[i + 1]
+            i += 2
+        elif state == '"':
+            if char == '"':
+                state = None
+            i += 1
+        else:
+            if char in '\'"':
+                state = char
+            i += 1
+    return ''
+
+
 def review_commands(text: str) -> list[tuple[str, list[str]]]:
     if not text.splitlines() or text.splitlines()[0] != 'Status: needs-close':
         raise Refused('票的 Status 必須是 needs-close。')
@@ -83,6 +109,9 @@ def review_commands(text: str) -> list[tuple[str, list[str]]]:
             command = command[1:-1]
         if re.search(r"(?:^|\s)\$'", command):
             raise Refused("重現指令含 bash $'…' 引號，shlex 不認得；改用一般單引號或 '\"'\"' 拼接")
+        escaped = backslash_escape_in_double_quotes(command)
+        if escaped:
+            raise Refused(f"重現指令的雙引號內含 \\{escaped}，bash 會解成 {escaped}、shlex 不會；改用單引號或 '\"'\"' 拼接")
         try:
             argv = shlex.split(command)
         except ValueError as error:

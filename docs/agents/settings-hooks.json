@@ -30,6 +30,16 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "Bash|Write|Edit|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$(d=.protocol; [ -e \"$d\" ] || d=\"$(git rev-parse --path-format=absolute --git-common-dir)/../.protocol\"; printf %s \"$d\")/tools/hooks/remote_guard.sh\"",
+            "timeout": 10
+          }
+        ]
       }
     ],
     "SessionStart": [

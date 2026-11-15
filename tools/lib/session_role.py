@@ -70,6 +70,8 @@ REPO = repo_root()
 
 DECIDER = 'decider'
 IMPLEMENTER = 'implementer'
+#: The Telegram remote-chat turn (issues/485): behaves like an implementer for the lease.
+REMOTE = 'remote'
 #: Every legal **address** for an open ticket's `Owner:`. P4 deleted the three
 #: implementer slots along with the watcher that claimed them, so this is one
 #: member and "slot" no longer means anything distinct from "address": there is
@@ -153,7 +155,7 @@ STATUS_TO_STAGE = {
 }
 
 _DECIDER_NAME_MARKERS = ('decider', '裁決')
-_VALID_ROLES = (DECIDER, IMPLEMENTER)
+_VALID_ROLES = (DECIDER, IMPLEMENTER, REMOTE)
 
 
 @dataclass(frozen=True)
@@ -272,6 +274,23 @@ def decider_loop_running() -> bool:
     """
     try:
         handle = decider_loop_lock_file().open('r')
+    except OSError:
+        return False
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return True
+    finally:
+        handle.close()
+    return False
+
+
+def remote_chat_running() -> bool:
+    """True while a live `remote_chat` holds its lock (issues/485); probed like `decider_loop_running`."""
+    from repo_scope import repo_scope_id
+    runtime = Path(os.environ.get('XDG_RUNTIME_DIR') or '/tmp')
+    try:
+        handle = (runtime / f'claude-remote-chat-{repo_scope_id(REPO)}' / 'loop.lock').open('r')
     except OSError:
         return False
     try:
@@ -428,7 +447,7 @@ def _explicit_implementer_declaration() -> bool:
     (`session-workflow/issues/218`, Decision 1).
     """
     role, _conflict_source = _env_role_layer(os.environ)
-    return role == IMPLEMENTER
+    return role in (IMPLEMENTER, REMOTE)
 
 
 def _explicit_decider_declaration(name: str | None) -> bool:
@@ -475,6 +494,10 @@ def claim_decider(self_pid: int | None = None) -> str:
     always calls this with the default and never passes `self_pid`.
     """
     if (os.environ.get('CLAUDE_PUSH_TICKET') or '').strip():
+        return ''
+    # `issues/523`: a turn decider_loop started is the loop's worker, not a second
+    # decider; if it claimed the lease, the loop would see a holder and step aside.
+    if (os.environ.get('DECIDER_TURN') or '').strip():
         return ''
     if _explicit_implementer_declaration():
         return ''
