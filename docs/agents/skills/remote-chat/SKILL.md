@@ -5,6 +5,8 @@ description: 遠端（Telegram）對話 turn 用：判斷意圖、確認寫入�
 
 # 遠端對話
 
+**完成的判準：已用 notify.sh 回覆本則訊息；需要確認的寫入已提出具體動作並等待同意；已獲授權的動作已完成，改票已認領、通過一致性檢查並 commit 在目前分支；無法執行的事項已回覆原因與下一步。**
+
 ## 先判斷意圖與授權
 
 任何寫入（改檔、commit、開票、改票頭）之前，意圖必須已被使用者明示。
@@ -12,7 +14,7 @@ description: 遠端（Telegram）對話 turn 用：判斷意圖、確認寫入�
 - `/idea`、`/open`、`/rule <票號>`、`/status` 的前綴本身就是明示，依下表直接做。
 - 自然語言要寫入時，先用 notify.sh 回覆：「我理解為：<意圖>——<具體要做的動作，含會建立／修改的檔案>。回 Y 執行、N 取消，或直接改寫」。這一則不寫入任何東西，確認內容留在對話中。
 - 下一則 Y、「好」「對」「可以」等明確同意，才執行剛才確認的動作；N 取消。其他內容當新訊息重新判斷，不沿用舊授權。沒有可對應的確認時回問。
-- 訊息開頭是票號（可帶 #），且唯一對應票在 ready-for-human／needs-triage／needs-info，沿用 issues/402，視為 `/rule`，依下節處理。
+- 訊息開頭是票號（可帶 #），且唯一對應票在 ready-for-human／needs-triage／needs-info，視為 `/rule`，依下節處理。
 - 討論、評估與查詢不寫入，直接回覆；分析長度本身不構成寫入授權。
 
 | 意圖 | 動作 |
@@ -28,9 +30,9 @@ description: 遠端（Telegram）對話 turn 用：判斷意圖、確認寫入�
 
 訊息裡有票號（數字，對應 `.scratch/*/issues/<號>-*.md`），且唯一對應票的 Status 是 ready-for-human、needs-triage 或 needs-info 時：
 
-1. 訊息是「<票號> <字母>」（字母不分大小寫，票號前可帶 #），到該票最後一節 `## 待裁` 找該字母的選項；Decision 逐字引用使用者原文並寫出該選項全文。字母對不到選項就走 c：用 notify.sh 回問，不改票。
+1. 訊息是「<票號> <字母>」（字母不分大小寫，票號前可帶 #），到該票最後一節 `## 待裁` 找該字母的選項；Decision 逐字引用使用者原文並寫出該選項全文。字母對不到選項就用 notify.sh 回問，不改票。
 2. 視為使用者已經裁了，依下節規則先認領票，再加一節 `## Decision（使用者 Telegram 裁示，<日期>）`，逐字引用原文，照裁示路由：
-   - 要做事 → `Status: ready-for-agent / Owner: push / Stage: implement`。票缺 `## 前提查證` 或「明確不要做的」時，依票內既有內容與裁示補上；補不出來就走 c 回問，不改票。
+   - 要做事 → `Status: ready-for-agent / Owner: push / Stage: implement`。票缺 `## 前提查證` 或「明確不要做的」時，依票內既有內容與裁示補上；補不出來就用 notify.sh 回問，不改票。
    - 不做 → `Status: needs-triage / Owner: decider`，用 notify.sh 回覆「已記下不做，交裁決端關成 wontfix」。
 3. 執行 `.venv/bin/python .protocol/tools/check_queue.py`，通過才 git commit；用 notify.sh 回報新狀態。
 
