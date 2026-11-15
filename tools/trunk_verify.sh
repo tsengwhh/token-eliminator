@@ -64,12 +64,12 @@ STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/claude-trunk-verify-$SCOPE"
 RED_FILE="$STATE_DIR/red"
 TREE="$REPO/.worktrees/trunk-verify"
 CMD="${TRUNK_VERIFY_CMD:-make verify-steps}"
+# `issues/501`: a range that only touched documents runs just the tests that
+# read the repo's real documents. ACTIVE_CMD is what `green_at` runs this round.
+DOCS_CMD="${TRUNK_VERIFY_DOCS_CMD:-make verify-docs}"
+ACTIVE_CMD="$CMD"
+ROUND_KIND=full
 LIMIT="${TRUNK_VERIFY_TIMEOUT:-1800}"
-# `issues/500`: development first. A leg's own tests and an integration's
-# covering tests run at normal priority; the full suite here only takes the CPU
-# and disk they leave idle, so it can no longer push a leg into its wall clock.
-LOW_PRIO=(nice -n 19)
-command -v ionice >/dev/null 2>&1 && LOW_PRIO+=(ionice -c3)
 ZERO=0000000000000000000000000000000000000000
 
 mkdir -p "$LOCK_DIR" || die "建不出鎖目錄 $LOCK_DIR"
@@ -184,32 +184,72 @@ yield_to_integration() {
     fi
 }
 
+# `issues/518`: do not open a round on a busy machine -- time-bound tests in the
+# suite time out under load and read as flakes. Wait until the 1-minute load
+# average drops below the threshold (`TRUNK_ADMIT_LOAD`, default 0.75 x cores),
+# at most `TRUNK_ADMIT_MAX_WAIT` seconds, then run anyway. The sleep is a
+# background job so SIGTERM can interrupt it (same as `yield_to_integration`).
+admit_when_quiet() {
+    local file load limit max poll started=$SECONDS waited pid announced=0
+    file="${TRUNK_LOADAVG_FILE:-/proc/loadavg}"
+    max="${TRUNK_ADMIT_MAX_WAIT:-1200}"
+    poll="${TRUNK_ADMIT_POLL:-15}"
+    limit="${TRUNK_ADMIT_LOAD:-$(awk -v c="${TRUNK_ADMIT_CPUS:-$(nproc)}" 'BEGIN { print c * 0.75 }')}"
+    while :; do
+        [ -r "$file" ] || return 0
+        load="$(awk '{ print $1 }' "$file" 2>/dev/null)"
+        [ -n "$load" ] || return 0
+        awk -v l="$load" -v t="$limit" 'BEGIN { exit !(l < t) }' && break
+        waited=$((SECONDS - started))
+        if [ "$waited" -ge "$max" ]; then
+            printf '准入逾時（%s 秒），照跑\n' "$waited" >&2
+            return 0
+        fi
+        if [ "$announced" -eq 0 ]; then
+            printf '等負載降下來：load %s ≥ %s\n' "$load" "$limit" >&2
+            announced=1
+        fi
+        sleep "$poll" &
+        pid=$!
+        YIELD_PID=$pid
+        wait "$pid"
+        YIELD_PID=''
+    done
+    [ "$announced" -eq 1 ] && printf '准入：等了 %s 秒\n' "$((SECONDS - started))" >&2
+    return 0
+}
+
 # green_at <sha>: exit 0 iff the verify command passes with <sha> checked out.
 # `-f`: the tree is this script's own throwaway; a leftover build artefact must
 # not make the next checkout fail and look like a red trunk.
 green_at() {
     ensure_tree "$1" || { printf '建不出驗證用的樹：%s\n' "$TREE" >&2; return 2; }
     git -C "$TREE" checkout -q -f --detach "$1" || return 2
+    admit_when_quiet
     yield_to_integration
-    # `issues/500`: the lock only orders the start. Once running at low priority,
-    # integrations no longer wait for this round to finish.
+    # `issues/500`: the lock only orders the start; integrations no longer wait
+    # for this round to finish.
     exec 7>&-
     # `issues/227`: what is being verified right now, for `board.py`. Runtime
     # dir, beside the lock: it means nothing once the lock is gone.
     local started rc output="${2:-$LOCK_DIR/verify-output}"
     started="$(date +%s)"
     printf '%s\t%s\t%s\n' "$1" "$started" "${BISECT_STEP:-0}" > "$LOCK_DIR/current"
-    timeout "$LIMIT" "${LOW_PRIO[@]}" bash -c 'cd "$1" && exec bash -c "$2"' bash "$TREE" "$CMD" > "$output" 2>&1 &
+    timeout "$LIMIT" bash -c 'cd "$1" && exec bash -c "$2"' bash "$TREE" "$ACTIVE_CMD" > "$output" 2>&1 &
     VERIFY_PID=$!
     wait "$VERIFY_PID"
     rc=$?
     VERIFY_PID=''
     cat "$output" >&2
     rm -f "$LOCK_DIR/current"
-    mkdir -p "$STATE_DIR"
-    printf '%s\n' "$(( $(date +%s) - started ))" >> "$STATE_DIR/durations"
-    tail -n 20 "$STATE_DIR/durations" > "$STATE_DIR/durations.tmp"
-    mv "$STATE_DIR/durations.tmp" "$STATE_DIR/durations"
+    # `durations` is the full suite's estimate (the board's "about N seconds"):
+    # a documents round would drag it down.
+    if [ "$ROUND_KIND" = full ]; then
+        mkdir -p "$STATE_DIR"
+        printf '%s\n' "$(( $(date +%s) - started ))" >> "$STATE_DIR/durations"
+        tail -n 20 "$STATE_DIR/durations" > "$STATE_DIR/durations.tmp"
+        mv "$STATE_DIR/durations.tmp" "$STATE_DIR/durations"
+    fi
     return "$rc"
 }
 
@@ -272,6 +312,31 @@ confirm_flake() {  # confirm_flake <tip>
     return 0
 }
 
+# `issues/501`: choose_round <ver> <tip> sets ROUND_KIND / ACTIVE_CMD. Documents
+# round only when VER exists, every path in VER..TIP matches the exemption list
+# (the one `needs_reverify.sh` applies -- no second copy here) and the tree has a
+# way to run it. Anything else, including a failed lookup, is the full suite:
+# a mis-marked test is then verified at the next code commit at the latest.
+choose_round() {  # choose_round <ver> <tip>
+    local ver="$1" tip="$2" regex files
+    ROUND_KIND=full
+    ACTIVE_CMD="$CMD"
+    [ -n "$ver" ] || return 0
+    [ -f "$TOOLS_DIR/needs_reverify.sh" ] || return 0
+    regex="$(cd "$REPO" && PROTOCOL_REPO_ROOT="$REPO" bash "$TOOLS_DIR/needs_reverify.sh" --exempt-regex 2>/dev/null)" || return 0
+    [ -n "$regex" ] || return 0
+    files="$(git -C "$REPO" diff --name-only "$ver" "$tip" 2>/dev/null)" || return 0
+    [ -n "$files" ] || return 0
+    printf '%s\n' "$files" | grep -qvE "$regex" && return 0
+    if [ -z "${TRUNK_VERIFY_DOCS_CMD:-}" ]; then
+        ensure_tree "$tip" || return 0
+        git -C "$TREE" checkout -q -f --detach "$tip" || return 0
+        (cd "$TREE" && make -n verify-docs >/dev/null 2>&1) || return 0
+    fi
+    ROUND_KIND=docs
+    ACTIVE_CMD="$DOCS_CMD"
+}
+
 LAST_RED_TIP=''
 NEW_RED=0
 SAID_STALE=0
@@ -296,7 +361,12 @@ round() {
             fi
             return 1   # same red tip: do not rerun it
         fi
-        printf '驗證 %s（verified=%s）…\n' "${TIP:0:12}" "${VER:0:12}"
+        choose_round "$VER" "$TIP"
+        if [ "$ROUND_KIND" = docs ]; then
+            printf '驗證 %s（文件輪：只跑 reads_repo_docs）…\n' "${TIP:0:12}"
+        else
+            printf '驗證 %s（verified=%s）…\n' "${TIP:0:12}" "${VER:0:12}"
+        fi
 
         if green_at "$TIP" "$LOCK_DIR/tip-output" || confirm_flake "$TIP"; then
             OLD="${VER:-$ZERO}"

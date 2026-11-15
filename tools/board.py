@@ -162,6 +162,8 @@ from board_model import (  # noqa: E402,F401  -- re-export: `board.X` keeps work
     DispatchPlan,
     _LANDED,
     _after_blocker,
+    _merged_after_review,
+    _PARKED_AFTER_REVIEW,
     after_numbers,
     dispatch_plan,
     header_value,

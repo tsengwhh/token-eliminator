@@ -131,6 +131,7 @@ git -C "$REPO" diff --name-only "$BASE...$MASTER" \
 `integrate.sh --post-merge` 在跑覆蓋測試與相關測試期間持有 `yield.lock` 共享鎖（多個整合可同時持有）；
 `trunk_verify.sh` 每次驗證（含 bisect、`confirm_flake`）持有互斥鎖，所以兩邊不互搶 CPU。
 整合最多等 `INTEGRATE_YIELD_WAIT`（預設 300 秒）、trunk 最多等 `TRUNK_YIELD_MAX`（預設 900 秒），逾時就不拿鎖照跑；
+trunk 開一輪之前會先等 1 分鐘平均負載降到核心數的 75% 以下，最多等 `TRUNK_ADMIT_MAX_WAIT`（預設 1200 秒），開跑後用一般優先權（`issues/518`）；
 不會中止正在跑的驗證。鎖路徑由 `repo_lock_scope.sh` 的 `integration_yield_lock` 給。
 
 ## master 紅了：只有驗證者報，只有裁決端開票

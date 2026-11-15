@@ -1606,6 +1606,26 @@ def after_numbers(value: str) -> list[str]:
     return [n.strip() for n in value.split(',') if n.strip()]
 
 
+_PARKED_AFTER_REVIEW = ('needs-triage', 'ready-for-human', 'needs-info')
+
+
+def _merged_after_review(other) -> bool:
+    """`issues/513`: a ticket parked for a ruling after it was implemented, whose
+    changes are all on master, counts as landed for `After:`."""
+    if other.status not in _PARKED_AFTER_REVIEW:
+        return False
+    try:
+        text = (REPO / other.full_path).read_text(encoding='utf-8', errors='replace')
+    except OSError:
+        return False
+    stage = re.search(r'^Stage:\s*(\S+)', text, re.M)
+    if stage is None or stage.group(1) not in ('review', 'close', 'parked'):
+        return False
+    if not re.search(r'^## Resolution', text, re.M):
+        return False
+    return not unmerged_work.unmerged_commits_for_ticket(REPO, other.full_path)
+
+
 def _after_blocker(ticket, tickets: list, text: str) -> str | None:
     """Path of the first `After:` ticket that has not landed, else None."""
     feature_dir = ticket.full_path.rsplit('/', 1)[0] + '/'
@@ -1614,7 +1634,7 @@ def _after_blocker(ticket, tickets: list, text: str) -> str | None:
                       and Path(t.full_path).name.split('-', 1)[0] == number), None)
         if other is None:
             return feature_dir + number
-        if other.status not in _LANDED:
+        if other.status not in _LANDED and not _merged_after_review(other):
             return other.full_path
     return None
 

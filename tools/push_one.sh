@@ -1495,26 +1495,26 @@ export CLAUDE_PUSH_WORKTREE_DIR
 export SESSION_ROLE=implementer
 
 # `session-workflow/issues/504`: a leg's hand-run multi-file pytest was single
-# core (15 files: 392 s serial, 199 s with `-n 6`). Same `-n 4` and the same
-# reason as `integrate.sh`'s `XDIST` (legs and the trunk verifier share the
-# machine). Default lives here, as `max_concurrent`'s does; a consumer sets
-# `"push_pytest_addopts": ""` to turn it off. `get` prints a newline for `""` and
-# nothing for an unset key, so the trailing `x` is what tells them apart.
-PYTEST_PAR='-n 4'
-if [ -f "$PROTOCOL_CORE_ROOT/tools/lib/protocol_config.py" ]; then
-    if ! RAW_PAR="$("$PY" "$PROTOCOL_CORE_ROOT/tools/lib/protocol_config.py" get push_pytest_addopts; printf x)"; then
-        die 'protocol 設定檔無法讀取（push_pytest_addopts）。'
-    fi
-    RAW_PAR="${RAW_PAR%x}"
-    [ -n "$RAW_PAR" ] && PYTEST_PAR="${RAW_PAR%$'\n'}"
-fi
+# core (15 files: 392 s serial, 199 s with `-n 6`). `lib/pytest_par.sh` owns the one
+# knob and its default (`issues/514`), shared with `integrate.sh`; a consumer sets
+# `"push_pytest_addopts": ""` to turn it off.
+source "$PROTOCOL_CORE_ROOT/tools/lib/pytest_par.sh"
+PYTEST_PAR="$(pytest_par "$PY" "$PROTOCOL_CORE_ROOT")" \
+    || die 'protocol 設定檔無法讀取（push_pytest_addopts）。'
 if [ -n "$PYTEST_PAR" ] && "$PY" -c 'import xdist' >/dev/null 2>&1; then
     export PYTEST_ADDOPTS="${PYTEST_ADDOPTS:+$PYTEST_ADDOPTS }$PYTEST_PAR"
 fi
 
+# claude and codex share the 1800s wall clock and the stall watcher; agy keeps 900.
+case "$AGENT" in
+    claude) AGENT_WALL_CLOCK_SECONDS="${CLAUDE_PUSH_CLAUDE_WALL_CLOCK_TIMEOUT_SECONDS:-1800}" ;;
+    codex)  AGENT_WALL_CLOCK_SECONDS="${CLAUDE_PUSH_CODEX_WALL_CLOCK_TIMEOUT_SECONDS:-1800}" ;;
+    *)      AGENT_WALL_CLOCK_SECONDS="$WALL_CLOCK_TIMEOUT_SECONDS" ;;
+esac
+
 if [ "$DRY_RUN" = 1 ]; then
-    printf '票：%s\n階段：%s\nagent：%s\n界線：%s 秒（Codex wall clock）\n預算：%s\nbase：%s\n鎖：%s\n' \
-        "$TICKET" "$STAGE" "$AGENT" "$WALL_CLOCK_TIMEOUT_SECONDS" "$BUDGET" "$BASE" "$LOCK"
+    printf '票：%s\n階段：%s\nagent：%s\n界線：%s 秒（wall clock）\n預算：%s\nbase：%s\n鎖：%s\n' \
+        "$TICKET" "$STAGE" "$AGENT" "$AGENT_WALL_CLOCK_SECONDS" "$BUDGET" "$BASE" "$LOCK"
     printf '選擇理由：%s\n' "$AGENT_REASON"
     printf 'PYTEST_ADDOPTS：%s\n' "${PYTEST_ADDOPTS:-}"
     printf '指令：%s <prompt> < /dev/null\n' "${CMD[*]}"
@@ -1575,25 +1575,29 @@ fi
 if [ "$AGENT" = 'agy' ]; then
     timeout --signal=TERM --kill-after=5 "$WALL_CLOCK_TIMEOUT_SECONDS" \
         "${CMD[@]}" "-p=$PROMPT" < /dev/null 9<&- > "$JSON_OUT"
-elif [ "$AGENT" = 'codex' ]; then
-    timeout --signal=TERM --kill-after=5 "$WALL_CLOCK_TIMEOUT_SECONDS" \
-        "${CMD[@]}" "$PROMPT" < /dev/null 9<&- > "$JSON_OUT"
 else
-    timeout --signal=TERM --kill-after=5 "${CLAUDE_PUSH_CLAUDE_WALL_CLOCK_TIMEOUT_SECONDS:-1800}" \
+    # claude and codex share one watcher; only the activity file differs
+    # (claude: its transcript; codex: the `--json` stream in `$JSON_OUT`).
+    if [ "$AGENT" = 'codex' ]; then
+        WATCH_ACTIVITY="$JSON_OUT"
+    else
+        WATCH_ACTIVITY=''
+    fi
+    timeout --signal=TERM --kill-after=5 "$AGENT_WALL_CLOCK_SECONDS" \
         "${CMD[@]}" "$PROMPT" < /dev/null 9<&- > "$JSON_OUT" &
     CLAUDE_PID=$!
     RUN_MARKER="$STATE_DIR/$(printf '%s' "$RUN_ID" | tr '/.' '--')"
-    "$PY" - "$CLAUDE_PID" "$REPO" "$CLAUDE_SESSION_ID" "$RUN_MARKER" "$TICKET" "$RUN_ID" "$PROTOCOL_CORE_ROOT/tools/notify.sh" 9<&- <<'WATCHER' &
+    "$PY" - "$CLAUDE_PID" "$REPO" "${CLAUDE_SESSION_ID:-}" "$RUN_MARKER" "$TICKET" "$RUN_ID" "$PROTOCOL_CORE_ROOT/tools/notify.sh" "$WATCH_ACTIVITY" 9<&- <<'WATCHER' &
 import os, re, signal, subprocess, sys, time
 from pathlib import Path
 pid = int(sys.argv[1])
-repo, session, marker, ticket, run, core_notify = sys.argv[2:]
+repo, session, marker, ticket, run, core_notify, activity_file = sys.argv[2:]
 started = time.time()
 poll = float(os.environ.get('CLAUDE_PUSH_STALL_POLL_SECONDS', '60'))
 stall = float(os.environ.get('CLAUDE_PUSH_STALL_SECONDS', '660'))
 no_commit = float(os.environ.get('CLAUDE_PUSH_NO_COMMIT_SECONDS', '1200'))
 project = re.sub(r'[^a-zA-Z0-9]', '-', repo)
-transcript = Path(os.environ.get('CLAUDE_CONFIG_DIR', str(Path.home() / '.claude'))) / 'projects' / project / (session + '.jsonl')
+transcript = Path(activity_file) if activity_file else Path(os.environ.get('CLAUDE_CONFIG_DIR', str(Path.home() / '.claude'))) / 'projects' / project / (session + '.jsonl')
 stalled = Path(marker + '.stalled')
 warning = Path(marker + '.no-commit')
 notify = os.environ.get('CLAUDE_PUSH_NOTIFY_BIN', core_notify)
@@ -1632,7 +1636,7 @@ while alive():
                 os.kill(pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
-        tell(f'{ticket} PUSH 棒 {run} 已 {int((now - activity) / 60)} 分鐘沒有動靜（transcript 沒長），已收掉')
+        tell(f'{ticket} PUSH 棒 {run} 已 {int((now - activity) / 60)} 分鐘沒有動靜（輸出／transcript 沒長），已收掉')
         break
     baseline = started
     try:
@@ -1713,7 +1717,7 @@ cat "$JSON_OUT"
 WALL=$(( $(date +%s) - STARTED ))
 TERMINAL_REASON=''
 [ "$RC" -eq 124 ] && TERMINAL_REASON='wall_clock'
-[ "$AGENT" = 'claude' ] && [ -e "$RUN_MARKER.stalled" ] && TERMINAL_REASON='stalled'
+[ "$AGENT" != 'agy' ] && [ -e "$RUN_MARKER.stalled" ] && TERMINAL_REASON='stalled'
 record_finished "$RC" "$WALL" "$JSON_OUT" "$TERMINAL_REASON"
 rm -f "$JSON_OUT"
 printf '[push] 結束，exit=%s，牆鐘 %s 秒\n' "$RC" "$WALL" >&2

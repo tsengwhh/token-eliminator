@@ -37,6 +37,7 @@ import sys
 import tempfile
 
 from protocol_roots import repo_root  # noqa: E402
+import touches  # noqa: E402
 REPO = repo_root()
 
 
@@ -49,7 +50,7 @@ class DirtyTree(Refused):
 
 
 class NotVerified(DirtyTree):
-    """The ticket's last commit is not yet in `verified`; closing can be retried."""
+    """The last commit touching the ticket's `Touches:` paths is not yet in `verified`; closing can be retried."""
 
 
 def run(argv: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess:
@@ -116,9 +117,17 @@ def require_verified(spec: str) -> None:
     # No `verified` ref means the consumer does not run trunk_verify: no check.
     if run(['git', 'rev-parse', '--verify', '-q', 'verified^{commit}']).returncode:
         return
-    last = git('log', '-1', '--format=%H', 'master', '--', spec)
+    # Gate on code, not ticket prose: the last commit touching the declared
+    # `Touches:` paths. No code paths declared -> the ticket file itself.
+    paths = [p for p in touches.declared(REPO, spec) if not p.startswith('.scratch/')]
+    last = git('log', '-1', '--format=%H', 'master', '--', *paths) if paths else ''
+    # Declared paths with no commit on master: nothing to compare, same as none.
+    if not last:
+        paths = []
+        last = git('log', '-1', '--format=%H', 'master', '--', spec)
     if last and run(['git', 'merge-base', '--is-ancestor', last, 'verified']).returncode:
-        raise NotVerified(f'票的最後一個 commit {last[:8]} 還不在 verified'
+        what = '改動程式的 commit' if paths else '票的最後一個 commit'
+        raise NotVerified(f'{what} {last[:8]} 還不在 verified'
                           f'（{git("rev-parse", "verified")[:8]}）之內。')
 
 

@@ -33,6 +33,7 @@ set -uo pipefail
 # Where *this script* lives -- used only to find its sibling tools
 # (`needs_reverify.sh`, `board.py`), never to guess which repo to operate on.
 TOOLS_DIR="$PROTOCOL_CORE_ROOT/tools"
+source "$PROTOCOL_CORE_ROOT/tools/lib/pytest_par.sh"
 # These calls run the worktree's own tools on the worktree: pin their root to it.
 NEEDS_REVERIFY="$TOOLS_DIR/needs_reverify.sh"
 PY="$PROTOCOL_REPO_ROOT/.venv/bin/python"
@@ -451,10 +452,16 @@ PYEOF
                         local T0=$SECONDS
                         # Parallel like `make verify-steps` (`issues/194`): a module many
                         # tests mention (`push_one` -> 41 files, 531 tests) ran 247-357 s
-                        # serially and every lost race paid it again. `-n 4`, not the
-                        # Makefile's 6: legs and the trunk verifier share the machine.
+                        # serially and every lost race paid it again. Worker count is
+                        # `pytest_par` (`issues/514`), not the Makefile's 6: legs and
+                        # the trunk verifier share the machine.
                         local -a XDIST=()
-                        "$RPY" -c 'import xdist' >/dev/null 2>&1 && XDIST=(-n 4)
+                        local PAR_RAW
+                        if "$RPY" -c 'import xdist' >/dev/null 2>&1; then
+                            PAR_RAW="$(PROTOCOL_REPO_ROOT="$WT" pytest_par "$RPY" "$WT_CORE")" \
+                                || die 'protocol 設定檔無法讀取（push_pytest_addopts）。'
+                            read -r -a XDIST <<< "$PAR_RAW"
+                        fi
                         local REL_OUT REL_RC
                         REL_OUT="$(mktemp)"
                         ( cd "$WT" && "$RPY" -m pytest -q "${XDIST[@]}" "${REL_FILES[@]}" ) 7>&- 9>&- 2>&1 | tee "$REL_OUT"
