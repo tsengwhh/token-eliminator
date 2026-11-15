@@ -26,7 +26,6 @@ for _tool_slot in (_tools_dir, _tools_dir / "lib", _tools_dir / "internal"):
 
 import argparse
 import contextlib
-import shutil
 from datetime import datetime
 import fcntl
 import hashlib
@@ -169,10 +168,10 @@ URGENT, GENERAL = 'urgent', 'general'
 
 
 class Turn:
-    def __init__(self, proc, lane, subject, tree, claims, snapshot, owner, on_success, undo):
+    def __init__(self, proc, lane, subject, tree, claims, snapshot, owner, on_success, undo, on_failure=None):
         self.proc, self.lane, self.subject, self.tree = proc, lane, subject, tree
         self.claims, self.snapshot, self.owner = claims, snapshot, owner
-        self.on_success, self.undo = on_success, undo
+        self.on_success, self.undo, self.on_failure = on_success, undo, on_failure
 
 
 class Replay:
@@ -251,9 +250,9 @@ class Scheduler:
             self._remove_tree(job.tree)
             job.done(rc, output, '', time.monotonic() - job.started)
 
-    def submit(self, prefix, content, subject, lane, on_success=None, undo=None) -> str:
+    def submit(self, prefix, content, subject, lane, on_success=None, undo=None, on_failure=None) -> str:
         if self.running_in(lane) >= self.slots[lane]:
-            return self._defer(prefix, content, subject, lane, on_success, undo)
+            return self._defer(prefix, content, subject, lane, on_success, undo, on_failure)
         name = f'dl-{prefix}{time.time_ns()}'
         owner = name
         self.claims_dir.mkdir(parents=True, exist_ok=True)
@@ -263,11 +262,12 @@ class Scheduler:
         snapshot.touch()
         env = self._env(owner, claims, snapshot)
         if subject is not None:
-            held = subprocess.run([self._claim_bin(), subject], cwd=REPO, env=env,
+            held = subprocess.run([self._claim_bin(), subject], cwd=REPO,
+                                  env={**env, 'DECIDER_TURN_PID': str(os.getpid())},
                                   capture_output=True, text=True)
             if held.returncode == 1:
                 print(f'票 {subject} 已有 turn 在處理，跳過：{held.stdout.strip()}', flush=True)
-                return self._defer(prefix, content, subject, lane, on_success, undo)
+                return self._defer(prefix, content, subject, lane, on_success, undo, on_failure)
             if held.returncode != 0:
                 # Not "held": the tool refused the subject (e.g. not a ticket file), so nobody owns it.
                 print(f'認領 {subject} 失敗（exit {held.returncode}），不認領照跑：{held.stderr.strip()}', flush=True)
@@ -276,7 +276,7 @@ class Scheduler:
         if agent is None:
             # No decider agent right now is transient: keep the event for the next round.
             self._release(owner, claims)
-            self._defer(prefix, content, subject, lane, on_success, undo)
+            self._defer(prefix, content, subject, lane, on_success, undo, on_failure)
             return FAILED
         wt_bin = os.environ.get('DECIDER_LOOP_WORKTREE_BIN') or str(CORE / 'tools/new_worktree.sh')  # mount-literal
         # A branch with no ticket is refused while services run; the ticket env is new_worktree.sh's own opt-out.
@@ -295,15 +295,24 @@ class Scheduler:
             print(f'turn 無法啟動：{error}', flush=True)
             self._release(owner, claims)
             return FAILED
-        self.turns.append(Turn(proc, lane, subject, tree, claims, snapshot, owner, on_success, undo))
+        if subject is not None and held.returncode == 0:
+            bound = subprocess.run([self._claim_bin(), '--rebind', subject, str(proc.pid)], cwd=REPO, env=env,
+                                   capture_output=True, text=True)
+            if bound.returncode != 0:
+                print(f'認領 {subject} 無法綁到 turn（exit {bound.returncode}），收掉這一 turn', flush=True)
+                proc.terminate()
+                proc.wait()
+                self._release(owner, claims)
+                return FAILED
+        self.turns.append(Turn(proc, lane, subject, tree, claims, snapshot, owner, on_success, undo, on_failure))
         return STARTED
 
-    def _defer(self, prefix, content, subject, lane, on_success, undo) -> str:
+    def _defer(self, prefix, content, subject, lane, on_success, undo, on_failure=None) -> str:
         """Events that can be re-derived from state undo themselves; the rest wait in the backlog."""
         if undo is not None:
             undo()
         else:
-            self.backlog.append((prefix, content, subject, lane, on_success, None))
+            self.backlog.append((prefix, content, subject, lane, on_success, None, on_failure))
         return DEFERRED
 
     def _release(self, owner: str, claims: Path) -> None:
@@ -311,20 +320,30 @@ class Scheduler:
                        env={**os.environ, 'DECIDER_TURN_OWNER': owner, 'DECIDER_CLAIMS_DIR': str(self.claims_dir)},
                        capture_output=True, text=True)
 
-    def reap(self) -> None:
+    def reap(self, retry_backlog: bool = True) -> bool:
+        """Collect finished turns; returns whether any turn ended (drain retries the backlog only then)."""
         self._reap_replays()
+        ended = False
         for turn in list(self.turns):
             if turn.proc is not None:
                 rc = turn.proc.poll()
                 if rc is None:
                     continue
                 turn.proc = None
+                ended = True
                 print(f'turn 結束：樹 {turn.tree}，exit {rc}', flush=True)
                 if rc != 0:
                     print(f'turn 失敗，不落地；樹與分支保留：{turn.tree}', flush=True)
+                    if turn.on_failure is not None:
+                        turn.on_failure()
                     self._finish(turn)
                     continue
             self._land(turn)
+        if retry_backlog:
+            self._retry_backlog()
+        return ended
+
+    def _retry_backlog(self) -> None:
         pending, self.backlog = self.backlog, []
         for item in pending:
             self.submit(*item)
@@ -360,9 +379,15 @@ class Scheduler:
 
     def drain(self, poll: float = 0.5) -> None:
         """--once and shutdown wait here so no turn outlives the loop unlanded."""
+        retry = True
         for _ in range(int(DRAIN_SECONDS / poll)):
-            self.reap()
-            if not self.turns and not self.backlog and not self.replays:
+            ended = self.reap(retry_backlog=False)
+            if retry or ended:
+                self._retry_backlog()
+            retry = False
+            if not self.turns and not self.replays:
+                if self.backlog:
+                    print(f'drain 結束，backlog 還有 {len(self.backlog)} 個事件，主體被別人持有', flush=True)
                 return
             time.sleep(poll)
         print(f'drain 逾時，仍有 {len(self.turns)} 個 turn 沒收完', flush=True)
@@ -372,10 +397,10 @@ _scheduler: Scheduler | None = None
 
 
 def start_event(prefix: str, content: str, *, subject: str | None = None, lane: str = GENERAL,
-                on_success=None, undo=None) -> str:
+                on_success=None, undo=None, on_failure=None) -> str:
     """Run one event as a turn: queued in the scheduler when there is one, else synchronously."""
     if _scheduler is not None:
-        return _scheduler.submit(prefix, content, subject, lane, on_success, undo)
+        return _scheduler.submit(prefix, content, subject, lane, on_success, undo, on_failure)
     if start_turn(prefix, content):
         if on_success is not None:
             on_success()
@@ -484,7 +509,8 @@ def handle_flake_alerts() -> None:
         # Marked handled only once the turn lands; in flight meanwhile, so it is not started twice.
         _flake_inflight.add(key)
         if start_event('flake-', content, lane=URGENT, on_success=mark,
-                       undo=lambda key=key: _flake_inflight.discard(key)) == FAILED:
+                       undo=lambda key=key: _flake_inflight.discard(key),
+                       on_failure=lambda key=key: _flake_inflight.discard(key)) == FAILED:
             _flake_inflight.discard(key)
 
 
@@ -678,7 +704,6 @@ def main() -> int:
             print('已有另一個 decider_loop.py 在跑', flush=True)
             return 4
         global _scheduler
-        shutil.rmtree(runtime_dir() / 'claims', ignore_errors=True)  # stale owners: this loop holds loop.lock
         # DECIDER_LOOP_SERIAL=1: the old one-turn-at-a-time, main-tree behavior (debugging fallback).
         _scheduler = None if os.environ.get('DECIDER_LOOP_SERIAL') else Scheduler()
         deadline = time.monotonic() + args.duration

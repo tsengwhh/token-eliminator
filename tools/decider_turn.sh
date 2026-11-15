@@ -38,6 +38,8 @@ WORK_DIR="${TREE:-$REPO}"
 cd "$WORK_DIR"
 START="$(date +%s)"
 RUN_ID="decider-turn-$(date +%Y%m%dT%H%M%S)-$$"
+# Claims made by this turn end with this pid (issues/509).
+export DECIDER_TURN_PID="${DECIDER_TURN_PID:-$$}"
 RESULT=0
 SESSION_UUID=''
 OUTPUT=''

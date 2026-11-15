@@ -110,7 +110,7 @@
 | 依設定的順序和剩餘額度挑出裁決端，並列出每個被排除的理由 | `decider_select.py` |
 | 沒有互動裁決端、trunk 也沒紅時，自動關掉 D0 交回；關不掉就起一個裁決 turn | `decider_loop.py --once`／`--watch [--interval N] [--for SECONDS]` |
 | 起一次性的 headless 裁決 turn（目前只支援 claude）；`--tree` 讓它在指定 worktree 跑 | `decider_turn.sh [--tree <worktree>] <agent> <event-file>` |
-| 裁決 turn 要改主體以外的票之前先認領（一票同時一個持有者）；`--release` 放掉整份認領 | `claim_ticket.sh <票檔>`、`claim_ticket.sh --release <claims 檔>` |
+| 裁決 turn 要改主體以外的票之前先認領（一票同時一個持有者）；`--release` 放掉整份認領；認領是 flock，隨 turn 程序結束而放（`--rebind <票檔> <pid>` 是 loop 內部用） | `claim_ticket.sh <票檔>`、`claim_ticket.sh --release <claims 檔>`、`claim_ticket.sh --rebind <票檔> <pid>` |
 | 跑一棒 | `push_one.sh <票檔> implement\|review [--agent claude\|codex] [--model M] [--foreground]`（預設立刻回傳 run id、棒脫離呼叫者的 session；`--foreground` 同步） |
 | 記錄「這一棒是我殺掉的」 | `record_kill.py <run-id> [--reason <字串>]` |
 
