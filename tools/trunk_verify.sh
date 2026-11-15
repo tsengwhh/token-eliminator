@@ -159,6 +159,32 @@ ensure_tree() {  # ensure_tree <sha>
     ensure_links
 }
 
+# Every candidate starts without output from a different version. Clean only
+# this verifier-owned disposable tree, then recreate borrowed dependencies.
+prepare_tree() {  # prepare_tree <sha>
+    ensure_tree "$1" || return 1
+    git -C "$TREE" checkout -q -f --detach "$1" || return 1
+    git -C "$TREE" clean -q -ffdx || return 1
+    if [ -L "$REPO/.protocol" ] && [ -e "$REPO/.protocol" ] &&
+       ! git -C "$REPO" ls-files --error-unmatch .protocol >/dev/null 2>&1 &&
+       [ ! -e "$TREE/.protocol" ] && [ ! -L "$TREE/.protocol" ]; then
+        ln -sT "$(readlink -f "$REPO/.protocol")" "$TREE/.protocol" || return 1
+    fi
+    ensure_links
+}
+
+# Do not inherit the controller's roots into candidate commands. A mounted
+# consumer keeps its pinned core; a source checkout uses the candidate's code.
+candidate_core() {
+    local core="$TREE"
+    if [ -e "$TREE/.protocol" ]; then
+        core="$(cd -P "$TREE/.protocol" && pwd -P)" || return 1
+    elif [ -f "$PROTOCOL_CORE_ROOT/.protocol-core" ]; then
+        core="$PROTOCOL_CORE_ROOT"
+    fi
+    printf '%s\n' "$core"
+}
+
 # `issues/413`: integration holds `yield.lock` shared while its covering tests
 # run; take it exclusive for the whole verification so the two never contend for
 # CPU. Bounded (`TRUNK_YIELD_MAX`) so back-to-back integrations cannot starve
@@ -223,8 +249,7 @@ admit_when_quiet() {
 # `-f`: the tree is this script's own throwaway; a leftover build artefact must
 # not make the next checkout fail and look like a red trunk.
 green_at() {
-    ensure_tree "$1" || { printf '建不出驗證用的樹：%s\n' "$TREE" >&2; return 2; }
-    git -C "$TREE" checkout -q -f --detach "$1" || return 2
+    prepare_tree "$1" || { printf '建不出驗證用的樹：%s\n' "$TREE" >&2; return 2; }
     admit_when_quiet
     yield_to_integration
     # `issues/500`: the lock only orders the start; integrations no longer wait
@@ -235,7 +260,7 @@ green_at() {
     local started rc output="${2:-$LOCK_DIR/verify-output}"
     started="$(date +%s)"
     printf '%s\t%s\t%s\n' "$1" "$started" "${BISECT_STEP:-0}" > "$LOCK_DIR/current"
-    timeout "$LIMIT" bash -c 'cd "$1" && exec bash -c "$2"' bash "$TREE" "$ACTIVE_CMD" > "$output" 2>&1 &
+    PROTOCOL_REPO_ROOT="$TREE" PROTOCOL_CORE_ROOT="$(candidate_core)" timeout "$LIMIT" bash -c 'cd "$1" && exec bash -c "$2"' bash "$TREE" "$ACTIVE_CMD" > "$output" 2>&1 &
     VERIFY_PID=$!
     wait "$VERIFY_PID"
     rc=$?
@@ -290,7 +315,8 @@ confirm_flake() {  # confirm_flake <tip>
     prefix="${prefix:-env -u PYTEST_ADDOPTS $py -m pytest -q -p no:xdist}"
     printf -v quoted ' %q' "${nodes[@]}"
     for attempt in 1 2 3; do
-        timeout 600 bash -c 'cd "$1" && exec bash -c "$2"' bash "$TREE" "$prefix$quoted" > "$LOCK_DIR/rerun-output" 2>&1 &
+        prepare_tree "$1" || return 1
+        PROTOCOL_REPO_ROOT="$TREE" PROTOCOL_CORE_ROOT="$(candidate_core)" timeout 600 bash -c 'cd "$1" && exec bash -c "$2"' bash "$TREE" "$prefix$quoted" > "$LOCK_DIR/rerun-output" 2>&1 &
         VERIFY_PID=$!
         wait "$VERIFY_PID"
         local rc=$?
@@ -329,9 +355,8 @@ choose_round() {  # choose_round <ver> <tip>
     [ -n "$files" ] || return 0
     printf '%s\n' "$files" | grep -qvE "$regex" && return 0
     if [ -z "${TRUNK_VERIFY_DOCS_CMD:-}" ]; then
-        ensure_tree "$tip" || return 0
-        git -C "$TREE" checkout -q -f --detach "$tip" || return 0
-        (cd "$TREE" && make -n verify-docs >/dev/null 2>&1) || return 0
+        prepare_tree "$tip" || return 0
+        (cd "$TREE" && PROTOCOL_REPO_ROOT="$TREE" PROTOCOL_CORE_ROOT="$(candidate_core)" make -n verify-docs >/dev/null 2>&1) || return 0
     fi
     ROUND_KIND=docs
     ACTIVE_CMD="$DOCS_CMD"

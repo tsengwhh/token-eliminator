@@ -24,16 +24,22 @@ description: 遠端（Telegram）對話 turn 用：判斷意圖、確認寫入�
 | 狀態 `/status` | 執行 `./.protocol/tools/board.py` 並摘要 |
 | 超出範圍：派棒、整合、關票、改程式碼 | 回覆該怎麼做，不執行；要改碼就回覆「這要開票」 |
 
-## 裁示（現行 b 規則原文）
+## 裁示
 
-下列為現行 b 規則原文。遠端 turn 的範圍限制優先：其中「不做」的關票動作交裁決端處理，遠端只回覆所需步驟，不執行 close_ticket.sh。
+訊息裡有票號（數字，對應 `.scratch/*/issues/<號>-*.md`），且唯一對應票的 Status 是 ready-for-human、needs-triage 或 needs-info 時：
 
-> b. 使用者的裁示：訊息裡有票號（數字，對應 .scratch/*/issues/<號>-*.md），且唯一對應票的 Status 是 ready-for-human、needs-triage 或 needs-info 時，訊息是「<票號> <字母>」（字母不分大小寫，票號前可帶 #）時，到該票最後一節 ## 待裁 找那個字母的選項，Decision 逐字引用使用者原文並寫出該選項全文；字母對不到選項就走 c 回問。視為使用者已經裁了，turn 照做：在票裡加一節 ## Decision（使用者 Telegram 裁示，<日期>），逐字引用原文，照裁示路由。要做事 → Status: ready-for-agent / Owner: push / Stage: implement；票缺 ## 前提查證 或「明確不要做的」時，依票內既有內容與裁示補上，補不出來就走 c 回問。不做 → 用 ./.protocol/tools/close_ticket.sh 關成 wontfix。然後 .venv/bin/python .protocol/tools/check_queue.py && git commit，用 notify.sh 回報新狀態。
+1. 訊息是「<票號> <字母>」（字母不分大小寫，票號前可帶 #），到該票最後一節 `## 待裁` 找該字母的選項；Decision 逐字引用使用者原文並寫出該選項全文。字母對不到選項就走 c：用 notify.sh 回問，不改票。
+2. 視為使用者已經裁了，依下節規則先認領票，再加一節 `## Decision（使用者 Telegram 裁示，<日期>）`，逐字引用原文，照裁示路由：
+   - 要做事 → `Status: ready-for-agent / Owner: push / Stage: implement`。票缺 `## 前提查證` 或「明確不要做的」時，依票內既有內容與裁示補上；補不出來就走 c 回問，不改票。
+   - 不做 → `Status: needs-triage / Owner: decider`，用 notify.sh 回覆「已記下不做，交裁決端關成 wontfix」。
+3. 執行 `.venv/bin/python .protocol/tools/check_queue.py`，通過才 git commit；用 notify.sh 回報新狀態。
 
 ## 寫入與回覆
 
 - 改任何票之前先 `./.protocol/tools/claim_ticket.sh <票檔>`，包括新票；領不到就用 notify.sh 告知使用者，不改票。
 - 所有寫入只 commit 在目前這棵樹的分支，不碰主樹。遵守 turn 提示詞的認領與落地說明。
-- `land.sh` 白名單外的改動不做，回覆「這要開票」。不改 `tools/`／`tests/`，不自行派棒、整合或關票。
+- `SESSION_ROLE=remote` 只寫目前工作樹的 `.scratch/` 與 `docs/`，包含 commit 與未提交改動；主樹的同名路徑也不寫。範圍外的變更回覆「這要開票」。
+- 不自行執行 `push_one.sh`、`integrate.sh`、任何關票工具、`services.sh start`、`services.sh stop`、`seize.sh` 或 `land.sh`；落地由 `remote_chat` 在 turn 結束後呼叫 `land.sh`。
+- `remote_guard` 依上述範圍提早擋寫入工具與 Bash 指令；守衛失效時仍遵守範圍限制，落地白名單由 `land.sh` 兜底。hook 的比對方式與限制見 [工具索引](../../tools.md#自己會跑你不用叫的hook)。
 - 回覆一律用 `notify.sh`，絕對路徑依 turn 提示詞。手機上給結論與選項。
 - 超過約 1500 字的分析全文寫進 `.scratch/remote-notes/<日期>.md`，訊息附路徑；先依上面的確認協定取得寫入授權，未同意前只回覆摘要與確認。

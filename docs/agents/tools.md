@@ -152,10 +152,14 @@ SESSION_ROLE=implementer claude
 
 ## 自己會跑、你不用叫的（hook）
 
-`kill_guard.sh`、`pipeline_guard.sh`、`push_suite_guard.sh`、`push_write_guard.sh`、`stop_gate.sh`、
+`kill_guard.sh`、`pipeline_guard.sh`、`push_suite_guard.sh`、`push_write_guard.sh`、`remote_guard.sh`、`stop_gate.sh`、
 `session_start_brief.sh` 這幾支註冊在設定檔裡（見 `settings-hooks.json`），
 安裝時會併進消費者的設定。**每一支管不到哪些情況，都寫在它自己的 docstring 裡，
 這段是刻意寫的：「不在清單上」不等於「安全」。**
+
+`remote_guard.sh` 只在 `SESSION_ROLE=remote` 啟用，操作範圍見 [remote-chat skill](skills/remote-chat/SKILL.md#寫入與回覆)。
+它以 cwd 的工作樹頂層為路徑基準；寫入工具檢查路徑但不解析目標 symlink，Bash 只比對指令子字串，解析或執行失敗時放行。
+它是提早阻擋的寫法層，落地時的路徑白名單仍由 `land.sh` 檢查。
 
 `push_stop_gate.sh`、`codex_stop_dispatch.sh`、`main_tree_guard.sh`、`verify_lock.sh`、
 `verify_head_guard.sh`、`stop_gate_turn.py`、`rule_hit.py`、`session_role.py`、
@@ -187,7 +191,7 @@ SESSION_ROLE=implementer claude
 `tests/test_settings_tool_paths_exist.py` 檢查兩份設定的 `command` 內每個 `.protocol/tools/...` 引用存在。
 這條守衛只量檔案存在性；確認 hook 實際執行仍須觸發對應事件。
 
-- **hook：由 Claude Code／Codex 的 hook 直接呼叫，或本身就是 hook 的主體**（13）：`agy_hook_adapter.py`、`codex_stop_dispatch.sh`、`kill_guard.py`、`kill_guard.sh`、`pipeline_guard.py`、`pipeline_guard.sh`、`push_stop_gate.sh`、`push_suite_guard.py`、`push_suite_guard.sh`、`push_write_guard.sh`、`session_start_brief.sh`、`statusline.py`、`stop_gate.sh`
+- **hook：由 Claude Code／Codex 的 hook 直接呼叫，或本身就是 hook 的主體**（15）：`agy_hook_adapter.py`、`codex_stop_dispatch.sh`、`kill_guard.py`、`kill_guard.sh`、`pipeline_guard.py`、`pipeline_guard.sh`、`push_stop_gate.sh`、`push_suite_guard.py`、`push_suite_guard.sh`、`push_write_guard.sh`、`remote_guard.py`、`remote_guard.sh`、`session_start_brief.sh`、`statusline.py`、`stop_gate.sh`
 - **cli：人或 session 手動執行的指令**（50）：`agent_pick.py`、`agent_scorecard.py`、`agy_quota.py`、`auto_reinstall.sh`、`board.py`、`board_serve.py`、`check_queue.py`、`claim_ticket.sh`、`claude_quota.py`、`close_reproduced.py`、`close_ticket.sh`、`codex_quota.py`、`context_profile.py`、`cut_release.py`、`dead_tool_scan.py`、`deadref.py`、`decider_loop.py`、`decider_select.py`、`decider_turn.sh`、`import_issues.py`、`inbox_wait.py`、`integrate.sh`、`land.sh`、`link_skills.sh`、`mutate.sh`、`needs_reinstall.sh`、`needs_reverify.sh`、`new_issue.sh`、`new_worktree.sh`、`notify.sh`、`premise_backfill.sh`、`premise_gate.py`、`prune_push_sessions.sh`、`publish_release.sh`、`push_driver.py`、`push_one.sh`、`record_kill.py`、`remote_chat.py`、`remote_chat_turn.sh`、`report_upstream.sh`、`roster.py`、`rule_anchor_scan.py`、`rulebook_churn.py`、`seize.sh`、`services.sh`、`subagent_brief.sh`、`telegram_watch.sh`、`ticket_preflight.py`、`trunk_red_report.py`、`trunk_verify.sh`
 - **lib：被其他工具 import 或 source，也可保留供其他工具呼叫的直接執行入口**（34）：`agent_pick.py`、`agy_quota.py`、`board.py`、`board_model.py`、`check_queue.py`、`claude_quota.py`、`close_ticket.py`、`codex_session.py`、`codex_hooks.sh`、`codex_quota.py`、`decider_select.py`、`inbox_scan.py`、`inbox_wait.py`、`list_claude_sessions.py`、`main_tree_guard.sh`、`pipeline_guard.py`、`premise_gate.py`、`protocol_config.py`、`protocol_ref.py`、`protocol_roots.py`、`protocol_roots.sh`、`push_driver.py`、`quota_state.py`、`record_decider.py`、`related_tests.py`、`repo_lock_scope.sh`、`repo_scope.py`、`roster.py`、`rule_anchor_scan.py`、`rule_hit.py`、`session_role.py`、`ticket_header.py`、`touches.py`、`unmerged_work.py`
 - **internal：掃描用、一次性，或只被測試及其他工具以子行程呼叫**（16）：`codex_catalog.py`、`inbox_scan.py`、`manifest_scan.py`、`protocol_core.py`、`prune_push_sessions.py`、`queue_merge.py`、`quota_state.py`、`related_tests.py`、`rulebook_drift.py`、`stop_gate_turn.py`、`sweep_worktrees.sh`、`telegram_parse.py`、`unshippable_literal_scan.py`、`verify_head_guard.sh`、`verify_lock.sh`、`watcher_standdown.py`。`manifest_scan.py` 另檢查投放的檔有沒有引用不投放的文件（issues/427）
