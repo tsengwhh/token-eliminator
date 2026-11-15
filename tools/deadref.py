@@ -129,6 +129,8 @@ def _resolves(token: str) -> bool:
     stripped = token.rstrip('/')  # a trailing slash alone does not make it a full path
     # `.protocol/` is the mount point (issues/431): it names the protocol root, so it
     # resolves the same whether or not the symlink exists in this tree.
+    if stripped in ('.protocol', './.protocol'):
+        return REPO_ROOT.exists()
     if stripped.startswith('./.protocol/'):
         stripped = stripped[2:]
     if stripped.startswith('.protocol/'):

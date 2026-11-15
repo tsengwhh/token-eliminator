@@ -53,6 +53,16 @@
 **`--expect-red` 管的是另一件事**：突變確實被殺了，**但紅掉的是不是你指名的那一條測試？**
 驗收條件寫成「拿掉 X 之後測試 Y 會紅」時，要是指名錯了，它會當場印出實際紅的是哪幾條。
 
+### 文件與工具用法的路徑
+
+規則書、設定與操作文件引用協定檔案時，協定 repo 和消費者一律經由 `.protocol/`；
+從 repo 絕對路徑呼叫也用 `"$REPO"/.protocol/tools/<工具>`。引用消費者自己的實體路徑時，
+才在該行以 `mount-literal` 標記並說明理由。
+
+修改已有的 `#: usage:` 標頭時，指令同樣使用掛載寫法，並同步 `CLAUDE.md` 中的完整用法；
+`.protocol/tools/internal/rulebook_drift.py` 逐字比對標頭，保留旗標與參數，不做路徑正規化。
+掛載路徑掃描刻意略過程式註解與 docstring，工具用法標頭由這支 drift 檢查核對。
+
 ### Python 工具的根目錄
 
 寫 Python 工具時，從 `protocol_roots` 匯入 `core_root()`／`repo_root()`，不要各自從 `__file__` 推 repo 根目錄。
