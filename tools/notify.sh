@@ -24,16 +24,30 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
 set -uo pipefail
 cd "$PROTOCOL_REPO_ROOT" || exit 0
 
+# A caller in a worktree (a decider turn, a PUSH棒) has no .env.notify of its own:
+# it is gitignored and deliberately not in worktree_links. Fall back to the main
+# worktree's copy so the credential does not have to be copied into every tree.
+NOTIFY_DIR="$PROTOCOL_REPO_ROOT"
+SEARCHED="$PROTOCOL_REPO_ROOT"
+if [ ! -f .env.notify ]; then
+    COMMON_DIR="$(git -C "$PROTOCOL_REPO_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
+    if [ "$(basename "$COMMON_DIR")" = .git ]; then
+        NOTIFY_DIR="$(dirname "$COMMON_DIR")"
+        SEARCHED="$PROTOCOL_REPO_ROOT or $NOTIFY_DIR"
+    fi
+fi
+cd "$NOTIFY_DIR" || exit 0
+
 TEXT="${1:-}"
 [ -n "$TEXT" ] || exit 0
 
 # shellcheck disable=SC2046
 TOKEN="$(grep -m1 "^TELEGRAM_BOT_TOKEN=" .env.notify 2>/dev/null | cut -d= -f2-)"
 CHAT="$(grep -m1 "^TELEGRAM_CHAT_ID=" .env.notify 2>/dev/null | cut -d= -f2-)"
-LOG=/tmp/claude-notify.log
+LOG="${NOTIFY_LOG:-/tmp/claude-notify.log}"
 
 if [ -z "$TOKEN" ] || [ -z "$CHAT" ]; then
-    printf '%s SKIP (no token/chat) :: %s\n' "$(date -Is)" "${TEXT:0:80}" >> "$LOG" 2>/dev/null
+    printf '%s SKIP (no token/chat in %s) :: %s\n' "$(date -Is)" "$SEARCHED" "${TEXT:0:80}" >> "$LOG" 2>/dev/null
     exit 0
 fi
 
