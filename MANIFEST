@@ -73,6 +73,7 @@ tools/lib/protocol_config.py
 tools/lib/protocol_ref.py
 tools/lib/protocol_roots.py
 tools/lib/protocol_roots.sh
+tools/lib/pytest_par.sh
 tools/internal/prune_push_sessions.py
 tools/prune_push_sessions.sh
 tools/push_driver.py
@@ -84,6 +85,8 @@ tools/hooks/push_stop_gate.sh
 tools/hooks/push_suite_guard.py
 tools/hooks/push_suite_guard.sh
 tools/hooks/push_write_guard.sh
+tools/hooks/remote_guard.py
+tools/hooks/remote_guard.sh
 tools/lib/record_decider.py
 tools/record_kill.py
 tools/lib/repo_lock_scope.sh
