@@ -24,19 +24,19 @@ def fetch_quota() -> dict:
     except Exception as exc:
         raise RuntimeError(f'failed to parse claude output: {exc}') from exc
 
-    session_match = re.search(r'Current session: (\d+)% used · resets (.+)', text)
-    week_match = re.search(r'Current week \(all models\): (\d+)% used · resets (.+)', text)
+    session_match = re.search(r'Current session: (\d+)% used(?: · resets (.+))?', text)
+    week_match = re.search(r'Current week \(all models\): (\d+)% used(?: · resets (.+))?', text)
     if not session_match or not week_match:
         raise RuntimeError(f'could not parse quota lines from: {text[:200]}')
 
     return {
         'five_hour': {
             'used_percent': int(session_match.group(1)),
-            'resets_text': session_match.group(2).strip(),
+            'resets_text': (session_match.group(2) or '').strip(),
         },
         'weekly': {
             'used_percent': int(week_match.group(1)),
-            'resets_text': week_match.group(2).strip(),
+            'resets_text': (week_match.group(2) or '').strip(),
         },
         'source': 'claude /usage',
     }

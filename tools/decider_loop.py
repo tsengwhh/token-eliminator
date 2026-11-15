@@ -123,7 +123,11 @@ def _write_event(prefix: str, content: str) -> str:
         return event.name
 
 
+_last_no_agent: str | None = None
+
+
 def _pick_agent(event_path: str) -> str | None:
+    global _last_no_agent
     if 'DECIDER_LOOP_AGENT' in os.environ:
         return os.environ['DECIDER_LOOP_AGENT']
     agent, reasons = decider_select.choose()
@@ -132,7 +136,13 @@ def _pick_agent(event_path: str) -> str | None:
     if agent is None:
         message = f'沒有有額度的裁決端：{event_path}：' + '；'.join(reasons)
         print(message, flush=True)
-        _notify(message)
+        # Same reasons again is the same outage: tell the user once, re-arm after any successful pick.
+        reason_key = '；'.join(reasons)
+        if reason_key != _last_no_agent:
+            _last_no_agent = reason_key
+            _notify(message)
+    else:
+        _last_no_agent = None
     return agent
 
 
@@ -264,7 +274,9 @@ class Scheduler:
         event_path = _write_event(prefix, content + '\n' + ORIGIN_NOTE.format(event=Path(name).name + '.txt'))
         agent = _pick_agent(event_path)
         if agent is None:
+            # No decider agent right now is transient: keep the event for the next round.
             self._release(owner, claims)
+            self._defer(prefix, content, subject, lane, on_success, undo)
             return FAILED
         wt_bin = os.environ.get('DECIDER_LOOP_WORKTREE_BIN') or str(CORE / 'tools/new_worktree.sh')  # mount-literal
         # A branch with no ticket is refused while services run; the ticket env is new_worktree.sh's own opt-out.
