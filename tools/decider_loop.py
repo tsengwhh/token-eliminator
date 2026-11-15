@@ -165,6 +165,13 @@ class Turn:
         self.on_success, self.undo = on_success, undo
 
 
+class Replay:
+    """A close's mutation replay running in a detached worktree (issues/495); holds one general slot."""
+
+    def __init__(self, proc, tree, out, started, done):
+        self.proc, self.tree, self.out, self.started, self.done = proc, tree, out, started, done
+
+
 class Scheduler:
     """Non-blocking lanes (issues/494): each turn runs in its own worktree and lands through land.sh.
 
@@ -173,6 +180,7 @@ class Scheduler:
 
     def __init__(self) -> None:
         self.turns: list[Turn] = []
+        self.replays: list[Replay] = []
         self.backlog: list[tuple] = []
         self.slots = {URGENT: int(os.environ.get('DECIDER_LOOP_URGENT_SLOTS', '1')),
                       GENERAL: int(os.environ.get('DECIDER_LOOP_GENERAL_SLOTS', '2'))}
@@ -186,7 +194,52 @@ class Scheduler:
         return os.environ.get('DECIDER_LOOP_CLAIM_BIN') or str(CORE / 'tools/claim_ticket.sh')  # mount-literal
 
     def running_in(self, lane: str) -> int:
-        return sum(1 for t in self.turns if t.proc is not None and t.lane == lane)
+        return (sum(1 for t in self.turns if t.proc is not None and t.lane == lane)
+                + (len(self.replays) if lane == GENERAL else 0))
+
+    def submit_replay(self, ticket: str, close_bin: str, done) -> str:
+        """Replay a close's mutations off the loop; `done(rc, stdout, stderr, wall)` runs from reap()."""
+        if self.running_in(GENERAL) >= self.slots[GENERAL]:
+            return DEFERRED
+        commit = _last_commit(ticket)
+        if commit is None:
+            return FAILED
+        name = f'close-{Path(ticket).name.split("-", 1)[0]}-{time.time_ns()}'
+        wt_bin = os.environ.get('DECIDER_LOOP_WORKTREE_BIN') or str(CORE / 'tools/new_worktree.sh')  # mount-literal
+        made = subprocess.run([wt_bin, name, '--detach', commit], cwd=REPO, capture_output=True, text=True,
+                              env={**os.environ, 'CLAUDE_PUSH_TICKET': ticket})
+        if made.returncode != 0:
+            print(f'重現的 worktree 開不起來：{made.stderr.strip()}', flush=True)
+            return FAILED
+        tree = REPO / '.worktrees' / name
+        self.claims_dir.mkdir(parents=True, exist_ok=True)
+        out = self.claims_dir / f'{name}.out'
+        try:
+            with out.open('wb') as sink:
+                proc = subprocess.Popen([close_bin, '--replay-only', '--tree', str(tree), ticket],
+                                        cwd=REPO, stdout=sink, stderr=subprocess.STDOUT)
+        except OSError as error:
+            print(f'重現無法啟動：{error}', flush=True)
+            self._remove_tree(tree)
+            return FAILED
+        print(f'關票 {ticket}：突變重現在 {tree} 背景進行', flush=True)
+        self.replays.append(Replay(proc, tree, out, time.monotonic(), done))
+        return STARTED
+
+    @staticmethod
+    def _remove_tree(tree: Path) -> None:
+        subprocess.run(['git', 'worktree', 'remove', str(tree)], cwd=REPO, capture_output=True)
+
+    def _reap_replays(self) -> None:
+        for job in list(self.replays):
+            rc = job.proc.poll()
+            if rc is None:
+                continue
+            self.replays.remove(job)
+            output = job.out.read_text(encoding='utf-8', errors='replace') if job.out.exists() else ''
+            job.out.unlink(missing_ok=True)
+            self._remove_tree(job.tree)
+            job.done(rc, output, '', time.monotonic() - job.started)
 
     def submit(self, prefix, content, subject, lane, on_success=None, undo=None) -> str:
         if self.running_in(lane) >= self.slots[lane]:
@@ -247,6 +300,7 @@ class Scheduler:
                        capture_output=True, text=True)
 
     def reap(self) -> None:
+        self._reap_replays()
         for turn in list(self.turns):
             if turn.proc is not None:
                 rc = turn.proc.poll()
@@ -296,7 +350,7 @@ class Scheduler:
         """--once and shutdown wait here so no turn outlives the loop unlanded."""
         for _ in range(int(DRAIN_SECONDS / poll)):
             self.reap()
-            if not self.turns and not self.backlog:
+            if not self.turns and not self.backlog and not self.replays:
                 return
             time.sleep(poll)
         print(f'drain 逾時，仍有 {len(self.turns)} 個 turn 沒收完', flush=True)
@@ -353,14 +407,20 @@ def take_telegram() -> None:
                 + captured.read_text(encoding='utf-8') + '\n' + TELEGRAM_BOUNDARY + '\n')
 
 
-def record_close(ticket: str, rc: int) -> None:
+def _last_commit(ticket: str) -> str | None:
+    result = subprocess.run(['git', 'log', '-1', '--format=%H', '--', ticket],
+                            cwd=REPO, capture_output=True, text=True)
+    return result.stdout.strip() or None if result.returncode == 0 else None
+
+
+def record_close(ticket: str, rc: int, wall: float = 0) -> None:
     try:
         first = (REPO / ticket).read_text(encoding='utf-8').splitlines()[0]
         outcome = first.removeprefix('Status:').strip() if first.startswith('Status:') else ''
     except (OSError, IndexError):
         outcome = ''
     fields = [datetime.now().astimezone().isoformat(), '-', 'decider-close', 'finished',
-              f'exit={rc}', 'agent=script', f'ticket={ticket}', f'outcome={outcome}']
+              f'exit={rc}', 'agent=script', f'ticket={ticket}', f'outcome={outcome}', f'wall={int(wall)}']
     try:
         log = legs_tsv_path()
         log.parent.mkdir(parents=True, exist_ok=True)
@@ -532,29 +592,50 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
             close_bin = os.environ.get('DECIDER_LOOP_CLOSE_BIN') or str(CORE / 'tools/close_reproduced.py')  # mount-literal
             fingerprint = _close_fingerprint(ticket)
             attempted_at = time.monotonic()
+
+            def finish(rc, stdout, stderr, wall, line=line, ticket=ticket, retry=retry,
+                       fingerprint=fingerprint, attempted_at=attempted_at, process_change=process_change):
+                record_close(ticket, rc, wall)
+                if rc == 3:
+                    print(f'關票 {ticket}：可重試（主樹不乾淨或尚未 verified），下一輪再試', flush=True)
+                    processed.discard(line)
+                    return
+                if rc != 0:
+                    failed_closes[line] = (fingerprint, attempted_at)
+                    if retry:
+                        print(f'關票 {ticket}：重試仍失敗 exit {rc}', flush=True)
+                        return
+                else:
+                    failed_closes.pop(line, None)
+                print(f'關票 {ticket}：exit {rc}', flush=True)
+                if rc != 0:
+                    start_event('close-', f'票：{ticket}\nclose_reproduced.py exit: {rc}\n'
+                                f'stdout:\n{stdout}\nstderr:\n{stderr}\n', subject=ticket)
+                elif process_change:
+                    start_event('skills-', f'事件：流程變更的票已關，做一次技能維護\n票：{ticket}\n'
+                                '照 skill `skill-upkeep`（.protocol/docs/agents/skills/skill-upkeep/SKILL.md）。\n',
+                                subject=ticket)
+                    print(f'技能維護 {ticket}：已排一個回合', flush=True)
+
+            if _scheduler is not None:
+                def replayed(rc, output, _err, wall, finish=finish, ticket=ticket, close_bin=close_bin):
+                    if rc != 0:
+                        finish(rc, output, '', wall)
+                        return
+                    began = time.monotonic()
+                    with in_flight_marker(ticket):
+                        closed = subprocess.run([close_bin, '--close-only', ticket], cwd=REPO,
+                                                capture_output=True, text=True)
+                    finish(closed.returncode, closed.stdout, closed.stderr, wall + time.monotonic() - began)
+                outcome = _scheduler.submit_replay(ticket, close_bin, replayed)
+                if outcome != STARTED:
+                    print(f'關票 {ticket}：{"沒有空的車道" if outcome == DEFERRED else "重現起不來"}，下一輪再試', flush=True)
+                    processed.discard(line)
+                continue
+            started = time.monotonic()
             with in_flight_marker(ticket):
                 result = subprocess.run([close_bin, ticket], cwd=REPO, capture_output=True, text=True)
-            record_close(ticket, result.returncode)
-            if result.returncode == 3:
-                print(f'關票 {ticket}：可重試（主樹不乾淨或尚未 verified），下一輪再試', flush=True)
-                processed.discard(line)
-                continue
-            if result.returncode != 0:
-                failed_closes[line] = (fingerprint, attempted_at)
-                if retry:
-                    print(f'關票 {ticket}：重試仍失敗 exit {result.returncode}', flush=True)
-                    continue
-            else:
-                failed_closes.pop(line, None)
-            print(f'關票 {ticket}：exit {result.returncode}', flush=True)
-            if result.returncode != 0:
-                start_event('close-', f'票：{ticket}\nclose_reproduced.py exit: {result.returncode}\n'
-                            f'stdout:\n{result.stdout}\nstderr:\n{result.stderr}\n', subject=ticket)
-            elif process_change:
-                start_event('skills-', f'事件：流程變更的票已關，做一次技能維護\n票：{ticket}\n'
-                            '照 skill `skill-upkeep`（.protocol/docs/agents/skills/skill-upkeep/SKILL.md）。\n',
-                            subject=ticket)
-                print(f'技能維護 {ticket}：已排一個回合', flush=True)
+            finish(result.returncode, result.stdout, result.stderr, time.monotonic() - started)
             continue
         else:
             continue

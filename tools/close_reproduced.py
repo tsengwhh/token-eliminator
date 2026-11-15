@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#: usage: ./tools/close_reproduced.py [--check] <票檔>
+#: usage: ./tools/close_reproduced.py [--check | --replay-only --tree <worktree> | --close-only] <票檔>
 #: role: cli
 """Replay the last review's mutation commands, then close and commit the ticket.
 
@@ -7,6 +7,10 @@ Commands belong to the reviewer. Parse them as argv, never select a mutation or
 run a shell. Failed reproduction leaves closing files untouched.
 Exit 3 means retry later: the master worktree is dirty, or the ticket's last
 commit is not yet inside `verified` (when that ref exists).
+
+Two halves (issues/495): `--replay-only --tree <wt>` replays the mutations in that
+worktree and never touches the main tree (exit 0 all killed, 1 survivor, 2 unparsable);
+`--close-only` takes the integration queue lock, then closes and commits in the main tree.
 """
 from __future__ import annotations
 
@@ -21,6 +25,9 @@ for _tool_slot in (_tools_dir, _tools_dir / "lib", _tools_dir / "internal"):
 
 
 import argparse
+import fcntl
+import os
+import time
 from datetime import date
 from pathlib import Path
 import re
@@ -45,8 +52,8 @@ class NotVerified(DirtyTree):
     """The ticket's last commit is not yet in `verified`; closing can be retried."""
 
 
-def run(argv: list[str]) -> subprocess.CompletedProcess:
-    return subprocess.run(argv, cwd=REPO, capture_output=True, text=True)
+def run(argv: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(argv, cwd=cwd or REPO, capture_output=True, text=True)
 
 
 def git(*args: str) -> str:
@@ -115,17 +122,10 @@ def require_verified(spec: str) -> None:
                           f'（{git("rev-parse", "verified")[:8]}）之內。')
 
 
-def close_reproduced(spec: str) -> None:
-    ticket = (REPO / spec).resolve()
-    if not ticket.is_relative_to(REPO / '.scratch') or not ticket.is_file():
-        raise Refused('票檔必須存在於主樹的 .scratch/。')
-    original = ticket.read_bytes()
-    commands = review_commands(original.decode('utf-8'))
-    require_clean_master()
-    require_verified(spec)
+def replay(commands: list[tuple[str, list[str]]], cwd: Path | None = None) -> list[str]:
     evidence = []
     for command, argv in commands:
-        result = run(argv)
+        result = run(argv, cwd)
         print(result.stdout, end='')
         print(result.stderr, end='', file=sys.stderr)
         if result.returncode != 0:
@@ -133,6 +133,57 @@ def close_reproduced(spec: str) -> None:
         summaries = [line for line in result.stdout.splitlines()
                      if line.startswith(('=== 突變後', '=== 還原後'))]
         evidence.append(command + ' → ' + '；'.join(summaries))
+    return evidence
+
+
+class Unparsable(Refused):
+    """The ticket's 重現： lines could not be parsed (replay-only exit 2)."""
+
+
+def replay_only(spec: str, tree: str) -> None:
+    # Reads and mutates only inside `tree`; the main tree is never opened for writing.
+    root = Path(tree).resolve()
+    ticket = (root / spec).resolve()
+    if not ticket.is_relative_to(root / '.scratch') or not ticket.is_file():
+        raise Unparsable('票檔必須存在於 worktree 的 .scratch/。')
+    try:
+        commands = review_commands(ticket.read_text(encoding='utf-8'))
+    except Refused as error:
+        raise Unparsable(str(error)) from error
+    replay(commands, root)
+
+
+def take_queue_lock():
+    from repo_scope import repo_scope_id  # only --close-only needs it; --check runs in trimmed fixtures
+    # Same address land.sh and integrate.sh queue on (tools/lib/repo_lock_scope.sh).
+    path = Path(os.environ.get('XDG_RUNTIME_DIR') or '/tmp') / f'claude-integration-queue-{repo_scope_id(REPO)}' / 'queue.lock'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle = open(path, 'w')
+    deadline = time.monotonic() + float(os.environ.get('CLOSE_QUEUE_WAIT', '1800'))
+    while True:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return handle  # released at process exit
+        except OSError:
+            if time.monotonic() >= deadline:
+                raise DirtyTree('排隊逾時：整合佇列鎖一直被持有。')
+            time.sleep(0.2)
+
+
+def close_reproduced(spec: str, close_only: bool = False) -> None:
+    ticket = (REPO / spec).resolve()
+    if not ticket.is_relative_to(REPO / '.scratch') or not ticket.is_file():
+        raise Refused('票檔必須存在於主樹的 .scratch/。')
+    original = ticket.read_bytes()
+    commands = review_commands(original.decode('utf-8'))
+    if close_only:
+        lock = take_queue_lock()  # noqa: F841 -- held until exit
+        original = ticket.read_bytes()
+        commands = review_commands(original.decode('utf-8'))
+    require_clean_master()
+    require_verified(spec)
+    evidence = ([c + ' → 已在 detached worktree 重現（--replay-only）' for c, _ in commands]
+                if close_only else replay(commands))
 
     files = [ticket, REPO / '.scratch/QUEUE.md', REPO / '.scratch/QUEUE-archive.md']
     originals = {path: path.read_bytes() if path.exists() else None for path in files}
@@ -172,12 +223,26 @@ def main() -> int:
     parser.add_argument('ticket')
     parser.add_argument('--check', action='store_true',
                         help='only parse the 重現： lines of master:<ticket>')
+    parser.add_argument('--replay-only', action='store_true',
+                        help='replay the mutations inside --tree only; never touch the main tree')
+    parser.add_argument('--tree', help='worktree for --replay-only')
+    parser.add_argument('--close-only', action='store_true',
+                        help='skip the replay; close and commit under the integration queue lock')
     args = parser.parse_args()
+    if args.replay_only and not args.tree:
+        parser.error('--replay-only 需要 --tree')
+    if args.replay_only and args.close_only:
+        parser.error('--replay-only 與 --close-only 只能選一個')
     try:
         if args.check:
             check_commands(args.ticket)
+        elif args.replay_only:
+            replay_only(args.ticket, args.tree)
         else:
-            close_reproduced(args.ticket)
+            close_reproduced(args.ticket, close_only=args.close_only)
+    except Unparsable as error:
+        print(f'拒絕：{error}', file=sys.stderr)
+        return 2
     except DirtyTree as error:
         print(f'拒絕：{error}', file=sys.stderr)
         return 3

@@ -256,7 +256,7 @@ related_flake_confirmed() {
     [ "${#nodes[@]}" -ge 1 ] && [ "${#nodes[@]}" -le 20 ] || return 1
     for attempt in 1 2 3; do
         printf '\n== 相關測試單跑確認 %s/3（%s 條）==\n' "$attempt" "${#nodes[@]}"
-        ( cd "$WT" && timeout 600 "$RPY" -m pytest -q -p no:xdist "${nodes[@]}" ) 7>&- 9>&- || return 1
+        ( cd "$WT" && timeout 600 env -u PYTEST_ADDOPTS "$RPY" -m pytest -q -p no:xdist "${nodes[@]}" ) 7>&- 9>&- || return 1
     done
     printf '相關測試 flake：%s 條，單跑 3 次皆綠，照常整合\n' "${#nodes[@]}"
     printf '  %s\n' "${nodes[@]}"

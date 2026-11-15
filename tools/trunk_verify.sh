@@ -247,7 +247,7 @@ confirm_flake() {  # confirm_flake <tip>
     [ "$prefix" != off ] || return 1
     py="$TREE/.venv/bin/python"
     [ -x "$py" ] || py=python3
-    prefix="${prefix:-$py -m pytest -q -p no:xdist}"
+    prefix="${prefix:-env -u PYTEST_ADDOPTS $py -m pytest -q -p no:xdist}"
     printf -v quoted ' %q' "${nodes[@]}"
     for attempt in 1 2 3; do
         timeout 600 bash -c 'cd "$1" && exec bash -c "$2"' bash "$TREE" "$prefix$quoted" > "$LOCK_DIR/rerun-output" 2>&1 &
