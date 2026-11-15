@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: usage: ./tools/mutate.sh <檔案> <old> <new> -- <測試指令...>
+#: usage: ./.protocol/tools/mutate.sh <檔案> <old> <new> -- <測試指令...>
 #: role: cli
 # 反向突變六步儀式的腳本化版本。CLAUDE.md 指名它是驗收的主力
 # （「突變沒被殺不一定是測試爛」那一節），而 session-workflow/issues/119

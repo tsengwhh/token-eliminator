@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
-#: usage: ./tools/claim_ticket.sh <票檔> | --release <claims 檔> | --rebind <票檔> <pid>
+#: usage: ./.protocol/tools/claim_ticket.sh <票檔> | --release <claims 檔> | --rebind <票檔> <pid>
 #: role: cli
 # Claim a ticket other than the turn's subject before editing it (issues/494).
 # decider_loop pre-claims the subject and exports DECIDER_CLAIMS_FILE (this turn's

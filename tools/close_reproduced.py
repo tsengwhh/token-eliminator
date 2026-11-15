@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#: usage: ./tools/close_reproduced.py [--check | --replay-only --tree <worktree> | --close-only] <票檔>
+#: usage: ./.protocol/tools/close_reproduced.py [--check | --replay-only --tree <worktree> | --close-only] <票檔>
 #: role: cli
 """Replay the last review's mutation commands, then close and commit the ticket.
 

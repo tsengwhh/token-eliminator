@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
-#: usage: ./tools/services.sh start|stop|status [<service>...]
+#: usage: ./.protocol/tools/services.sh start|stop|status [<service>...]
 #: role: cli
 # Detached, bounded services; locks say whether a service is running, while
 # pid + start ticks say whether we are allowed to signal it (issues/297).

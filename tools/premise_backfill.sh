@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
-#: usage: ./tools/premise_backfill.sh <理由> <票檔...>
+#: usage: ./.protocol/tools/premise_backfill.sh <理由> <票檔...>
 #: role: cli
 # Batch amnesty for tickets that predate the premise-checked gate
 # (`session-workflow/issues/196`): give each one a `## 前提查證` section in one

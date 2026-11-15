@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
-#: usage: ./tools/needs_reverify.sh <worktree>
+#: usage: ./.protocol/tools/needs_reverify.sh <worktree>
 #: role: cli
 # Answer one boolean: does losing the master race actually cost you a rerun of
 # `make verify`?

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#: usage: ./tools/board.py
+#: usage: ./.protocol/tools/board.py
 #: role: cli, lib
 """A board for the human: open tickets, what is running, and what the protocol costs.
 

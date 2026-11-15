@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#: usage: ./tools/premise_gate.py <票檔>
+#: usage: ./.protocol/tools/premise_gate.py <票檔>
 #: role: cli, lib
 """Share push_one's heading-only premise check with the routing gate."""
 import re

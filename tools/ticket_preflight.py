@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#: usage: ./tools/ticket_preflight.py <票檔>
+#: usage: ./.protocol/tools/ticket_preflight.py <票檔>
 #: role: cli
 """List the guards a ticket's declared changes will meet (issues/298).
 

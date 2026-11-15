@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
-#: usage: ./tools/link_skills.sh [<repo>]
+#: usage: ./.protocol/tools/link_skills.sh [<repo>]
 #: role: cli
 # Link every skill in docs/agents/skills/<name>/ into each agent's skill directory
 # (issues/323). The skill body lives once; each agent dir gets a relative symlink.

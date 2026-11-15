@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#: usage: ./tools/remote_chat.py --once | --watch [--interval N] [--for SECONDS]
+#: usage: ./.protocol/tools/remote_chat.py --once | --watch [--interval N] [--for SECONDS]
 #: role: cli
 """Consume the Telegram pending file in its own turns, apart from decider_loop (issues/485).
 

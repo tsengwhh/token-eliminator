@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
-#: usage: ./tools/remote_chat_turn.sh <tree> <event-file> <session-id> new|resume
+#: usage: ./.protocol/tools/remote_chat_turn.sh <tree> <event-file> <session-id> new|resume
 #: role: cli
 # Run one headless remote-chat turn (issues/485) inside <tree>; the caller owns the worktree and landing.
 # Always claude, role `remote`: it takes no decider lease. No Agent tool, no MCP.

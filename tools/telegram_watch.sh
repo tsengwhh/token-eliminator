@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
-#: usage: ./tools/telegram_watch.sh
+#: usage: ./.protocol/tools/telegram_watch.sh
 #: role: cli
 # Block until the user sends a message from Telegram, print it, and exit.
 #

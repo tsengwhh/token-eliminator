@@ -22,8 +22,8 @@ WT=/abs/path/to/.worktrees/<task>     # 一律絕對路徑，不要依賴 cwd
 REPO=/abs/path/to/repo
 
 git -C "$WT" commit ...                                          # 先提交
-"$REPO"/tools/integrate.sh --post-merge "$WT" -- <覆蓋測試指令>     # merge master → 跑那幾個測試 → --ff-only（輸了自動重試）→ 清樹
-"$REPO"/tools/services.sh start                                  # 驗證者是常駐服務（trunk_verify.sh --watch），不綁 session，一個 repo 只會有一個
+"$REPO"/.protocol/tools/integrate.sh --post-merge "$WT" -- <覆蓋測試指令>     # merge master → 跑那幾個測試 → --ff-only（輸了自動重試）→ 清樹
+"$REPO"/.protocol/tools/services.sh start                                  # 驗證者是常駐服務（trunk_verify.sh --watch），不綁 session，一個 repo 只會有一個
 ```
 
 - **`<覆蓋測試指令>` 填你改到的那段程式碼的測試檔**，不是全套。沒有測試可跑（例如只改文件）就省略 `-- ...`。

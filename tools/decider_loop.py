@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#: usage: ./tools/decider_loop.py --once | --watch [--interval N] [--for SECONDS]
+#: usage: ./.protocol/tools/decider_loop.py --once | --watch [--interval N] [--for SECONDS]
 #: role: cli, lib
 """Handle D0/D1 events while no interactive decider holds the lease.
 

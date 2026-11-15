@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
-#: usage: ./tools/land.sh <worktree> [--claims <檔>] [--snapshot <檔>]
+#: usage: ./.protocol/tools/land.sh <worktree> [--claims <檔>] [--snapshot <檔>]
 #: role: cli
 # tools/land.sh -- 文件類改動從 worktree 落地到 master（`session-workflow/issues/493`）。
 #

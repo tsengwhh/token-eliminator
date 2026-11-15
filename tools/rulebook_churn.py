@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#: usage: ./tools/rulebook_churn.py [--repo <path>] [--file <name>]
+#: usage: ./.protocol/tools/rulebook_churn.py [--repo <path>] [--file <name>]
 #: role: cli
 """Per-`##`/`###` section churn in `CLAUDE.md`, from `git log`.
 

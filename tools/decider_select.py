@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#: usage: ./tools/decider_select.py
+#: usage: ./.protocol/tools/decider_select.py
 #: role: cli, lib
 """Choose the first supported decider with enough known quota."""
 from __future__ import annotations

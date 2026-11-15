@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#: usage: ./tools/rule_anchor_scan.py
+#: usage: ./.protocol/tools/rule_anchor_scan.py
 #: role: cli, lib
 """Facts about tickets whose bounce/escalate signal does not name a rule.
 

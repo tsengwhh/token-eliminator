@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#: usage: ./tools/agent_pick.py [--json]
+#: usage: ./.protocol/tools/agent_pick.py [--json]
 #: role: cli, lib
 """Choose PUSH agents by recent weighted deficit and available quota."""
 from __future__ import annotations

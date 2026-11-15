@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#: usage: ./tools/roster.py
+#: usage: ./.protocol/tools/roster.py
 #: role: cli, lib
 """Which sessions are running right now, and how each one's role was decided.
 

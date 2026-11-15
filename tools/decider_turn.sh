@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
-#: usage: ./tools/decider_turn.sh [--tree <worktree>] <agent> <event-file>
+#: usage: ./.protocol/tools/decider_turn.sh [--tree <worktree>] <agent> <event-file>
 #: role: cli
 # Run one headless decider turn; event selection and leases belong to the caller.
 # --tree runs the agent inside that worktree (issues/494); locks and markers stay keyed to the main tree.

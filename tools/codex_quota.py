@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#: usage: ./tools/codex_quota.py [--json]
+#: usage: ./.protocol/tools/codex_quota.py [--json]
 #: role: cli, lib
 """Read current Codex quota via a short-lived app-server; never redeem credits."""
 import argparse

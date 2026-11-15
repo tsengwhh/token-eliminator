@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#: usage: ./tools/trunk_red_report.py [--reruns N]
+#: usage: ./.protocol/tools/trunk_red_report.py [--reruns N]
 #: role: cli
 """Print trunk red evidence without routing tickets or changing services.
 

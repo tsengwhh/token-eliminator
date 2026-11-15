@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: usage: ./tools/trunk_verify.sh [--once | --watch [--interval N] [--for SECONDS]]
+#: usage: ./.protocol/tools/trunk_verify.sh [--once | --watch [--interval N] [--for SECONDS]]
 #: role: cli
 # The single background verifier behind the `verified` ref (`issues/223`,
 # Scion-style post-merge verification).

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
-#: usage: ./tools/seize.sh <票檔> --reason <為什麼比派棒快>
+#: usage: ./.protocol/tools/seize.sh <票檔> --reason <為什麼比派棒快>
 #: role: cli
 #
 # 裁決端要一路把一張票做到底、不再來回派 PUSH 棒時，用這支腳本把那個決定

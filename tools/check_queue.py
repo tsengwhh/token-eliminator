@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#: usage: .venv/bin/python tools/check_queue.py [--fix]
+#: usage: .venv/bin/python .protocol/tools/check_queue.py [--fix]
 #: role: cli, lib
 """Validate ticket headers and handoff evidence.
 
