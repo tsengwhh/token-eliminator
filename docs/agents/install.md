@@ -73,6 +73,27 @@ Claude 內建 worktree 沒有這個連結時，hook 先選 cwd 的 `.protocol`�
 Git common dir 找主樹的 `.protocol`；整條指令只執行工具一次，保留 exit 2 的擋下語意。
 協定 repo 的 `.claude/settings.json` 同步 hooks 範本，因為安裝器拒絕投放到自己。
 
+## 從複製模式遷移到 core 掛載
+
+其他機器在發佈 clone 完成 `git pull --ff-only` 後，依下表遷移。
+可將 [通用遷移提示詞](core-migration-prompt.md) 的 `<協定 clone 路徑>` 與 `<下游 repo 路徑>`
+換成本機路徑，交給下游 session 執行；完整指令與失敗分支以該提示詞為準。
+
+| 步驟 | 驗收 |
+|---|---|
+| 前提檢查 | 發佈 clone 乾淨且 HEAD 等於 `origin/main`；下游乾淨、PUSH 結束、所屬服務已停，記錄來源 SHA、下游 PRE 與原服務名。 |
+| `install.sh <下游> --dry-run` | exit 0；目標、快取、鎖都未寫入；逐項確認移除範圍與保留項，保存「移除後會失效的引用」「可能殘留的協定測試複本」輸出。 |
+| `install.sh <下游>` | exit 0，符合預告；檢查 diff 並提交安裝變更。修改過的舊投放檔會保留，不能當作自動完成遷移。 |
+| 掛載檢查 | `.protocol` 指向帶 `.protocol-core` 的本機版本快取，`protocol_core.py lock-read .` 的 SHA 與上游路徑一致，`needs_reinstall.sh` exit 0。 |
+| 設定存在性 | `.claude/settings.json` 每條 hook 與 statusLine 引用的 `.protocol/…` 路徑均存在；只檢查存在，不執行 hook 或 statusLine。 |
+| 消費者舊引用 | 逐項處理安裝器回報：自有工具保留，已移除的協定工具改成掛載內實際位置，疑似上游測試複本比對內容再決定；提交修正。不確定就回報。 |
+| 下游 `make verify` | exit 0；若失敗，以 PRE 的獨立 worktree 比對，列出遷移造成與既有錯誤。 |
+| 冒煙測試 | §4 三條指令 exit 0；新建 detached worktree 有同版掛載，清理不用 force；有票才跑 `push_one.sh … --dry-run`，exit 0。只恢復原本在跑的下游服務並確認 status。 |
+
+每步保存 exit code 與 log，任一驗收不符就停止後續遷移並回報；保留現場，由使用者決定回復。
+安裝器的引用清單是候選項，不能批次替換；歷史紀錄與消費者自有工具保留。
+最後回報 PRE、安裝後 HEAD、來源 SHA、各步驗收、提交、保留／刪除理由及未處理項目。
+
 ## 2. 在消費者 repo 裡更新
 
 在消費者執行 `python3 .protocol/tools/internal/protocol_core.py lock-read .` 可讀到 SHA 與上游路徑，

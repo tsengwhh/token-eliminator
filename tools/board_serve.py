@@ -595,11 +595,10 @@ function render(snap) {
   pills.appendChild(el('span', 'pill', '在跑 ' + snap.in_flight.length + '/' + snap.cap));
   const maybe = snap.dispatchable.uncertain.length;
   pills.appendChild(el('span', 'pill', '可派 ' + snap.dispatchable.ok.length + (maybe ? '（' + maybe + ' 缺 Touches 不派）' : '') + Object.entries(snap.paused_agents || {}).map(([a, t]) => '（' + (a === '*' ? '全部' : a) + ' 停派到 ' + new Date(t * 1000).toTimeString().slice(0, 5) + '：用量上限）').join('')));
-  pills.appendChild(el('span', 'pill' + (snap.decider_inbox.length ? ' amber' : ''), '等你裁 ' + snap.decider_inbox.length));
-  if ((snap.decider_loop.in_flight || []).length) pills.appendChild(el('span', 'pill', '裁決中 ' + snap.decider_loop.in_flight.length));
-  const latest = snap.decider_loop.turns[0];
+  pills.appendChild(el('span', 'pill' + (snap.waiting_on_user.length ? ' amber' : ''), '等使用者 ' + snap.waiting_on_user.length));
+  const decidingCount = (snap.decider_loop.in_flight || []).length;
   const deciderText = snap.decider_loop.running
-    ? '裁決 ' + (latest ? latest.agent : (snap.decider_loop.agent || '—')) + (latest ? ' · ' + ago(latest.time) : '')
+    ? (decidingCount ? '裁決 loop：處理中 ' + decidingCount : '裁決 loop：閒置')
     : '裁決 loop 停了';
   pills.appendChild(el('span', 'pill' + (snap.decider_loop.running ? '' : ' red'), deciderText));
   const overLimit = (snap.sessions || []).filter(s => s.tokens !== null && s.tokens >= snap.context_clear_tokens).length;

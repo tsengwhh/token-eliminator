@@ -129,6 +129,7 @@ tools/internal/watcher_standdown.py
 # --- 散文（協定的另一半，而它不是附屬品）---
 # 工具擋得住「做不到」，擋不住「做得差」。這些文件是後者唯一的載體。
 docs/agents/
+# Core migration prompt is shipped by the docs/agents/ entry.
 # `legacy/` 是上游自己的封存歷史（PULL 時代的文件），不是給消費者的規格——
 # 消費者從來沒有跑過那個機制。**已裁決（使用者，2026-08-17）：一定沒有推送必要**
 # （session-workflow/issues/108 Q2、issues/109）。留在這裡當歷史，不投放。

@@ -620,11 +620,11 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
 
             def finish(rc, stdout, stderr, wall, line=line, ticket=ticket, retry=retry,
                        fingerprint=fingerprint, attempted_at=attempted_at, process_change=process_change):
-                record_close(ticket, rc, wall)
                 if rc == 3:
                     print(f'關票 {ticket}：可重試（主樹不乾淨或尚未 verified），下一輪再試', flush=True)
                     processed.discard(line)
                     return
+                record_close(ticket, rc, wall)
                 if rc != 0:
                     failed_closes[line] = (fingerprint, attempted_at)
                     if retry:

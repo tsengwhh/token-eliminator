@@ -4,7 +4,7 @@
 
 materialize <upstream> <sha>   unpack the MANIFEST file set of <sha> into the version dir
 lock-read <repo>               print the two lines of the repo's lock file
-lock-write <repo> <sha> <upstream>
+lock-write <repo> <sha> <upstream> [<trigger>]
 gc                             drop version dirs nobody points at or uses
 
 The version dir is only a `git archive` cache: a missing one is re-unpacked.
@@ -13,6 +13,7 @@ exit: 0 ok, 2 bad arguments, 3 no lock file, 1 other failure.
 from __future__ import annotations
 
 import fcntl
+from datetime import datetime, timezone
 import os
 import shutil
 import subprocess
@@ -140,15 +141,21 @@ def lock_read(repo: str | Path) -> str | None:
     return None
 
 
-def lock_write(repo: str, sha: str, upstream: str) -> None:
+def lock_write(repo: str, sha: str, upstream: str, trigger: str = 'install.sh') -> None:
     p = lock_path(repo)
     if p is None:
         raise RuntimeError(f'not a git repo: {repo}')
     p.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=p.parent, prefix='.version.')
-    with os.fdopen(fd, 'w') as f:
-        f.write(f'{sha}\n# 上游：{upstream}\n')
-    os.replace(tmp, p)
+    with _Lock(p.parent / '.version.lock'):
+        old = lock_read(repo)
+        old_sha = old.splitlines()[0].strip() if old and old.splitlines() else '-'
+        fd, tmp = tempfile.mkstemp(dir=p.parent, prefix='.version.')
+        with os.fdopen(fd, 'w') as f:
+            f.write(f'{sha}\n# 上游：{upstream}\n')
+        os.replace(tmp, p)
+        if old_sha != sha:  # record-version-switch
+            with (p.parent / 'version-history').open('a') as history:
+                history.write(f'{datetime.now(timezone.utc).isoformat()}\t{old_sha}\t{sha}\t{trigger}\n')
     root = data_root()
     with _Lock(root / '.lock'):
         cons = root / 'consumers'
@@ -226,7 +233,7 @@ def main(argv: list[str]) -> int:
                 print(f'no lock file for {args[0]}', file=sys.stderr)
                 return 3
             sys.stdout.write(text)
-        elif cmd == 'lock-write' and len(args) == 3:
+        elif cmd == 'lock-write' and len(args) in (3, 4):
             lock_write(*args)
         elif cmd == 'gc' and not args:
             for name in gc():

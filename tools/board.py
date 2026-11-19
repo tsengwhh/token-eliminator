@@ -841,6 +841,24 @@ def cap_hit_note(run: PushRun) -> str | None:
 
 
 
+def core_version_lines(repo: Path, *, now: float) -> list[str]:
+    """Show the consumer's latest core switch, including recent-change notice."""
+    from protocol_core import lock_path
+    path = lock_path(repo)
+    if path is None:
+        return []
+    try:
+        rows = path.with_name('version-history').read_text().splitlines()  # read-version-history
+        if not rows:
+            return []
+        timestamp, old, new, trigger = rows[-1].split('\t')
+        age = now - datetime.fromisoformat(timestamp).timestamp()
+    except (OSError, ValueError):
+        return []
+    notice = '⚠ 24 小時內換版；' if 0 <= age < 24 * 3600 else ''
+    return [f'core 最近換版：{notice}{timestamp}  {old} → {new}（{trigger}）']
+
+
 def trunk_lines(repo: Path = REPO, *, now: float, runtime: Path | None = None,
                 state: Path | None = None) -> list[str]:
     """`session-workflow/issues/227`: the post-merge verifier at a glance --
@@ -1072,8 +1090,17 @@ def _summary_parts(snap: dict) -> list[tuple[str, str]]:
     for agent, until in (snap.get('paused_agents') or {}).items():
         who = '全部' if agent == '*' else agent
         can += f"（{who} 停派到 {time.strftime('%H:%M', time.localtime(until))}：用量上限）"
+    loop = snap['decider_loop']
+    deciding = len(loop.get('in_flight', []))
+    if not loop['running']:
+        loop_text = '裁決 loop 停了'
+    elif deciding:
+        loop_text = f'裁決 loop：處理中 {deciding}'
+    else:
+        loop_text = '裁決 loop：閒置'
     return [('trunk', head), ('在跑', running), ('可派', can),
-            ('等你裁', f"等你裁 {len(snap['decider_inbox'])}"),
+            ('等使用者', f"等使用者 {len(snap['waiting_on_user'])}"),
+            ('裁決 loop', loop_text),
             ('未併回', f"未併回 {snap['unmerged_branches']}")]
 
 
@@ -1141,9 +1168,6 @@ def render_pretty(snap: dict) -> list[str]:
     if dispatchable['blocked_by_red']:
         rows.insert(0, ['trunk 紅', '只派票頭有 Red: 的票', ''])
     out += ['', '現在可以派', *_table(['分類', '票', '指令'], rows)]
-    out += ['', '等你裁', *_table(['票', '狀態'],
-                                   [[e['ticket'], board_status(e['status'])]
-                                    for e in snap['decider_inbox']])]
     out += ['', 'trunk', *_table(
         ['verified', 'master', '落後', 'culprit'],
         [[(trunk['verified'] or '—')[:12], (trunk['master'] or '—')[:12],
@@ -1234,6 +1258,8 @@ def main() -> int:
     if args.json:
         print(json.dumps(snap, ensure_ascii=False, indent=2))
         return 0
+    for line in core_version_lines(REPO, now=now):
+        print(line)
     isatty = sys.stdout.isatty()
     if choose_view(pretty=args.pretty, plain=args.plain, isatty=isatty) == 'pretty':
         print('\n'.join(render_pretty(snap)))

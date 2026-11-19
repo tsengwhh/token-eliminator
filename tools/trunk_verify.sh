@@ -278,6 +278,43 @@ green_at() {
     return "$rc"
 }
 
+# `issues/548`: re-run only named pytest nodes. node_prefix sets NODE_PREFIX
+# (the `trunk_flake_rerun` command, same default as confirm_flake) and fails
+# when it is `off` or unreadable; run_nodes returns the raw exit code.
+node_prefix() {
+    local prefix='' py
+    if [ -f "$PROTOCOL_CORE_ROOT/tools/lib/protocol_config.py" ]; then
+        prefix="$(PROTOCOL_REPO_ROOT="$REPO" python3 "$PROTOCOL_CORE_ROOT/tools/lib/protocol_config.py" get trunk_flake_rerun)" || return 1
+    fi
+    [ "$prefix" != off ] || return 1
+    py="$TREE/.venv/bin/python"
+    [ -x "$py" ] || py=python3
+    NODE_PREFIX="${prefix:-env -u PYTEST_ADDOPTS $py -m pytest -q -p no:xdist}"
+}
+
+run_nodes() {  # run_nodes <sha> <output> <node>...
+    local sha="$1" output="$2" quoted rc
+    shift 2
+    printf -v quoted ' %q' "$@"
+    prepare_tree "$sha" || return 125
+    PROTOCOL_REPO_ROOT="$TREE" PROTOCOL_CORE_ROOT="$(candidate_core)" timeout 600 bash -c 'cd "$1" && exec bash -c "$2"' bash "$TREE" "$NODE_PREFIX$quoted" > "$output" 2>&1 &
+    VERIFY_PID=$!
+    wait "$VERIFY_PID"
+    rc=$?
+    VERIFY_PID=''
+    cat "$output" >&2
+    return "$rc"
+}
+
+# pytest 4/5: node missing / nothing collected -- that commit lacks the test yet.
+nodes_green_at() {  # nodes_green_at <sha>  (uses BISECT_NODES)
+    local rc=0
+    run_nodes "$1" "$LOCK_DIR/rerun-output" "${BISECT_NODES[@]}" || rc=$?
+    [ "$rc" -eq 0 ] || [ "$rc" -eq 4 ] || [ "$rc" -eq 5 ]
+}
+
+BISECT_NODES=()
+
 # Bisect over the first-parent candidates (oldest first). The newest one is
 # known red; find the first red. Sets the caller's CULPRIT (no subshell, so
 # signals can interrupt wait and the active verification PID stays visible).
@@ -287,7 +324,8 @@ bisect_first_red() {  # bisect_first_red <sha>...
     while [ "$lo" -lt "$hi" ]; do
         mid=$(( (lo + hi) / 2 ))
         BISECT_STEP=$(( BISECT_STEP + 1 ))
-        if green_at "${C[$mid]}"; then
+        if { [ "${#BISECT_NODES[@]}" -gt 0 ] && nodes_green_at "${C[$mid]}"; } \
+            || { [ "${#BISECT_NODES[@]}" -eq 0 ] && green_at "${C[$mid]}"; }; then
             lo=$(( mid + 1 ))
         else
             hi=$mid
@@ -299,30 +337,16 @@ bisect_first_red() {  # bisect_first_red <sha>...
 # Confirm only a small pytest failure set at the pinned tip. Other failures
 # retain the existing red/bisect path; the full suite is never rerun here.
 confirm_flake() {  # confirm_flake <tip>
-    local prefix='' quoted node attempt count stamp joined py
+    local node attempt count stamp joined
     local -a nodes
     mapfile -t nodes < <(awk '/^FAILED / { name = substr($0, 8); sub(/ - .*/, "", name); print name }' \
         "$LOCK_DIR/tip-output")
     # `issues/505`: up to 20 -- a niced suite can lose a handful of time-bound
     # tests to load at once; the rerun below is what tells them from real reds.
     [ "${#nodes[@]}" -ge 1 ] && [ "${#nodes[@]}" -le 20 ] || return 1
-    if [ -f "$PROTOCOL_CORE_ROOT/tools/lib/protocol_config.py" ]; then
-        prefix="$(PROTOCOL_REPO_ROOT="$REPO" python3 "$PROTOCOL_CORE_ROOT/tools/lib/protocol_config.py" get trunk_flake_rerun)" || return 1
-    fi
-    [ "$prefix" != off ] || return 1
-    py="$TREE/.venv/bin/python"
-    [ -x "$py" ] || py=python3
-    prefix="${prefix:-env -u PYTEST_ADDOPTS $py -m pytest -q -p no:xdist}"
-    printf -v quoted ' %q' "${nodes[@]}"
+    node_prefix || return 1
     for attempt in 1 2 3; do
-        prepare_tree "$1" || return 1
-        PROTOCOL_REPO_ROOT="$TREE" PROTOCOL_CORE_ROOT="$(candidate_core)" timeout 600 bash -c 'cd "$1" && exec bash -c "$2"' bash "$TREE" "$prefix$quoted" > "$LOCK_DIR/rerun-output" 2>&1 &
-        VERIFY_PID=$!
-        wait "$VERIFY_PID"
-        local rc=$?
-        VERIFY_PID=''
-        cat "$LOCK_DIR/rerun-output" >&2
-        [ "$rc" -eq 0 ] || return 1
+        run_nodes "$1" "$LOCK_DIR/rerun-output" "${nodes[@]}" || return 1
     done
     joined="$(IFS=,; printf '%s' "${nodes[*]}")"
     printf 'trunk flake：%s 條單跑 3 次皆綠，視為綠（%s）\n' "${#nodes[@]}" "$joined"
@@ -369,6 +393,28 @@ if [ -f "$RED_FILE" ]; then
     LAST_RED_TIP="$(cut -f2 "$RED_FILE" | head -n1)"
 fi
 
+# `issues/548`: a known red whose 1-20 nodes are still red at the new tip is the
+# same red -- no full suite. Returns 0 (and records it) only in that case.
+known_red_still_red() {  # known_red_still_red <tip> <ver>
+    local tip="$1" known nodes_n
+    local -a nodes
+    [ "$ROUND_KIND" = full ] && [ -f "$RED_FILE" ] && [ -f "$STATE_DIR/red-nodes" ] || return 1
+    mapfile -t nodes < "$STATE_DIR/red-nodes"
+    nodes_n="${#nodes[@]}"
+    [ "$nodes_n" -ge 1 ] && [ "$nodes_n" -le 20 ] || return 1
+    known="$(cut -f1 "$RED_FILE" | head -n1)"
+    [ -n "$known" ] && git -C "$REPO" merge-base --is-ancestor "$known" "$tip" 2>/dev/null || return 1
+    node_prefix || return 1
+    BISECT_NODES=("${nodes[@]}")
+    if nodes_green_at "$tip"; then BISECT_NODES=(); return 1; fi
+    BISECT_NODES=()
+    printf '%s\t%s\t%s\t%s\n' "$known" "$tip" "$(date -Is)" "$(cut -f4 "$RED_FILE" | head -n1)" > "$RED_FILE"
+    printf '%s\t%s\t%s\t%s\t%s\n' "$(date -Is)" "$known" "$tip" "$nodes_n" \
+        "$(git -C "$REPO" log -1 --format=%s "$known")" >> "$STATE_DIR/red-history.tsv"
+    LAST_RED_TIP="$tip"
+    printf 'trunk red（沿用 culprit %s：紅的 %d 條在新 tip 仍紅，不跑全套）\n' "${known:0:12}" "$nodes_n"
+}
+
 # One round. Returns 0 caught up/green, 1 red, 6 CAS lost.
 round() {
     local TIP VER OLD NEW
@@ -391,6 +437,10 @@ round() {
             printf '驗證 %s（文件輪：只跑 reads_repo_docs）…\n' "${TIP:0:12}"
         else
             printf '驗證 %s（verified=%s）…\n' "${TIP:0:12}" "${VER:0:12}"
+        fi
+
+        if known_red_still_red "$TIP" "$VER"; then
+            return 1
         fi
 
         if green_at "$TIP" "$LOCK_DIR/tip-output" || confirm_flake "$TIP"; then
@@ -442,10 +492,23 @@ round() {
         fi
         [ "${#CANDS[@]}" -gt 0 ] || CANDS=("$TIP")
         local CULPRIT SUBJECT
+        local -a NODES
         if [ -n "$KNOWN" ]; then
             CULPRIT="$KNOWN"
         else
+            BISECT_NODES=()
+            mapfile -t NODES < "$STATE_DIR/red-nodes.tmp"
+            if [ "${#NODES[@]}" -ge 1 ] && [ "${#NODES[@]}" -le 20 ] && node_prefix; then
+                BISECT_NODES=("${NODES[@]}")
+                if nodes_green_at "$TIP"; then
+                    BISECT_NODES=()
+                    printf '紅的節點單跑不紅，二分改跑全套\n'
+                else
+                    printf '二分只跑紅的 %d 條節點\n' "${#NODES[@]}"
+                fi
+            fi
             bisect_first_red "${CANDS[@]}"
+            BISECT_NODES=()
         fi
         SUBJECT="$(git -C "$REPO" log -1 --format=%s "$CULPRIT")"
         local ENV_NOTE=''

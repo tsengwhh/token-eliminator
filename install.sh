@@ -26,6 +26,9 @@ while [ $# -gt 0 ]; do
     esac
 done
 
+# A preview must not create import caches in the source or consumer.
+[ "$DRY_RUN" -eq 1 ] && export PYTHONDONTWRITEBYTECODE=1
+
 [ -n "$TARGET" ] || die "用法：$0 <消費者 repo 的路徑> [--dry-run]"
 [ -d "$TARGET" ] || die "找不到目錄：$TARGET"
 TARGET="$(cd "$TARGET" && pwd)"
@@ -150,6 +153,26 @@ try:
 except subprocess.CalledProcessError:
     files = None
 removals = []
+retained = []
+mounted_links = 0
+skipped_directories = set()
+core = (target / '.protocol').resolve()
+# Report current paths too, without expanding the set eligible for removal.
+current = ship_set(str(here), 'HEAD')
+for rel in sorted(set(files or []) | set(current)):
+    path = target / rel
+    linked_parent = next((p for p in path.parents
+                          if p != target and target in p.parents and p.is_symlink()), None)
+    if linked_parent is not None:
+        skipped_directories.add(str(linked_parent.relative_to(target)))
+        continue
+    if not path.exists() and not path.is_symlink():
+        continue
+    if path.is_symlink() and path.resolve().is_relative_to(core):  # classify-mounted-symlink
+        mounted_links += 1
+        continue
+    if files is None or rel not in files:
+        retained.append(f'掛載裡已有同路徑的協定檔，消費者這份沒動：{rel}')
 if files is None:
     print('上次投放的版本不明，不刪任何東西：' + sys.argv[5])
 else:
@@ -165,7 +188,16 @@ else:
         if same:  # preserve-local-changes
             removals.append(rel)
         else:
-            print(f'與上次投放不同，沒有刪：{rel}')
+            if not (path.is_symlink() and path.resolve().is_relative_to(core)):
+                retained.append(f'與上次投放不同，沒有刪：{rel}')
+if retained or skipped_directories:
+    print('消費者保留：')
+    for message in retained:
+        print(message)
+    for rel in sorted(skipped_directories):
+        print(f'symlink 目錄，略過：{rel}')
+if mounted_links:
+    print(f'指向掛載的 symlink：{mounted_links} 個（預期狀態，略過）')
 report_consumer_references(here, target, removals)  # report-before-removal
 if files is not None:
     parents = set()
@@ -176,9 +208,9 @@ if files is not None:
             path.unlink()
             parents.update(p for p in path.parents if p != target and target in p.parents)
     version = target / 'tools/.protocol-version'  # mount-literal: 舊版本鎖的實體位置
-    if version.is_file() and not dry:
-        version.unlink()
-        parents.add(version.parent)
+    if version.is_file():
+        print(f'{"[dry-run] 會移除" if dry else "已移除"}舊版本鎖：tools/.protocol-version')  # mount-literal: 舊版本鎖的歷史位置
+        # Keep the legacy pin readable until lock-write records the switch.
     if not dry:
         for directory in sorted(parents, key=lambda p: len(p.parts), reverse=True):
             try:
@@ -227,7 +259,11 @@ if [ "$DRY_RUN" -eq 0 ]; then
         die '無法原子替換 .protocol'
     fi
     rmdir "$MOUNT_TMP"
-    python3 "$CORE_TOOL" lock-write "$TARGET" "$UPSTREAM_SHA" "$HERE" || die '無法寫入版本鎖'
+    python3 "$CORE_TOOL" lock-write "$TARGET" "$UPSTREAM_SHA" "$HERE" "${PROTOCOL_INSTALL_TRIGGER:-install.sh}" || die '無法寫入版本鎖'
+    if [ -f "$TARGET/tools/.protocol-version" ]; then
+        rm "$TARGET/tools/.protocol-version" || die '無法移除舊版本鎖'
+        rmdir "$TARGET/tools" 2>/dev/null || :
+    fi
 fi
 
 # ---- skill 連結（issues/323）-------------------------------------------------
@@ -547,7 +583,9 @@ if git -C "$TARGET" show-ref --verify --quiet refs/heads/verified; then
 else
     printf '  ✗ verified：./.protocol/tools/trunk_verify.sh --once（綠了才建立），接著 ./.protocol/tools/services.sh start\n'
 fi
-if [ -f "$TARGET/.protocol/tools/lib/protocol_config.py" ] && BOOTSTRAP_LINKS="$(PROTOCOL_REPO_ROOT="$TARGET" python3 "$TARGET/.protocol/tools/lib/protocol_config.py" get worktree_links 2>/dev/null)"; then
+BOOTSTRAP_CONFIG="$TARGET/.protocol/tools/lib/protocol_config.py"
+[ "$DRY_RUN" -eq 1 ] && BOOTSTRAP_CONFIG="$HERE/tools/lib/protocol_config.py"
+if [ -f "$BOOTSTRAP_CONFIG" ] && BOOTSTRAP_LINKS="$(PROTOCOL_REPO_ROOT="$TARGET" python3 "$BOOTSTRAP_CONFIG" get worktree_links 2>/dev/null)"; then
     if [ -z "$BOOTSTRAP_LINKS" ]; then
         BOOTSTRAP_LINKS=$'.venv\tmake verify 第一步就會死在 `.venv/bin/python: not found`（Makefile 用相對路徑）\nfrontend/node_modules\t前端那一半跑不起來，於是 make verify 只有後端有效'
     fi

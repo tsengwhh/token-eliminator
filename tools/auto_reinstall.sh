@@ -66,7 +66,7 @@ if [ -n "$REASON" ]; then
 fi
 
 
-if ! OUT="$("$UPSTREAM/install.sh" "$REPO" 2>&1)"; then
+if ! OUT="$(PROTOCOL_INSTALL_TRIGGER=auto_reinstall "$UPSTREAM/install.sh" "$REPO" 2>&1)"; then
     printf '%s\n' "$OUT"
     printf 'install.sh 失敗，沒有 commit；主樹現在是什麼狀態就是什麼狀態，沒有還原。\n' >&2
     exit 1

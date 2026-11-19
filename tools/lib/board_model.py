@@ -2124,6 +2124,8 @@ def snapshot(*, repo: Path = REPO, now: float, runtime: Path | None = None,
         'decider_inbox': [{'ticket': t.full_path, 'status': t.status}
                           for t in tickets
                           if t.owner == 'decider' and t.status in _INBOX_STATUSES],
+        'waiting_on_user': [{'ticket': t.full_path, 'status': t.status}
+                            for t in tickets if t.status == 'ready-for-human'],
         'open_tickets': sum(1 for t in tickets if t.status not in CLOSED),
         'open': [{'status': labels[t.rel], 'stage': t.stage_text, 'owner': t.owner_text,
                   'age': t.age, 'ticket': t.rel, 'title': t.title,
