@@ -1,6 +1,6 @@
 ---
 name: trunk-pause
-description: 主動暫停 trunk 驗證者——trunk 紅著、驗證者還在跑答案已知的驗證（二分、驗仍含 culprit 的新 tip）佔資源並拖慢修紅票的整合；要修的東西是驗證者自己依賴的（trunk_verify.sh、.protocol 掛載、trunk-verify 工作樹、verified、state 目錄）；或驗證者本身異常時用。判斷該不該停、停的同時排好自動重啟、做完立刻重啟。
+description: 主動暫停 trunk 驗證者——trunk 紅著、驗證者還在用全套跑答案已知的驗證（二分、驗仍含 culprit 的新 tip）佔資源並拖慢修紅票的整合；要修的東西是驗證者自己依賴的（trunk_verify.sh、.protocol 掛載、trunk-verify 工作樹、verified、state 目錄）；或驗證者本身異常時用。判斷該不該停、停的同時排好自動重啟、做完立刻重啟。
 ---
 
 # 暫停 trunk 驗證者
@@ -14,12 +14,14 @@ description: 主動暫停 trunk 驗證者——trunk 紅著、驗證者還在跑
 
 ## 該停：下列任一條成立
 
-1. **紅燈已經有人接，驗證者還在跑答案已知的驗證。**
+1. **紅燈已經有人接，驗證者還在用全套跑答案已知的驗證。**
    有人接＝red 檔存在且有未結票的 `Red:` 對得上，或人已在 master 上單跑重現並開了 `Red:` 票。
    答案已知＝它在重複二分已確認的 culprit，或已有量測證明目前 tip 仍是同一組失敗。
    新 tip 尚未驗完時，僅含 culprit 不足以判定答案已知：它也可能已含修復。正常 tip 驗證保留；
    驗完後沿用 culprit 的條件與行為見 [`integration.md`](../../integration.md)〈master 紅了〉。
-   每一輪是一次全套，而且持有讓路互斥鎖，修紅票的整合要排在它後面（`INTEGRATE_YIELD_WAIT`，預設 300 秒）。
+   紅的節點 1–20 條時，驗證者自己只單跑那幾條（log 印 `二分只跑紅的 N 條節點` 或 `沿用 culprit …不跑全套`），負載小，不構成停機理由；
+   log 顯示走全套（`二分改跑全套`、節點超過 20 條、`trunk_flake_rerun` 設 `off`）時這一條才成立。
+   全套每一步都要先排讓路互斥鎖，修紅票的整合可能要等它（`INTEGRATE_YIELD_WAIT`，預設 300 秒）。
    **red 檔要等二分結束才會寫。** 二分還沒跑完就停，就不會有 red 檔，派工器也就不會限制「只派 `Red:` 票」。
    所以二分還沒跑完時，只有 culprit 已經人工確認、`Red:` 票已提交，而且看板「現在可以派」裡沒有非 `Red:` 的票會被誤派，才可以停。
 2. **要修的東西是驗證者自己依賴的。** 例如 `trunk_verify.sh`、`repo_lock_scope.sh`（它只在一輪結束時重讀），

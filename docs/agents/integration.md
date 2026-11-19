@@ -14,6 +14,7 @@ PUSH 棒的提示詞、`stop_gate.sh`、`subagent_brief.sh` 指向的都是這�
 `decider_loop` 不論 trunk 紅綠都讀取告警，以 node id 與累積次數為鍵排 `flake-` 回合，依 [trunk-red skill](skills/trunk-red/SKILL.md) 開票或更新既有未結票。
 回合實際 exit 0 才把鍵寫入同一 verifier state 目錄的 `flake-alerts.handled`，重啟後也不重派；無可用 agent、啟動失敗或非零退出都保留到下一輪重試。同節點有新的累積次數會再排回合。
 沒有 `FAILED ` 節點、超過 20 條、關閉確認或任一次單跑非 0，仍走原本的紅燈與 bisect 路徑。
+bisect 時，若紅的節點 1–20 條、在 tip 單跑仍紅，二分每一步只單跑這些節點（exit 4／5——那個 commit 還沒有這條測試——算綠），log 印 `二分只跑紅的 N 條節點`；單跑不紅（失敗依賴全套的交互作用）就印 `紅的節點單跑不紅，二分改跑全套`，照全套二分。
 單跑指令前綴與關閉方式見 [`protocol-config.md`](protocol-config.md) 的 `trunk_flake_rerun`。
 **`master` 是樂觀主線（可以暫時是紅的），`verified` 是最後一個驗證通過（含確認為 flake）的 commit。**
 
@@ -140,5 +141,5 @@ trunk 開一輪之前會先等 1 分鐘平均負載降到核心數的 75% 以下
 （附上 culprit commit、發 Telegram，`verified` 停在最後一個綠的 commit）。
 
 - **裁決端收到紅燈**：開一張票指名 culprit，票頭要有 `Red: <culprit 前 7 碼>`（看板與派工器只認這個，內文提到不算；紅的期間只派有 `Red:` 的票）。要修還是 revert，由那張票決定。**各棒不要自己去修別人的紅。**
-- **紅燈期間 master 前進**：tip 的失敗集合沒有超出上次，就沿用 culprit、不重新二分、不重發通知；出現新的失敗才重新二分（issues/472）。
+- **紅燈期間 master 前進**：紅的節點 1–20 條、culprit 仍是新 tip 的祖先時，先在新 tip 單跑那幾條：仍紅就沿用 culprit、**不跑全套**、不重發通知（log 印 `沿用 culprit …不跑全套`）；轉綠才跑全套。全套紅了，失敗集合沒有超出上次就沿用 culprit、不重新二分；出現新的失敗才重新二分（issues/472）。代價：紅燈期間別的 commit 帶進的新紅，要等原本紅的節點轉綠、那次全套才會發現。
 - 裁決端自己往 master 提交的東西，同樣要走 `--post-merge` 跑覆蓋測試；全套交給驗證者。
