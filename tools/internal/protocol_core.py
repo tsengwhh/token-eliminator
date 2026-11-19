@@ -50,6 +50,45 @@ def ship_set(upstream: str, sha: str) -> list[str]:
     return sorted({p for p in out if not excluded(p)})
 
 
+# These names identify a file's role rather than a particular protocol tool.
+GENERIC_BASENAMES = {'__init__.py', '__main__.py', 'README', 'README.md',
+                     'README.rst', 'LICENSE', 'LICENSE.md', '.gitignore', '.gitkeep'}
+
+
+def report_consumer_references(upstream: Path, target: Path, removed: list[str]) -> None:
+    """Report migration hazards before deleting any proven old ship-set file."""
+    retired = set(removed)
+    tracked = _git(target, 'ls-files', '-z').split('\0')
+    consumers = [rel for rel in tracked if rel and rel not in retired
+                 and not rel.startswith(('.scratch/', 'docs/plans/', 'docs/report/'))]
+    needles = {(rel if Path(rel).name in GENERIC_BASENAMES else Path(rel).name,
+                Path(rel).name) for rel in removed}
+    references = []
+    for rel in consumers:
+        path = target / rel
+        # Do not read through consumer symlinks (including directory symlinks).
+        if any(p.is_symlink() for p in (path, *path.parents) if p != target and target in p.parents):
+            continue
+        if not path.is_file():
+            continue
+        data = path.read_bytes()
+        if b'\0' in data:
+            continue
+        for line_no, line in enumerate(data.decode('utf-8', errors='replace').splitlines(), 1):
+            for needle, basename in sorted(needles):
+                if needle in line:  # match-retired-reference
+                    references.append(f'{rel}:{line_no}  {basename}')
+    if references:
+        print('移除後會失效的引用：')
+        print('\n'.join('  ' + entry for entry in references))
+    upstream_tests = {Path(rel).name for rel in _git(upstream, 'ls-files', '-z', '--', 'tests/').split('\0') if rel}
+    duplicates = [rel for rel in consumers if rel.startswith('tests/')
+                  and Path(rel).name in upstream_tests]
+    if duplicates:  # report-test-copies
+        print('可能殘留的協定測試複本：')
+        print('\n'.join('  ' + rel for rel in duplicates))
+
+
 class _Lock:
     def __init__(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)

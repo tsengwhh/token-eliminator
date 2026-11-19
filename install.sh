@@ -141,7 +141,7 @@ import subprocess
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(sys.argv[1]) / 'tools' / 'internal'))
-from protocol_core import ship_set
+from protocol_core import report_consumer_references, ship_set
 here, target = Path(sys.argv[1]), Path(sys.argv[2])
 dry = sys.argv[3] == '1'
 old = sys.argv[5].splitlines()[0] if sys.argv[4] == '0' and sys.argv[5] else ''
@@ -149,10 +149,10 @@ try:
     files = ship_set(str(here), old) if old else None
 except subprocess.CalledProcessError:
     files = None
+removals = []
 if files is None:
     print('上次投放的版本不明，不刪任何東西：' + sys.argv[5])
 else:
-    parents = set()
     for rel in files:  # migrate-old-ship-set
         path = target / rel
         # Never follow a consumer-owned directory symlink while cleaning.
@@ -163,12 +163,18 @@ else:
         blob = subprocess.run(['git', '-C', str(here), 'show', f'{old}:{rel}'], capture_output=True)
         same = path.is_file() and not path.is_symlink() and blob.returncode == 0 and path.read_bytes() == blob.stdout
         if same:  # preserve-local-changes
-            print(f'{"[dry-run] 會移除" if dry else "已移除"}舊投放：{rel}')
-            if not dry:
-                path.unlink()
-                parents.update(p for p in path.parents if p != target and target in p.parents)
+            removals.append(rel)
         else:
             print(f'與上次投放不同，沒有刪：{rel}')
+report_consumer_references(here, target, removals)  # report-before-removal
+if files is not None:
+    parents = set()
+    for rel in removals:
+        path = target / rel
+        print(f'{"[dry-run] 會移除" if dry else "已移除"}舊投放：{rel}')
+        if not dry:
+            path.unlink()
+            parents.update(p for p in path.parents if p != target and target in p.parents)
     version = target / 'tools/.protocol-version'  # mount-literal: 舊版本鎖的實體位置
     if version.is_file() and not dry:
         version.unlink()
