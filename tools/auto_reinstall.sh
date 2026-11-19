@@ -10,7 +10,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
 # 輸出契約：
 #   - `needs_reinstall.sh` 不是 exit 1（最新、或答不出來，含協定 repo 自己）
 #     → 什麼都不印、什麼都不做、exit 0。
-#   - exit 1 且兩個條件全過（沒有在飛的棒、棒的狀態目錄讀得到）
+#   - exit 1 且條件全過（沒有在飛的棒、棒的狀態目錄讀得到、上游 HEAD 已驗綠或沒有 verified ref）
 #     → 跑上游 `install.sh`，原本乾淨且留下變更才 commit，印「已自動更新協定到 <短 SHA>」及要人處理的提示。
 #   - 任一條件不過 → 印「協定落後上游」、那一行指令、再加一行哪個條件沒過；不裝。
 #   - `install.sh` 失敗 → 印它的輸出，不 commit，exit 非 0；不還原任何東西。
@@ -46,6 +46,18 @@ case $? in
     *) REASON="棒的狀態目錄讀不到，不能確認沒有棒在飛" ;;
 esac
 
+UPSTREAM_LINE="$("$PY" "$HERE/internal/protocol_core.py" lock-read "$REPO" | sed -n '2p')"
+UPSTREAM="${UPSTREAM_LINE#\# 上游：}"
+SHORT="$(git -C "$UPSTREAM" rev-parse --short HEAD)"
+
+if [ -z "$REASON" ] && VERIFIED="$(git -C "$UPSTREAM" rev-parse --verify refs/heads/verified 2>/dev/null)"; then
+    HEAD="$(git -C "$UPSTREAM" rev-parse HEAD)"
+    if [ "$HEAD" != "$VERIFIED" ]; then
+        VERIFIED_SHORT="$(git -C "$UPSTREAM" rev-parse --short refs/heads/verified)"
+        REASON="上游 HEAD 還沒驗綠（verified $VERIFIED_SHORT，HEAD $SHORT）"
+    fi
+fi
+
 if [ -n "$REASON" ]; then
     echo "協定落後上游："
     printf '%s\n' "$MSG"
@@ -53,9 +65,6 @@ if [ -n "$REASON" ]; then
     exit 0
 fi
 
-UPSTREAM_LINE="$("$PY" "$HERE/internal/protocol_core.py" lock-read "$REPO" | sed -n '2p')"
-UPSTREAM="${UPSTREAM_LINE#\# 上游：}"
-SHORT="$(git -C "$UPSTREAM" rev-parse --short HEAD)"
 
 if ! OUT="$("$UPSTREAM/install.sh" "$REPO" 2>&1)"; then
     printf '%s\n' "$OUT"
