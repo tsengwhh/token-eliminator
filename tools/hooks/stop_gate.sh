@@ -424,6 +424,7 @@ if [ -n "$MISSING" ]; then
     REASON="$REASON
 **背景監看沒掛上**，掛回去再結束（背景任務，不要用 shell 的 &）：
 $MISSING
+刻意不跑（例如預演、手動停機）：./.protocol/tools/services.sh stop（寫入停機標記，直到下一次 start 前閘門不再問）。
 沒掛上的那條線不會壞掉、也不會有人通知——通知只是不會到、全套測試只是沒人跑，而它們正是為了你不在電腦前的時候存在的。"
 fi
 if [ -n "$PENDING" ]; then
