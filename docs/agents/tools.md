@@ -58,6 +58,8 @@
 規則書、設定與操作文件引用協定檔案時，協定 repo 和消費者一律經由 `.protocol/`；
 從 repo 絕對路徑呼叫也用 `"$REPO"/.protocol/tools/<工具>`。引用消費者自己的實體路徑時，
 才在該行以 `mount-literal` 標記並說明理由。
+新增標記時，`tests/test_protocol_mount_paths.py` 的 `MOUNT_LITERAL_LIMIT` 改成加標記後實測的行數，不留空位；
+反向突變是把上限減 1，`test_mount_literal_exemptions_stay_within_limit` 應紅。
 
 修改已有的 `#: usage:` 標頭時，指令同樣使用掛載寫法，並同步 `CLAUDE.md` 中的完整用法；
 `.protocol/tools/internal/rulebook_drift.py` 逐字比對標頭，保留旗標與參數，不做路徑正規化。
