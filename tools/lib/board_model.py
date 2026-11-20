@@ -1839,7 +1839,8 @@ def _trunk_facts(repo: Path, *, now: float, runtime: Path | None,
                    'verifier_armed': False, 'verifier_pid': None,
                    'running_seconds': None, 'current_unreadable': False,
                    'red_tests': [], 'red_tip': None, 'red_handler': None,
-                   'red_ahead': None, 'expected_seconds': None, 'bisect_step': 0}
+                   'red_ahead': None, 'expected_seconds': None, 'bisect_step': 0,
+                   'round_kind': None}
     verified = git('rev-parse', '-q', '--verify', 'refs/heads/verified')
     if not verified:
         return facts
@@ -1853,16 +1854,19 @@ def _trunk_facts(repo: Path, *, now: float, runtime: Path | None,
         except OSError:
             return []
 
-    durations = []
-    for line in read_lines(state_dir / 'durations')[-5:]:
-        try:
-            value = float(line)
-            if 0 <= value < float('inf'):
-                durations.append(value)
-        except ValueError:
-            pass
-    if durations:
-        facts['expected_seconds'] = median(durations)
+    def estimate(kind: str) -> float | None:
+        # `issues/551`: the estimate comes from the same kind of round that runs.
+        durations = []
+        for line in read_lines(state_dir / ('durations-docs' if kind == 'docs' else 'durations'))[-5:]:
+            try:
+                value = float(line)
+                if 0 <= value < float('inf'):
+                    durations.append(value)
+            except ValueError:
+                pass
+        return median(durations) if durations else None
+
+    facts['expected_seconds'] = estimate('full')
     facts['state'] = 'green'
     facts['verified'] = verified
     facts['master'] = git('rev-parse', 'master')
@@ -1878,6 +1882,8 @@ def _trunk_facts(repo: Path, *, now: float, runtime: Path | None,
             fields = current.read_text().strip().split('\t')
             sha, started = fields[:2]
             facts['bisect_step'] = int(fields[2]) if len(fields) > 2 else 0
+            facts['round_kind'] = 'docs' if len(fields) > 3 and fields[3] == 'docs' else 'full'
+            facts['expected_seconds'] = estimate(facts['round_kind'])
             facts['running_sha'] = sha
             facts['running_seconds'] = max(0.0, now - int(started))
             facts['running_minutes'] = int(facts['running_seconds'] // 60)

@@ -259,7 +259,7 @@ green_at() {
     # dir, beside the lock: it means nothing once the lock is gone.
     local started rc output="${2:-$LOCK_DIR/verify-output}"
     started="$(date +%s)"
-    printf '%s\t%s\t%s\n' "$1" "$started" "${BISECT_STEP:-0}" > "$LOCK_DIR/current"
+    printf '%s\t%s\t%s\t%s\n' "$1" "$started" "${BISECT_STEP:-0}" "$ROUND_KIND" > "$LOCK_DIR/current"
     PROTOCOL_REPO_ROOT="$TREE" PROTOCOL_CORE_ROOT="$(candidate_core)" timeout "$LIMIT" bash -c 'cd "$1" && exec bash -c "$2"' bash "$TREE" "$ACTIVE_CMD" > "$output" 2>&1 &
     VERIFY_PID=$!
     wait "$VERIFY_PID"
@@ -268,13 +268,13 @@ green_at() {
     cat "$output" >&2
     rm -f "$LOCK_DIR/current"
     # `durations` is the full suite's estimate (the board's "about N seconds"):
-    # a documents round would drag it down.
-    if [ "$ROUND_KIND" = full ]; then
-        mkdir -p "$STATE_DIR"
-        printf '%s\n' "$(( $(date +%s) - started ))" >> "$STATE_DIR/durations"
-        tail -n 20 "$STATE_DIR/durations" > "$STATE_DIR/durations.tmp"
-        mv "$STATE_DIR/durations.tmp" "$STATE_DIR/durations"
-    fi
+    # a documents round would drag it down, so it keeps its own (`issues/551`).
+    local times=durations
+    [ "$ROUND_KIND" = full ] || times=durations-docs
+    mkdir -p "$STATE_DIR"
+    printf '%s\n' "$(( $(date +%s) - started ))" >> "$STATE_DIR/$times"
+    tail -n 20 "$STATE_DIR/$times" > "$STATE_DIR/$times.tmp"
+    mv "$STATE_DIR/$times.tmp" "$STATE_DIR/$times"
     return "$rc"
 }
 

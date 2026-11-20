@@ -632,7 +632,7 @@ function render(snap) {
     meter.setAttribute('aria-label', '驗證進度');
     if (expected > 0) meter.value = Math.min(100, elapsed / expected * 100);
     progress.appendChild(meter);
-    let label = '正在驗 ' + sha(trunk.running_sha) + '（已 ' + elapsed + ' 秒／'
+    let label = '正在驗 ' + sha(trunk.running_sha) + (trunk.round_kind === 'docs' ? '（文件輪）' : '') + '（已 ' + elapsed + ' 秒／'
       + (expected > 0 ? '約 ' + expected + ' 秒' : '預估不足') + '）';
     if (expected > 0 && elapsed > expected) label += ' 超過預估';
     if (trunk.bisect_step > 0) label += ' · 二分中，第 ' + trunk.bisect_step + ' 個 commit';

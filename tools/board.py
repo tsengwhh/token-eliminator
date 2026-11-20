@@ -898,7 +898,8 @@ def trunk_lines(repo: Path = REPO, *, now: float, runtime: Path | None = None,
         expected = facts['expected_seconds']
         elapsed = (f"{int(facts['running_seconds'])} 秒／約 {expected:g} 秒" if expected is not None
                    else duration_text(facts['running_seconds']))
-        lines.append(f"  正在驗 {facts['running_sha'][:12]}（已 {elapsed}）")
+        kind = '（文件輪）' if facts['round_kind'] == 'docs' else ''
+        lines.append(f"  正在驗 {facts['running_sha'][:12]}{kind}（已 {elapsed}）")
         if facts['bisect_step']:
             lines.append(f"  二分中，第 {facts['bisect_step']} 個 commit")
     elif facts['current_unreadable']:
