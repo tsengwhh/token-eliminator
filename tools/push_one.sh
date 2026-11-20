@@ -203,6 +203,18 @@ if [ -n "${CLAUDE_PUSH_HANDOFF:-}" ]; then
     # Body side: a refusal before the detach point reports its exit code.
     trap 'rc=$?; printf "%s\n" "exit $rc" > "$CLAUDE_PUSH_HANDOFF.tmp" && mv "$CLAUDE_PUSH_HANDOFF.tmp" "$CLAUDE_PUSH_HANDOFF"' EXIT
 fi
+# issues/533: a leg yields CPU to interactive sessions. The detach below starts the
+# body under `nice -n 10`; a driver child (the automatic chain's normal path) and
+# `--foreground` skip that detach, so lower this process's own priority by the same
+# 10 (capped at 19). Children inherit it. Only on the first leg: a chain
+# continuation `exec`s this script again and has already paid it.
+if [ "${CLAUDE_PUSH_DETACHED:-0}" != 1 ] && [ "$CHAIN_LEG" -le 1 ] && [ "$DRY_RUN" -eq 0 ] \
+        && { [ "${CLAUDE_PUSH_DRIVER_CHILD:-0}" = 1 ] || [ "$FOREGROUND" -eq 1 ]; }; then
+    _cur_nice="$(ps -o ni= -p $$ 2>/dev/null | tr -d ' ')"
+    case "$_cur_nice" in ''|*[!0-9-]*) _cur_nice=0 ;; esac
+    _new_nice=$(( _cur_nice + 10 )); [ "$_new_nice" -gt 19 ] && _new_nice=19
+    renice -n "$_new_nice" -p $$ >/dev/null 2>&1 || true
+fi
 if [ "${CLAUDE_PUSH_DETACHED:-0}" != 1 ] && [ "${CLAUDE_PUSH_DRIVER_CHILD:-0}" != 1 ] \
         && [ "$CHAIN_LEG" -le 1 ] && [ "$DRY_RUN" -eq 0 ] && [ "$FOREGROUND" -eq 0 ]; then
     mkdir -p "$STATE_DIR" || die "開不了狀態目錄：$STATE_DIR"
