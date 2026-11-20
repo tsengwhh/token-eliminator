@@ -138,6 +138,45 @@ def _is_pytest_without_target(tokens: list[str]) -> bool:
         return False
     return not any(_is_test_target(arg) for arg in _non_redirect_args(args))
 
+WORKERS_REASON = (
+    'PUSH 棒裡 pytest 的 -n 不可超過 nproc（auto／logical 也不行，數不出上界）。'
+    '見 dispatch skill〈壓力重現的負載上限〉（issues/533）。'
+)
+
+
+def _pytest_args(tokens: list[str]) -> list[str] | None:
+    if not tokens:
+        return None
+    head = Path(tokens[0]).name
+    if head in ('pytest', 'py.test'):
+        return tokens[1:]
+    if head.startswith('python') and '-m' in tokens[:-1] and \
+            Path(tokens[tokens.index('-m') + 1]).name == 'pytest':
+        return tokens[tokens.index('-m') + 2:]
+    return None
+
+
+def _workers_too_many(tokens: list[str]) -> bool:
+    """`-n N` / `-nN` / `--numprocesses N|=N` above cpu_count; non-numeric is refused."""
+    tokens = _strip_prefixes(tokens)
+    if Path(tokens[0]).name.endswith('integrate.sh') if tokens else False:
+        tokens = _strip_prefixes(tokens[tokens.index('--') + 1:]) if '--' in tokens else []
+    args = _pytest_args(tokens)
+    if args is None:
+        return False
+    limit = os.cpu_count() or 1
+    for index, arg in enumerate(args):
+        if arg in ('-n', '--numprocesses'):
+            value = args[index + 1] if index + 1 < len(args) else ''
+        elif arg.startswith('--numprocesses='):
+            value = arg.split('=', 1)[1]
+        elif re.match(r'^-n\S', arg):
+            value = arg[2:]
+        else:
+            continue
+        return not value.isdigit() or int(value) > limit
+    return False
+
 
 def _segment_denied(segment: str) -> bool:
     tokens = _strip_prefixes(_tokens(segment))
@@ -189,6 +228,8 @@ def evaluate(command: str, env: dict[str, str] | None = None) -> str | None:
         for segment in _pipe_segments(statement):
             if _segment_denied(segment):
                 return DENY_REASON
+            if _workers_too_many(_tokens(segment)):
+                return WORKERS_REASON
             if _self_matching_pgrep(_tokens(segment)):
                 return PGREP_REASON
     return None

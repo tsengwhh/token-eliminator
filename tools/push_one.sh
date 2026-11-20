@@ -211,7 +211,7 @@ if [ "${CLAUDE_PUSH_DETACHED:-0}" != 1 ] && [ "${CLAUDE_PUSH_DRIVER_CHILD:-0}" !
     RUN_LOG="$STATE_DIR/$RUN_KEY.out"
     HANDOFF="$STATE_DIR/$RUN_KEY.handoff"
     rm -f "$HANDOFF"
-    setsid -f env CLAUDE_PUSH_DETACHED=1 CLAUDE_PUSH_HANDOFF="$HANDOFF" \
+    setsid -f nice -n 10 env CLAUDE_PUSH_DETACHED=1 CLAUDE_PUSH_HANDOFF="$HANDOFF" \
         CLAUDE_PUSH_DETACHED_RUN_ID="$SHELL_RUN_ID" "$0" "${ORIG_ARGS[@]}" </dev/null >"$RUN_LOG" 2>&1 \
         || die "setsid 起不了脫離的本體"
     WAITED=0
