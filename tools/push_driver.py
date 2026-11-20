@@ -69,8 +69,12 @@ def _header(path: str) -> dict[str, str]:
 
 
 def _parse_header(text: str) -> dict[str, str]:
-    return {key: value.lower() for key, value in ticket_header.fields(text).items()
-                if key in {'Status', 'Owner', 'Stage', 'Bounces', 'Hits', 'Agent'}}
+    header = {key: value.lower() for key, value in ticket_header.fields(text).items()
+              if key in {'Status', 'Owner', 'Stage', 'Bounces', 'Hits', 'Agent'}}
+    after = board_model.header_value(text, 'After')
+    if after:
+        header['After'] = after
+    return header
 
 
 def _bounces(header: dict[str, str]) -> int:
@@ -549,11 +553,21 @@ def _leg_hit_limit_reached(ticket: str, stage: str, header: dict[str, str]) -> b
     return board_model.leg_hit_streak(ticket, stage) >= board_model.MAX_LEG_HITS
 
 
+def _waiting_on_after(rel: str, header: dict[str, str], *, repo: Path = REPO,
+                      tickets: list | None = None) -> str | None:
+    after = header.get('After', '')
+    if not after:
+        return None
+    if tickets is None:
+        tickets = _scan_tickets(repo)
+    return board_model.after_blocker(rel, tickets, after, repo=repo)
+
+
 def _dispatchable_unclaimed(items: list[tuple[str, str]], header_reader,
-                            route_ticket) -> list[tuple[str, str]]:
+                            route_ticket, *, repo: Path = REPO, tickets: list | None = None) -> list[tuple[str, str]]:
     """The filter `run_one` and `dispatch_ready` share (`issues/331`): skip a
-    ticket whose stage already bounced twice, route one at `MAX_LEG_HITS` to
-    the decider instead of dispatching it."""
+    ticket waiting on `After:` or bounced twice, and route one at
+    `MAX_LEG_HITS` to the decider."""
     dispatchable = []
     for item in items:
         ticket, stage = item
@@ -562,6 +576,8 @@ def _dispatchable_unclaimed(items: list[tuple[str, str]], header_reader,
             continue
         if _leg_hit_limit_reached(ticket, stage, header):
             route_ticket(ticket)
+            continue
+        if _waiting_on_after(ticket, header, repo=repo, tickets=tickets):
             continue
         dispatchable.append(item)
     return dispatchable
@@ -575,15 +591,17 @@ def run_one(records: list[board_model.PushRecord],
     # `candidates()` first: that leg already spent money and died before
     # routing, while an `unclaimed()` ticket has not started yet
     # (`issues/162`'s priority ordering).
-    if records:
-        record = records[0]
+    for record in records:
+        header = header_reader(record.ticket)
         # `session-workflow/issues/168`〈Decision〉: a candidate that has
         # already hit `MAX_LEG_HITS` in a row is not "died before routing
         # and needs rescuing" any more, it is "keeps dying" -- route it to
         # the decider instead of spending another leg on the same question.
-        if _leg_hit_limit_reached(record.ticket, record.stage, header_reader(record.ticket)):
+        if _leg_hit_limit_reached(record.ticket, record.stage, header):
             route_ticket(record.ticket)
             return 0
+        if _waiting_on_after(record.ticket, header):
+            continue
         command = [
             'bash', str(CORE / 'tools' / 'push_one.sh'),
             record.ticket, record.stage, '--agent', record.agent,
@@ -853,7 +871,8 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
     # `issues/377`: rescue dead, unrouted legs before starting fresh work.
     rescues = candidates(header_reader=header_of, push_runs=lambda: runs)
     rescue_tickets = {record.ticket for record in rescues}
-    ready_rows = {row.ticket.full_path: row for row in plan.rows}
+    ready_rows = {row.ticket.full_path: row for row in plan.rows
+                  if row.ticket.status == 'ready-for-agent'}
     busy = board_model._in_flight_ticket_paths(runs)
     busy_touches = [path for rel in busy for path in touches.declared(repo, rel)]
 
@@ -865,6 +884,8 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
             header = header_of(rel)
             if _leg_hit_limit_reached(rel, stage, header):  # issues/377 rescue limit
                 _route_to_decider(rel, repo=repo)
+                continue
+            if _waiting_on_after(rel, header, repo=repo, tickets=tickets):
                 continue
             if plan.red and not board_model.header_value(texts.get(rel, ''), 'Red'):
                 continue
@@ -910,7 +931,7 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
     items = [item for item in unclaimed(header_reader=header_of, tickets=sorted(texts),
                                         push_runs=lambda: runs)
              if header_of(item[0]).get('Status') == 'needs-review']
-    reviews = _dispatchable_unclaimed(items, header_of, _route_to_decider)
+    reviews = _dispatchable_unclaimed(items, header_of, _route_to_decider, repo=repo, tickets=tickets)
     rows = [row for row in plan.rows if row.ticket.full_path not in rescue_tickets]
     now = time.time()
     for rel, stage in _dispatch_queue(rows, reviews, texts):
@@ -1096,6 +1117,7 @@ def main() -> int:
     parser.add_argument('--list', action='store_true', help='print stale unrouted runs')
     parser.add_argument('--list-unclaimed', action='store_true',
                          help='print routed tickets nobody is dispatching')
+    parser.add_argument('--check-after', metavar='TICKET', help='exit 1 if a committed After dependency has not landed')
     parser.add_argument('--run-one', action='store_true', help='start at most one run')
     parser.add_argument('--dispatch-ready', action='store_true',
                        help='dispatch all ready-for-agent Owner:push tickets up to capacity')
@@ -1109,6 +1131,13 @@ def main() -> int:
                        help='seconds between dispatch rounds (default 60)')
     args = parser.parse_args()
 
+    if args.check_after:
+        waiting = _waiting_on_after(args.check_after, _header(args.check_after))
+        if waiting:
+            number = Path(waiting).name.split('-', 1)[0]
+            print(f'push_driver: {args.check_after} 等 {number} 落地', file=sys.stderr)
+            return 1
+        return 0
     if args.needs_watcher:
         return 0 if needs_watcher() else 1
     if args.watch:

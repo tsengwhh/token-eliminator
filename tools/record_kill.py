@@ -40,7 +40,8 @@ from pathlib import Path
 TOOLS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS))
 
-import board  # noqa: E402
+from protocol_roots import repo_root  # noqa: E402
+from push_state import push_state_dir  # noqa: E402
 import roster  # noqa: E402
 
 
@@ -94,7 +95,7 @@ def record_kill(run_id: str, reason: str, *, directory: Path | None = None) -> s
     and writes nothing -- when `run_id` cannot be found, already has a
     `finished` line, or its lock is still held by somebody.
     """
-    directory = directory or board.push_state_dir()
+    directory = directory or push_state_dir(repo_root())
     found = _find_started(directory, run_id)
     if found is None:
         raise RecordKillError(f'找不到 run={run_id} 的 started 行（{directory}）')

@@ -78,6 +78,7 @@ tools/internal/prune_push_sessions.py
 tools/prune_push_sessions.sh
 tools/push_driver.py
 tools/push_one.sh
+tools/lib/push_state.py
 tools/lib/codex_hooks.sh
 tools/internal/push_prompt_marker.txt
 tools/internal/decider_prompt_marker.txt

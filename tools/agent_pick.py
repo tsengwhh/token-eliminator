@@ -23,11 +23,12 @@ import sys
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import board_model
 import claude_quota
 import codex_quota
 from decider_select import SUPPORTED, quota_reason
 import protocol_config
+from protocol_roots import repo_root
+from push_state import push_state_dir
 
 
 def pick(records, quotas, weights, *, min_quota=protocol_config.DEFAULT_MIN_QUOTA_PERCENT) -> tuple[str | None, list[str]]:
@@ -56,7 +57,7 @@ def pick(records, quotas, weights, *, min_quota=protocol_config.DEFAULT_MIN_QUOT
 
 def history(directory=None):
     """Read every started leg, including repeated runs of the same stage."""
-    directory = directory if directory is not None else board_model.push_state_dir()
+    directory = directory if directory is not None else push_state_dir(repo_root())
     found = {}
     for path in directory.glob('*.record'):
         try:

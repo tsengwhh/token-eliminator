@@ -41,6 +41,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from ticket_header import block as _header_block, field as _header_value  # noqa: E402
 
+from push_state import push_state_dir as _push_state_dir  # noqa: E402
 import repo_scope  # noqa: E402
 import roster  # noqa: E402
 import unmerged_work  # noqa: E402
@@ -912,15 +913,9 @@ def push_token_runs() -> int:
 _repo_scope_id = repo_scope.repo_scope_id
 
 
-#: Where `push_one.sh` keeps its per-run state. Read from the same environment it
-#: writes from, so a test can point both at a `tmp_path` without either side
-#: knowing (`session-workflow/issues/79`).
 def push_state_dir() -> Path:
-    override = os.environ.get('CLAUDE_PUSH_STATE_DIR')
-    if override:
-        return Path(override)
-    runtime = os.environ.get('XDG_RUNTIME_DIR') or '/tmp'
-    return Path(runtime.rstrip('/')) / f'claude-push-one-{_repo_scope_id(REPO)}'
+    return _push_state_dir(REPO)
+
 
 
 @dataclass(frozen=True)
@@ -1609,13 +1604,14 @@ def after_numbers(value: str) -> list[str]:
 _PARKED_AFTER_REVIEW = ('needs-triage', 'ready-for-human', 'needs-info')
 
 
-def _merged_after_review(other) -> bool:
+def _merged_after_review(other, *, repo: Path | None = None) -> bool:
     """`issues/513`: a ticket parked for a ruling after it was implemented, whose
     changes are all on master, counts as landed for `After:`."""
     if other.status not in _PARKED_AFTER_REVIEW:
         return False
+    repo = REPO if repo is None else repo
     try:
-        text = (REPO / other.full_path).read_text(encoding='utf-8', errors='replace')
+        text = (repo / other.full_path).read_text(encoding='utf-8', errors='replace')
     except OSError:
         return False
     stage = re.search(r'^Stage:\s*(\S+)', text, re.M)
@@ -1623,18 +1619,18 @@ def _merged_after_review(other) -> bool:
         return False
     if not re.search(r'^## Resolution', text, re.M):
         return False
-    return not unmerged_work.unmerged_commits_for_ticket(REPO, other.full_path)
+    return not unmerged_work.unmerged_commits_for_ticket(repo, other.full_path)
 
 
-def _after_blocker(ticket, tickets: list, text: str) -> str | None:
+def after_blocker(path: str, tickets: list, after: str, *, repo: Path | None = None) -> str | None:
     """Path of the first `After:` ticket that has not landed, else None."""
-    feature_dir = ticket.full_path.rsplit('/', 1)[0] + '/'
-    for number in after_numbers(header_value(text, 'After')):
+    feature_dir = path.rsplit('/', 1)[0] + '/'
+    for number in after_numbers(after):
         other = next((t for t in tickets if t.full_path.startswith(feature_dir)
                       and Path(t.full_path).name.split('-', 1)[0] == number), None)
         if other is None:
             return feature_dir + number
-        if other.status not in _LANDED and not _merged_after_review(other):
+        if other.status not in _LANDED and not _merged_after_review(other, repo=repo):
             return other.full_path
     return None
 
@@ -1643,7 +1639,7 @@ def dispatch_plan(tickets: list, runs: list[PushRun] | None, *, repo: Path = REP
                   cap: int | None = None, state: Path | None = None,
                   ticket_owners: dict[str, str | None] | None = None,
                   ticket_texts: dict[str, str] | None = None) -> DispatchPlan:
-    """Classify `ready-for-agent` tickets. `tickets` need only `.full_path` and
+    """Classify ready tickets and blocked review legs. `tickets` need only `.full_path` and
     `.status`. Touches semantics come from `touches.py`, the same module
     `push_one.sh` gates on. `Owner: decider` tickets are not dropped but classified
     `fastlane` or `fastlane-active` regardless of Touches (`issues/242`, reversing `233`); `ok`,
@@ -1676,11 +1672,16 @@ def dispatch_plan(tickets: list, runs: list[PushRun] | None, *, repo: Path = REP
     busy_declared = {rel: touches.declared(repo, rel) for rel in sorted(busy)}
     rows: list[DispatchRow] = []
     for ticket in tickets:
-        # Broken review chains can be held by the same Touches lock as ready work.
+        # Review continuations and rescues share the ready queue's blockers.
         if ticket.status == 'needs-review' and ticket.full_path not in busy:
             owner = (ticket_owners[ticket.full_path] if ticket_owners is not None
                      else ticket_owner(repo / ticket.full_path))
             if owner == 'push':
+                waiting = after_blocker(ticket.full_path, tickets,
+                                        header_value(text_of(ticket), 'After'), repo=repo)
+                if waiting:
+                    rows.append(DispatchRow(ticket, 'after', (waiting, '', '')))
+                    continue
                 mine = touches.declared(repo, ticket.full_path)
                 review_clash = next(((other, a, b) for other, theirs in busy_declared.items()
                                      for a in mine for b in theirs if touches.overlaps(a, b)), None)
@@ -1699,7 +1700,7 @@ def dispatch_plan(tickets: list, runs: list[PushRun] | None, *, repo: Path = REP
         if red and not header_value(text, 'Red'):
             rows.append(DispatchRow(ticket, 'red-held'))
             continue
-        waiting = _after_blocker(ticket, tickets, text)
+        waiting = after_blocker(ticket.full_path, tickets, header_value(text, 'After'), repo=repo)
         if waiting:
             rows.append(DispatchRow(ticket, 'after', (waiting, '', '')))
             continue

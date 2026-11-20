@@ -1875,6 +1875,12 @@ if [ "$CHAIN_LEG" -ge "$MAX_CHAIN_LEGS" ]; then
     exit "$RC"
 fi
 
+# A committed dependency can change while the previous leg is in flight.
+if [ -n "$(committed_field After)" ] && \
+        ! "$PY" "$PROTOCOL_CORE_ROOT/tools/push_driver.py" --check-after "$TICKET"; then
+    exit "$RC"
+fi
+
 printf '[push] 交棒：%s → 第 %s 棒\n' "$NEXT_STAGE" "$(( CHAIN_LEG + 1 ))" >&2
 # `session-workflow/issues/292`: an agy implement leg must not be reviewed by
 # agy -- that is the same model grading its own work. Its review hands off to
