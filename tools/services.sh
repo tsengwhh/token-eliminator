@@ -5,6 +5,17 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
 # Detached, bounded services; locks say whether a service is running, while
 # pid + start ticks say whether we are allowed to signal it (issues/297).
 set -euo pipefail
+COMMON="$(git -C "$PROTOCOL_REPO_ROOT" rev-parse --path-format=absolute --git-common-dir)"
+REPO="$(cd -P "$(dirname "$COMMON")" && pwd -P)"
+# Detached services must survive cleanup of the linked worktree that invoked us.
+if [ ! -f "$PROTOCOL_CORE_ROOT/.protocol-core" ] && [ "$PROTOCOL_CORE_ROOT" != "$REPO" ]; then
+    MAIN_SERVICES="$REPO/.protocol/tools/services.sh"
+    if [ -f "$MAIN_SERVICES" ]; then
+        echo "services.sh：改用主樹的程式（$REPO）" >&2
+        exec "$MAIN_SERVICES" "$@"
+    fi
+    echo "services.sh：找不到主樹的程式（$MAIN_SERVICES），沿用目前這份" >&2
+fi
 ACTION="${1:-}"
 case "$ACTION" in start|stop|status) ;; *) echo '用法：./.protocol/tools/services.sh start|stop|status [<service>...]' >&2; exit 2 ;; esac
 shift
@@ -19,8 +30,6 @@ if [ "$ACTION" != status ] && [ -n "${CLAUDE_PUSH_TICKET:-}" ]; then
     exit 2
 fi
 TOOLS="$PROTOCOL_CORE_ROOT/tools"
-COMMON="$(git -C "$PROTOCOL_REPO_ROOT" rev-parse --path-format=absolute --git-common-dir)"
-REPO="$(dirname "$COMMON")"
 cd "$REPO"
 source "$TOOLS/lib/repo_lock_scope.sh"
 SCOPE="$(repo_scope_id "$REPO")"

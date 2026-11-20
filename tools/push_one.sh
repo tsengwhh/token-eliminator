@@ -246,6 +246,10 @@ case "$TICKET" in
     "$REPO"/*) TICKET="${TICKET#"$REPO"/}" ;;
 esac
 [ -f "$REPO/$TICKET" ] || die "找不到票檔：$TICKET"
+TICKET="$(realpath -e --relative-to="$REPO" -- "$REPO/$TICKET")" || die '無法解析票檔路徑'
+case "$TICKET" in
+    ../*) die "票檔必須在 repo 內：$TICKET" ;;
+esac
 
 committed_field() {  # <name> -- from master, not the working tree
     git -C "$REPO" show "master:$TICKET" 2>/dev/null |
