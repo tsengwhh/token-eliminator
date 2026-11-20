@@ -39,7 +39,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ticket_header import block as _header_block, field as _header_value  # noqa: E402
+from ticket_header import block as _header_block, field as _header_value, status as _header_status  # noqa: E402
 
 from push_state import push_state_dir as _push_state_dir  # noqa: E402
 import repo_scope  # noqa: E402
@@ -1610,12 +1610,11 @@ def _merged_after_review(other, *, repo: Path | None = None) -> bool:
     if other.status not in _PARKED_AFTER_REVIEW:
         return False
     repo = REPO if repo is None else repo
-    try:
-        text = (repo / other.full_path).read_text(encoding='utf-8', errors='replace')
-    except OSError:
+    from protocol_ref import ticket_text
+    text = ticket_text(repo, 'master', other.full_path)
+    if text is None or _header_status(text) not in _PARKED_AFTER_REVIEW:
         return False
-    stage = re.search(r'^Stage:\s*(\S+)', text, re.M)
-    if stage is None or stage.group(1) not in ('review', 'close', 'parked'):
+    if _header_value(text, 'Stage') not in ('review', 'close', 'parked'):
         return False
     if not re.search(r'^## Resolution', text, re.M):
         return False

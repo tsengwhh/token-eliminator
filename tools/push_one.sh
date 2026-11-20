@@ -246,6 +246,18 @@ case "$TICKET" in
     "$REPO"/*) TICKET="${TICKET#"$REPO"/}" ;;
 esac
 [ -f "$REPO/$TICKET" ] || die "找不到票檔：$TICKET"
+
+committed_field() {  # <name> -- from master, not the working tree
+    git -C "$REPO" show "master:$TICKET" 2>/dev/null |
+        sed -n "s/^$1:[[:space:]]*//p" | head -1 | tr -d '\r' | tr '[:upper:]' '[:lower:]'
+}
+
+check_after() {
+    [ -z "$(committed_field After)" ] ||
+        "$PY" "$PROTOCOL_CORE_ROOT/tools/push_driver.py" --check-after "$TICKET"
+}
+check_after || exit 1
+
 # Match push_driver._agent: only line 4 onward in the header block.
 TICKET_AGENT="$(awk 'NR >= 4 { if ($0 ~ /^[[:space:]]*$/) exit; if ($0 ~ /^Agent:/) { sub(/^Agent:[[:space:]]*/, ""); sub(/[[:space:]]*$/, ""); print; exit } }' "$REPO/$TICKET")"
 AGENT_REASON='明給 --agent'
@@ -1467,16 +1479,6 @@ PYEOF
     fi
 }
 
-# Moved above `record_finished`'s call site (was originally defined further
-# down, next to `committed_bounces`/`NEXT_OWNER`/`NEXT_STAGE`) so that
-# `record_finished`'s `verdict=` field can read the routed header before its
-# own audit line is written, not after (`session-workflow/issues/163`). The
-# chain further down still calls this same function for `Owner:`/`Stage:`.
-committed_field() {  # <name> -- from master, not the working tree
-    git -C "$REPO" show "master:$TICKET" 2>/dev/null |
-        sed -n "s/^$1:[[:space:]]*//p" | head -1 | tr -d '\r' | tr '[:upper:]' '[:lower:]'
-}
-
 export CLAUDE_PUSH_RUN="$RUN_ID"
 export CLAUDE_PUSH_TICKET="$TICKET"
 export CLAUDE_PUSH_STAGE="$STAGE"
@@ -1876,10 +1878,7 @@ if [ "$CHAIN_LEG" -ge "$MAX_CHAIN_LEGS" ]; then
 fi
 
 # A committed dependency can change while the previous leg is in flight.
-if [ -n "$(committed_field After)" ] && \
-        ! "$PY" "$PROTOCOL_CORE_ROOT/tools/push_driver.py" --check-after "$TICKET"; then
-    exit "$RC"
-fi
+check_after || exit "$RC"
 
 printf '[push] 交棒：%s → 第 %s 棒\n' "$NEXT_STAGE" "$(( CHAIN_LEG + 1 ))" >&2
 # `session-workflow/issues/292`: an agy implement leg must not be reviewed by
