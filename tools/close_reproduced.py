@@ -225,19 +225,27 @@ def close_reproduced(spec: str, close_only: bool = False) -> None:
 
     files = [ticket, REPO / '.scratch/QUEUE.md', REPO / '.scratch/QUEUE-archive.md']
     originals = {path: path.read_bytes() if path.exists() else None for path in files}
-    note = (f'\n\n## 關票（{date.today().isoformat()}，close_reproduced.py）\n\n'
-            f'重現審票棒的 {len(commands)} 發突變，全部被殺（腳本重現，不是關票者自己的突變）：\n'
-            + '\n'.join(evidence) + '\n')
-    ticket.write_bytes(original + note.encode('utf-8'))
-    result = run(['./tools/close_ticket.sh', str(ticket)])  # mount-literal
-    print(result.stdout, end='')
-    print(result.stderr, end='', file=sys.stderr)
-    if result.returncode != 0:
+
+    def restore_files() -> None:
         for path, content in originals.items():
             if content is None:
                 path.unlink(missing_ok=True)
             else:
                 path.write_bytes(content)
+
+    note = (f'\n\n## 關票（{date.today().isoformat()}，close_reproduced.py）\n\n'
+            f'重現審票棒的 {len(commands)} 發突變，全部被殺（腳本重現，不是關票者自己的突變）：\n'
+            + '\n'.join(evidence) + '\n')
+    ticket.write_bytes(original + note.encode('utf-8'))
+    try:
+        result = run(['./.protocol/tools/close_ticket.sh', str(ticket)])
+    except OSError:
+        restore_files()  # Undo the note even when the child never starts.
+        raise
+    print(result.stdout, end='')
+    print(result.stderr, end='', file=sys.stderr)
+    if result.returncode != 0:
+        restore_files()
         raise Refused('close_ticket.sh 失敗，已還原關票前的檔案。')
 
     git('add', '--', *(str(path.relative_to(REPO)) for path in files))
