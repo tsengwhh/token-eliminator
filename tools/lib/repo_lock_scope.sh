@@ -50,3 +50,8 @@ integration_queue_lock() {
     printf '%s/claude-integration-queue-%s/queue.lock\n' \
         "${XDG_RUNTIME_DIR:-/tmp}" "$(repo_scope_id "$1")"
 }
+
+# The gate and its watcher read the same run-scoped append-only record.
+push_run_record_path() {  # <state directory> <run (or legacy ticket-stage key)>
+    printf '%s/%s.record\n' "$1" "$(printf '%s' "$2" | tr '/.' '--')"
+}

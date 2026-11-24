@@ -67,11 +67,10 @@ STAGE="${CLAUDE_PUSH_STAGE:-implement}"
 # porting `issues/96`); `push_one.sh` always exports `CLAUDE_PUSH_STATE_DIR`
 # for the session it starts, so this fallback runs only if that env did not
 # reach here.
+source "$PROTOCOL_CORE_ROOT/tools/lib/repo_lock_scope.sh"
 if [ -n "${CLAUDE_PUSH_STATE_DIR:-}" ]; then
     STATE_DIR="$CLAUDE_PUSH_STATE_DIR"
 else
-    # shellcheck source=./repo_lock_scope.sh
-    source "$PROTOCOL_CORE_ROOT/tools/lib/repo_lock_scope.sh"
     STATE_DIR="${XDG_RUNTIME_DIR:-/tmp}/claude-push-one-$(repo_scope_id "$REPO")"
 fi
 # Keyed by **run**, not by ticket-and-stage. Measured in `issues/01`'s review: a
@@ -86,7 +85,7 @@ COUNTER="$STATE_DIR/$KEY.blocks"
 # blocked" unobserved online, and the reason was this: the tally was removed the
 # moment it let go, so the only evidence of a block was the absence of a runaway.
 # One line per decision, append-only.
-RECORD="$STATE_DIR/$KEY.record"
+RECORD="$(push_run_record_path "$STATE_DIR" "${CLAUDE_PUSH_RUN:-$TICKET-$STAGE}")"
 
 cat >/dev/null 2>&1 || true   # drain the payload; this gate reads git, not stdin
 

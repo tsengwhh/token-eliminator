@@ -22,12 +22,13 @@ for _tool_slot in (_tools_dir, _tools_dir / "lib", _tools_dir / "internal"):
 
 
 import argparse
-import fcntl
 import json
 import os
 import subprocess
 import time
 import uuid
+
+import loop_lock
 
 from repo_scope import repo_scope_id
 
@@ -305,9 +306,7 @@ def main() -> int:
     directory = runtime_dir()
     directory.mkdir(parents=True, exist_ok=True)
     with (directory / 'loop.lock').open('a') as handle:
-        try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
+        if not loop_lock.acquire(handle, float(os.environ.get('CLAUDE_LOOP_LOCK_WAIT_SECONDS', '2'))):
             print('已有另一個 remote_chat.py 在跑', flush=True)
             return 4
         deadline = time.monotonic() + args.duration

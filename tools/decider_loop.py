@@ -41,6 +41,8 @@ import decider_select
 from board_model import _trunk_facts, legs_tsv_path, trunk_state_dir
 from inbox_scan import header
 from inbox_wait import hits
+import loop_lock
+
 from repo_scope import repo_scope_id
 from session_role import _decider_holder
 from touches import declared as touches_declared
@@ -685,9 +687,7 @@ def main() -> int:
     directory = runtime_dir()
     directory.mkdir(parents=True, exist_ok=True)
     with (directory / 'loop.lock').open('a') as handle:
-        try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
+        if not loop_lock.acquire(handle, float(os.environ.get('CLAUDE_LOOP_LOCK_WAIT_SECONDS', '2'))):
             print('已有另一個 decider_loop.py 在跑', flush=True)
             return 4
         global _scheduler

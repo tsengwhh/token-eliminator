@@ -1634,6 +1634,14 @@ def after_blocker(path: str, tickets: list, after: str, *, repo: Path | None = N
     return None
 
 
+def _fastlane_active(ticket, owner: str | None, repo: Path) -> bool:
+    """Use the same active-worktree criterion for classification and Touches blockers."""
+    if ticket.status != 'ready-for-agent' or owner != 'decider':
+        return False
+    number = re.search(r'/issues/([0-9]+)-', ticket.full_path)
+    return number is not None and (repo / '.worktrees' / f'fix-{number[1]}').is_dir()
+
+
 def dispatch_plan(tickets: list, runs: list[PushRun] | None, *, repo: Path = REPO,
                   cap: int | None = None, state: Path | None = None,
                   ticket_owners: dict[str, str | None] | None = None,
@@ -1656,6 +1664,10 @@ def dispatch_plan(tickets: list, runs: list[PushRun] | None, *, repo: Path = REP
         except OSError:
             return ''
 
+    def owner_of(ticket) -> str | None:
+        return (ticket_owners[ticket.full_path] if ticket_owners is not None
+                else ticket_owner(repo / ticket.full_path))
+
     if runs is None:
         return DispatchPlan(runs_known=False)
     cap = _max_concurrent() if cap is None else cap
@@ -1669,12 +1681,14 @@ def dispatch_plan(tickets: list, runs: list[PushRun] | None, *, repo: Path = REP
 
     busy = _in_flight_ticket_paths(runs)
     busy_declared = {rel: touches.declared(repo, rel) for rel in sorted(busy)}
+    for ticket in tickets:
+        if _fastlane_active(ticket, owner_of(ticket), repo):
+            busy_declared[ticket.full_path] = touches.declared(repo, ticket.full_path)
     rows: list[DispatchRow] = []
     for ticket in tickets:
         # Review continuations and rescues share the ready queue's blockers.
         if ticket.status == 'needs-review' and ticket.full_path not in busy:
-            owner = (ticket_owners[ticket.full_path] if ticket_owners is not None
-                     else ticket_owner(repo / ticket.full_path))
+            owner = owner_of(ticket)
             if owner == 'push':
                 waiting = after_blocker(ticket.full_path, tickets,
                                         header_value(text_of(ticket), 'After'), repo=repo)
@@ -1688,11 +1702,9 @@ def dispatch_plan(tickets: list, runs: list[PushRun] | None, *, repo: Path = REP
                     rows.append(DispatchRow(ticket, 'clash', review_clash))
         if ticket.status != 'ready-for-agent' or ticket.full_path in busy:
             continue
-        owner = (ticket_owners[ticket.full_path] if ticket_owners is not None
-                 else ticket_owner(repo / ticket.full_path))
+        owner = owner_of(ticket)
         if owner == 'decider':
-            number = re.search(r'/issues/([0-9]+)-', ticket.full_path)
-            active = number is not None and (repo / '.worktrees' / f'fix-{number[1]}').is_dir()
+            active = _fastlane_active(ticket, owner, repo)
             rows.append(DispatchRow(ticket, 'fastlane-active' if active else 'fastlane'))
             continue
         text = text_of(ticket)
@@ -1714,6 +1726,44 @@ def dispatch_plan(tickets: list, runs: list[PushRun] | None, *, repo: Path = REP
     return DispatchPlan(runs_known=True, cap=cap, slots=slots, rows=tuple(rows), red=red)
 
 
+def fastlane_progress(repo: Path, plan: DispatchPlan, now: float) -> dict[str, dict]:
+    """Read unmerged progress from each active worktree's HEAD, including detached trees."""
+    progress = {}
+    for row in plan.rows:
+        if row.kind != 'fastlane-active':
+            continue
+        rel = row.ticket.full_path
+        values = {'ahead': None, 'last_commit_minutes': None}
+        progress[rel] = values
+        number = re.search(r'/issues/([0-9]+)-', rel)
+        if number is None:
+            continue
+        worktree = repo / '.worktrees' / f'fix-{number[1]}'
+        try:
+            def git(*args: str) -> str:
+                return subprocess.check_output(
+                    ['git', '-C', str(worktree), *args], text=True,
+                    stderr=subprocess.DEVNULL, timeout=5).strip()
+
+            ahead = int(git('rev-list', '--count', 'master..HEAD'))
+            minutes = (max(0, int((now - int(git('log', '-1', '--format=%ct', 'master..HEAD'))) // 60))
+                       if ahead else None)
+        except (OSError, subprocess.SubprocessError, ValueError):
+            continue
+        values.update(ahead=ahead, last_commit_minutes=minutes)
+    return progress
+
+
+def fastlane_progress_text(progress: dict) -> str:
+    """Human-readable progress shared by terminal views."""
+    ahead = progress.get('ahead')
+    if ahead is None:
+        return ''
+    if ahead == 0:
+        return '還沒有 commit'
+    return f"領先 {ahead} · 最後 commit {progress['last_commit_minutes']} 分前"
+
+
 def ticket_status_labels(tickets: list, runs: list[PushRun] | None,
                          plan: DispatchPlan) -> dict[str, str]:
     """Display labels shared by the snapshot and terminal (`issues/295`)."""
@@ -1722,6 +1772,7 @@ def ticket_status_labels(tickets: list, runs: list[PushRun] | None,
     # landing; `clash` is a `Touches` overlap that clears when that run releases
     # its lock, so it must not say `等 N 落地`.
     blocked = {row.ticket.full_path: row for row in plan.rows if row.kind in ('clash', 'after')}
+    active = {row.ticket.full_path for row in plan.rows if row.kind == 'fastlane-active'}
     labels = {}
     for ticket in tickets:
         label = ticket.status_text
@@ -1730,6 +1781,8 @@ def ticket_status_labels(tickets: list, runs: list[PushRun] | None,
             number = Path(row.blocker[0]).name.split('-', 1)[0] if row else ''
             if ticket.full_path in busy:
                 label = '開發中' if ticket.status == 'ready-for-agent' else '審核中'
+            elif ticket.full_path in active:
+                label = '開發中'  # Active fastlane worktree.
             elif row is not None and row.kind == 'after':
                 label = f'等 {number} 落地'
             elif row is not None:
@@ -2126,6 +2179,7 @@ def snapshot(*, repo: Path = REPO, now: float, runtime: Path | None = None,
         'cap': cap_value,
         'free': plan.slots,
         'dispatchable': {**groups, 'blocked_by_red': plan.red,
+                         'fastlane_progress': fastlane_progress(repo, plan, now),
                          'agents': _dispatch_agents(repo, groups['ok'])},
         'decider_inbox': [{'ticket': t.full_path, 'status': t.status}
                           for t in tickets

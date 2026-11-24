@@ -1224,7 +1224,7 @@ record_started() {
     printf '%s\t%s\t%s\tstarted\trun=%s\tbase=%s\tagent=%s\ttree=%s\tmodel=%s\tbranch=%s\tsession=%s\n' \
         "$(date -Is)" "$TICKET" "$STAGE" "$RUN_ID" "${BASE:0:7}" \
         "$AGENT" "$tree" "$model" "$CLAUDE_PUSH_BRANCH" "$session" \
-        >> "$STATE_DIR/$(printf '%s' "$RUN_ID" | tr '/.' '--').record" 2>/dev/null || true
+        >> "$(push_run_record_path "$STATE_DIR" "$RUN_ID")" 2>/dev/null || true
 }
 
 # The other half of the pair, and the reason it exists is a statistic rather than
@@ -1481,7 +1481,7 @@ PYEOF
         "$(date -Is)" "$TICKET" "$STAGE" "$RUN_ID" "$1" "$2" "$verify_wait" "$AGENT" \
         "$terminal_reason" "$fields" "$verdict_field" "$ctx_fields")"
     printf '%s\n' "$line" \
-        >> "$STATE_DIR/$(printf '%s' "$RUN_ID" | tr '/.' '--').record" 2>/dev/null || true
+        >> "$(push_run_record_path "$STATE_DIR" "$RUN_ID")" 2>/dev/null || true
     # The persistent copy (`issues/148`), same line, different base -- and
     # unlike the tmpfs write above, a failure here must not be `|| true`:
     # "silently no sample" is exactly the failure shape this ticket exists to
@@ -1605,14 +1605,19 @@ else
         "${CMD[@]}" "$PROMPT" < /dev/null 9<&- > "$JSON_OUT" &
     CLAUDE_PID=$!
     RUN_MARKER="$STATE_DIR/$(printf '%s' "$RUN_ID" | tr '/.' '--')"
-    "$PY" - "$CLAUDE_PID" "$REPO" "${CLAUDE_SESSION_ID:-}" "$RUN_MARKER" "$TICKET" "$RUN_ID" "$PROTOCOL_CORE_ROOT/tools/notify.sh" "$WATCH_ACTIVITY" 9<&- <<'WATCHER' &
+    "$PY" - "$CLAUDE_PID" "$REPO" "${CLAUDE_SESSION_ID:-}" "$RUN_MARKER" "$TICKET" "$RUN_ID" "$PROTOCOL_CORE_ROOT/tools/notify.sh" "$WATCH_ACTIVITY" "$(push_run_record_path "$STATE_DIR" "$RUN_ID")" 9<&- <<'WATCHER' &
 import os, re, signal, subprocess, sys, time
 from pathlib import Path
+from datetime import datetime
 pid = int(sys.argv[1])
-repo, session, marker, ticket, run, core_notify, activity_file = sys.argv[2:]
+repo, session, marker, ticket, run, core_notify, activity_file, gate_record = sys.argv[2:]
 started = time.time()
 poll = float(os.environ.get('CLAUDE_PUSH_STALL_POLL_SECONDS', '60'))
 stall = float(os.environ.get('CLAUDE_PUSH_STALL_SECONDS', '660'))
+letgo_poll = float(os.environ.get('CLAUDE_PUSH_LETGO_POLL_SECONDS', '5'))
+letgo_grace = float(os.environ.get('CLAUDE_PUSH_LETGO_GRACE_SECONDS', '30'))
+first_letgo = None
+next_stall_check = started + poll
 no_commit = float(os.environ.get('CLAUDE_PUSH_NO_COMMIT_SECONDS', '1200'))
 project = re.sub(r'[^a-zA-Z0-9]', '-', repo)
 transcript = Path(activity_file) if activity_file else Path(os.environ.get('CLAUDE_CONFIG_DIR', str(Path.home() / '.claude'))) / 'projects' / project / (session + '.jsonl')
@@ -1634,26 +1639,46 @@ def tell(message):
     except (OSError, subprocess.TimeoutExpired):
         pass
 
+def terminate(reason):
+    Path(marker + '.' + reason).touch()
+    try:
+        os.kill(pid, signal.SIGTERM)
+        deadline = time.monotonic() + 5
+        while alive() and time.monotonic() < deadline:
+            time.sleep(.1)
+        if alive():
+            os.kill(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
 while alive():
-    time.sleep(poll)
+    time.sleep(min(poll, letgo_poll))
     if not alive():
         break
     now = time.time()
+    if first_letgo is None:
+        try:
+            for line in Path(gate_record).read_text().splitlines():
+                fields = line.split('\t')
+                if (len(fields) >= 4 and fields[1] == ticket
+                        and fields[2] == os.environ['CLAUDE_PUSH_STAGE']
+                        and fields[3].startswith('let-go:')):
+                    first_letgo = datetime.fromisoformat(fields[0]).timestamp()
+                    break
+        except (OSError, ValueError):
+            pass
+    if first_letgo is not None and now - first_letgo >= letgo_grace:
+        terminate('letgo_grace')
+        break
+    if now < next_stall_check:
+        continue
+    next_stall_check = now + poll
     try:
         activity = max(started, transcript.stat().st_mtime)
     except FileNotFoundError:
         activity = started
     if now - activity > stall:
-        stalled.touch()
-        try:
-            os.kill(pid, signal.SIGTERM)
-            deadline = time.monotonic() + 5
-            while alive() and time.monotonic() < deadline:
-                time.sleep(.1)
-            if alive():
-                os.kill(pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        terminate('stalled')
         tell(f'{ticket} PUSH 棒 {run} 已 {int((now - activity) / 60)} 分鐘沒有動靜（輸出／transcript 沒長），已收掉')
         break
     baseline = started
@@ -1678,8 +1703,8 @@ WATCHER
     printf '%s\n' "$WATCHER_PID" > "$RUN_MARKER.watcher.pid"
     wait "$CLAUDE_PID"
     RC=$?
-    # A stalled watcher finishes escalation and its one notification first.
-    if [ ! -e "$RUN_MARKER.stalled" ]; then
+    # A terminating watcher finishes escalation (and any stall notification) first.
+    if [ ! -e "$RUN_MARKER.stalled" ] && [ ! -e "$RUN_MARKER.letgo_grace" ]; then
         kill "$WATCHER_PID" 2>/dev/null || true
     fi
     wait "$WATCHER_PID" 2>/dev/null || true
@@ -1736,6 +1761,7 @@ WALL=$(( $(date +%s) - STARTED ))
 TERMINAL_REASON=''
 [ "$RC" -eq 124 ] && TERMINAL_REASON='wall_clock'
 [ "$AGENT" != 'agy' ] && [ -e "$RUN_MARKER.stalled" ] && TERMINAL_REASON='stalled'
+[ "$AGENT" != 'agy' ] && [ -e "$RUN_MARKER.letgo_grace" ] && TERMINAL_REASON='letgo_grace'
 record_finished "$RC" "$WALL" "$JSON_OUT" "$TERMINAL_REASON"
 rm -f "$JSON_OUT"
 printf '[push] 結束，exit=%s，牆鐘 %s 秒\n' "$RC" "$WALL" >&2

@@ -83,6 +83,7 @@ try:
 except ImportError:
     CLOSE_NOTES_HEADING = '## 關票'
 from board_model import (  # noqa: E402,F401  -- re-export: `board.X` keeps working
+    _fastlane_active,
     TRANSCRIPT_TAIL_BYTES, _short_model, format_model_usage, model_display, transcript_model,
     CLOSED,
     ISSUES,
@@ -169,6 +170,8 @@ from board_model import (  # noqa: E402,F401  -- re-export: `board.X` keeps work
     header_value,
     priority_rank,
     ticket_status_labels,
+    fastlane_progress,
+    fastlane_progress_text,
     RuleHit,
     read_rule_hits,
     _INBOX_STATUSES,
@@ -940,6 +943,7 @@ def dispatchable_lines(tickets: list, runs: list[PushRun] | None, *, repo: Path 
     rows = [row for row in plan.rows if row.kind != 'red-held']
     if not rows:
         return lines + ['  （沒有 Red: 票可派）' if plan.red else '  （沒有待派的票）']
+    progress = fastlane_progress(repo, plan, _board_now())
     for row in rows:
         path = row.ticket.full_path
         command = f'./.protocol/tools/push_one.sh {path} implement'
@@ -951,7 +955,8 @@ def dispatchable_lines(tickets: list, runs: list[PushRun] | None, *, repo: Path 
             other, a, b = row.blocker
             lines.append(f'  撞到 {other}（{a} ~ {b}）  {path}')
         elif row.kind == 'fastlane-active':
-            lines.append(f'  快車道進行中（.worktrees/fix-N）：{path}')
+            detail = fastlane_progress_text(progress[path])
+            lines.append(f'  快車道進行中（.worktrees/fix-N）：{path}' + (f' · {detail}' if detail else ''))
         elif row.kind == 'fastlane':
             lines.append(f'  快車道沒人接（當場做，不然改 Owner: push）：{path}')
         else:

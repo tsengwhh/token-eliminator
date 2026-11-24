@@ -464,10 +464,16 @@ function kanbanCard(t, leg, label, dispatchable, decide) {
   if (label === '待派') {
     if (dispatchable.uncertain.some((rel) => ticketKey(rel) === ticketKey(t.ticket)))
       card.appendChild(el('span', 'dispatch-tag amber', '缺 Touches'));
-    if ((dispatchable.fastlane_active || []).some((rel) => ticketKey(rel) === ticketKey(t.ticket)))
-      card.appendChild(el('span', 'dispatch-tag blue', '快車道進行中'));
     if (dispatchable.fastlane.some((rel) => ticketKey(rel) === ticketKey(t.ticket)))
       card.appendChild(el('span', 'dispatch-tag blue', '快車道沒人接'));
+  }
+  if ((dispatchable.fastlane_active || []).some((rel) => ticketKey(rel) === ticketKey(t.ticket))) {
+    const progress = Object.entries(dispatchable.fastlane_progress || {}).find(([rel]) => ticketKey(rel) === ticketKey(t.ticket))?.[1];
+    let detail = '';
+    if (progress?.ahead === 0) detail = ' · 還沒有 commit';
+    else if (progress?.ahead != null && progress.last_commit_minutes != null)
+      detail = ' · 領先 ' + progress.ahead + ' · 最後 commit ' + progress.last_commit_minutes + ' 分前';
+    card.appendChild(el('span', 'dispatch-tag blue', '快車道進行中' + detail));
   }
   if (leg) {
     const run = el('div', 'running');
