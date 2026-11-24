@@ -50,22 +50,78 @@ PORT_ATTEMPTS = 10
 # issues/272: the page polls /api/codex_quota once a minute; the app-server
 # query (~2 s, one subprocess) runs at most once per QUOTA_TTL seconds.
 QUOTA_TTL = 60
+# issues/566: the CLI fallback for claude costs ~25 s and a whole claude session,
+# so it is refreshed far less often than the cheap sources.
+CLAUDE_CLI_TTL = 300
+CLAUDE_SNAPSHOT_MAX_AGE = 600
 _quota_lock = threading.Lock()
-_quota_cache = None  # (monotonic time of the query, payload)
+_quota_cache: dict = {}  # name -> (monotonic time of the query, payload, ttl)
+_quota_refreshing: dict = {}  # name -> the background refresh thread (tests may join it)
+_quota_fetch_locks = {name: threading.Lock() for name in ('codex', 'claude', 'agy')}
+
+
+def _quota_fetch_store(name: str, fetch, ttl_of) -> dict:
+    """Run `fetch` and write the result (or an error payload) to the cache."""
+    try:
+        payload = dict(fetch())
+    except Exception as exc:  # the server must outlive a failed query
+        payload = {'error': f'{type(exc).__name__}: {exc}'}
+    payload['fetched_at'] = time.time()
+    with _quota_lock:
+        _quota_cache[name] = (time.monotonic(), payload, ttl_of(payload))
+    return payload
+
+
+def _quota_refresh_behind(name: str, fetch, ttl_of) -> None:
+    """Start one background refresh unless one is already running. Caller holds `_quota_lock`."""
+    running = _quota_refreshing.get(name)
+    if running is not None and running.is_alive():
+        return
+
+    def run():
+        with _quota_fetch_locks[name]:
+            _quota_fetch_store(name, fetch, ttl_of)
+
+    thread = threading.Thread(target=run, daemon=True, name=f'quota-refresh-{name}')
+    _quota_refreshing[name] = thread
+    thread.start()
+
+
+def _quota_serve(name: str, fetch, ttl_of) -> dict:
+    """Serve the cached payload at once; refresh behind it when it is stale.
+
+    Only an empty cache (never queried) waits for the query, single-flight per source."""
+    with _quota_lock:
+        entry = _quota_cache.get(name)
+        if entry is not None:
+            if time.monotonic() - entry[0] >= entry[2]:
+                _quota_refresh_behind(name, fetch, ttl_of)
+            return entry[1]
+    with _quota_fetch_locks[name]:
+        with _quota_lock:
+            entry = _quota_cache.get(name)
+        if entry is not None:
+            return entry[1]
+        return _quota_fetch_store(name, fetch, ttl_of)
+
+
+def _quota_prewarm(name: str, fetch, ttl_of) -> None:
+    with _quota_lock:
+        if name not in _quota_cache:
+            _quota_refresh_behind(name, fetch, ttl_of)
+
+
+def _fixed_ttl(_payload: dict) -> int:
+    return QUOTA_TTL
+
+
+def _codex_fetch() -> dict:
+    return codex_quota.fetch_quota()
 
 
 def codex_quota_payload() -> dict:
-    global _quota_cache
-    with _quota_lock:
-        if _quota_cache is not None and time.monotonic() - _quota_cache[0] < QUOTA_TTL:
-            return _quota_cache[1]
-        try:
-            payload = dict(codex_quota.fetch_quota())
-        except Exception as exc:  # the server must outlive a failed query
-            payload = {'error': f'{type(exc).__name__}: {exc}'}
-        payload['fetched_at'] = time.time()
-        _quota_cache = (time.monotonic(), payload)
-        return payload
+    return _quota_serve('codex', _codex_fetch, _fixed_ttl)
+
 
 # `issues/327`: one snapshot serves every request for SNAPSHOT_TTL seconds;
 # requests that arrive while one is being computed wait for it instead of
@@ -142,38 +198,57 @@ def snapshot_body() -> bytes:
         return _snapshot_cache[1]
 
 
-_agy_lock = threading.Lock()
-_agy_cache = None  # (monotonic time of the query, payload)
-_claude_lock = threading.Lock()
-_claude_cache = None  # (monotonic time of the query, payload)
+def _agy_fetch() -> dict:
+    return agy_quota.fetch_quota()
 
 
 def agy_quota_payload() -> dict:
-    global _agy_cache
-    with _agy_lock:
-        if _agy_cache is not None and time.monotonic() - _agy_cache[0] < QUOTA_TTL:
-            return _agy_cache[1]
-        try:
-            payload = dict(agy_quota.fetch_quota())
-        except Exception as exc:
-            payload = {'error': f'{type(exc).__name__}: {exc}'}
-        payload['fetched_at'] = time.time()
-        _agy_cache = (time.monotonic(), payload)
-        return payload
+    return _quota_serve('agy', _agy_fetch, _fixed_ttl)
+
+
+def _claude_statusline_snapshot() -> dict | None:
+    """The status line's `claude-rate-limits.json`, when it is fresh and complete."""
+    runtime = os.environ.get('XDG_RUNTIME_DIR')
+    if not runtime:
+        return None
+    try:
+        data = json.loads((Path(runtime) / 'claude-rate-limits.json').read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    saved_at = data.get('saved_at')
+    if not _is_number(saved_at) or time.time() - saved_at > CLAUDE_SNAPSHOT_MAX_AGE:
+        return None
+    out = {}
+    for key, name in (('five_hour', 'five_hour'), ('seven_day', 'weekly')):
+        window = data.get(key)
+        if not isinstance(window, dict):
+            return None
+        used = window.get('used_percentage')
+        if not _is_number(used):
+            return None
+        resets_at = window.get('resets_at')
+        out[name] = {'used_percent': round(used),
+                     'resets_at': int(resets_at) if _is_number(resets_at) else None}
+    out['source'] = 'statusline'
+    return out
+
+
+def _is_number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _claude_fetch() -> dict:
+    return _claude_statusline_snapshot() or claude_quota.fetch_quota()
+
+
+def _claude_ttl(payload: dict) -> int:
+    return QUOTA_TTL if payload.get('source') == 'statusline' else CLAUDE_CLI_TTL
 
 
 def claude_quota_payload() -> dict:
-    global _claude_cache
-    with _claude_lock:
-        if _claude_cache is not None and time.monotonic() - _claude_cache[0] < QUOTA_TTL:
-            return _claude_cache[1]
-        try:
-            payload = dict(claude_quota.fetch_quota())
-        except Exception as exc:
-            payload = {'error': f'{type(exc).__name__}: {exc}'}
-        payload['fetched_at'] = time.time()
-        _claude_cache = (time.monotonic(), payload)
-        return payload
+    return _quota_serve('claude', _claude_fetch, _claude_ttl)
 
 
 PAGE = r"""<!doctype html>
@@ -417,23 +492,14 @@ function codexRow(q, now) {
 }
 function claudeRow(q, now) {
   if (q.error) return quotaErrorRow('claude', q);
-  const cell = (w) => remainingOf(w) === null ? dashCell() : quotaCell(remainingOf(w), resetFromClaudeText(w.resets_text, now));
+  const reset = (w) => typeof w.resets_at === 'number' ? resetFromEpoch(w.resets_at, now) : resetFromClaudeText(w.resets_text, now);
+  const cell = (w) => remainingOf(w) === null ? dashCell() : quotaCell(remainingOf(w), reset(w));
   return quotaRow('claude', [cell(q.five_hour), cell(q.weekly)]);
-}
-function agyGroupName(g) { return g.name.replace(' Models', '').replace('Claude and GPT', 'Claude/GPT'); }
-function agyRow(q, now) {
-  if (q.error) return quotaErrorRow('agy', q);
-  const groups = (q.groups || []).slice().sort((a, b) => a.remaining_percent - b.remaining_percent);
-  const tight = groups[0];
-  const week = tight ? quotaCell(tight.remaining_percent, agyGroupName(tight) + ' ' + resetFromEpoch(tight.resets_at, now)) : dashCell();
-  return quotaRow('agy', [dashCell(), week]);
 }
 function quotaNote(payloads, now) {
   const parts = [];
   const credits = payloads.codex && payloads.codex.reset_credits;
   if (credits && credits.availableCount > 0) parts.push('codex 免費重置 ' + credits.availableCount + ' 次');
-  const groups = payloads.agy && !payloads.agy.error ? (payloads.agy.groups || []).slice().sort((a, b) => a.remaining_percent - b.remaining_percent) : [];
-  groups.slice(1).forEach((g) => parts.push('agy ' + agyGroupName(g) + ' 週 ' + g.remaining_percent + '%（' + resetFromEpoch(g.resets_at, now) + '）'));
   return parts.join(' · ');
 }
 function renderQuotaPanel(payloads, now) {
@@ -446,7 +512,6 @@ function renderQuotaPanel(payloads, now) {
   panel.appendChild(head);
   panel.appendChild(codexRow(payloads.codex, now));
   panel.appendChild(claudeRow(payloads.claude, now));
-  panel.appendChild(agyRow(payloads.agy, now));
   const note = quotaNote(payloads, now);
   if (note) panel.appendChild(el('div', 'qnote', note));
   panel.appendChild(el('div', 'qlegend', '左欄 5 小時 ｜ 右欄每週'));
@@ -460,10 +525,10 @@ async function quotaPayload(url) {
   }
 }
 async function tickQuota() {
-  const [codex, claude, agy] = await Promise.all([
-    quotaPayload('/api/codex_quota'), quotaPayload('/api/claude_quota'), quotaPayload('/api/agy_quota'),
+  const [codex, claude] = await Promise.all([
+    quotaPayload('/api/codex_quota'), quotaPayload('/api/claude_quota'),
   ]);
-  renderQuotaPanel({ codex, claude, agy }, new Date());
+  renderQuotaPanel({ codex, claude }, new Date());
 }
 
 function copyText(text, button) {
@@ -929,6 +994,10 @@ def main() -> int:
                 return
     checker = threading.Thread(target=check_sources, daemon=True)
     checker.start()
+    # issues/566: fill the quota caches now so the first page load does not wait on a CLI.
+    # agy is not shown on the page (issues/566), so it is not warmed.
+    _quota_prewarm('codex', _codex_fetch, _fixed_ttl)
+    _quota_prewarm('claude', _claude_fetch, _claude_ttl)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
