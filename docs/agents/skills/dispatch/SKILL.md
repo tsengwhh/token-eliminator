@@ -1,6 +1,6 @@
 ---
 name: dispatch
-description: 派工——派 PUSH 棒（push_one.sh 的 exit 碼、併發與預算）、選 --agent／--model、走快車道（subagent 當場做）、選臨時 subagent 類型與模型、或要指定 session 角色（SESSION_ROLE）時用。
+description: 派工——派 PUSH 棒（push_one.sh 的 exit 碼、併發與預算）、選 --agent／--model、選臨時 subagent 類型與模型、或要指定 session 角色（SESSION_ROLE）時用。
 ---
 
 # 派工
@@ -39,16 +39,9 @@ description: 派工——派 PUSH 棒（push_one.sh 的 exit 碼、併發與預�
 - **壓力重現的負載上限（使用者裁示 2026-11-15）**：實作棒或審票棒為重現負載下的 flake 而人為製造負載時，pytest `-n` 的 worker 數加上人造負載行程（`while True` 之類）的總數**不超過 `$(nproc)`**，整段指令的 `timeout` **不超過 600 秒**。審票棒重現時也照這個上限，不要比實作棒跑得更久。依據：524 的實作棒（`-n 8` + 忙迴圈，890 秒）與審票棒（1490 秒）在 6 核機器上把 load 推到 13，佔住使用者要做 core 更新的 CPU。
 - 改全 repo 字樣的票，覆蓋測試會接近全套：PUSH 棒只跑新加的測試，加上 grep 舊字串命中的測試檔（上限 30 個檔，`tests/conftest.py` 會擋），其餘交給 `trunk_verify.sh`；這種票不必為此切小。
 
-## 快車道（subagent，不派棒）
+## 互動 session 做票
 
-- **判準**：票已有 Decision、「明確不要做的」、突變驗收。
-- **只限當前對話當場做**：開票與派 subagent 在同一個 turn，期間 `Owner: decider`（`push_driver` 只派 `push`）。
-  不是當場做就寫 `Owner: push`——裁決 headless 之後沒有人接 `ready-for-agent`／`decider`（看板標「快車道沒人接」）。
-- 派 subagent 用 `subagent_type: build-to-spec`（Sonnet；規格已完整正是它的定義）。
-- subagent 只跑覆蓋那段碼的測試檔，不跑 `make verify`；全套由 `trunk_verify.sh` 在合併後於背景跑。
-- 使用者在旁時：自己重跑一發突變後直接關，關票段寫明「審的人不是獨立棒」（skill `close-ticket`）。
-- 工具：`.protocol/tools/subagent_brief.sh`（給 subagent 的提示詞）；併回走 [integration.md](../../integration.md) 的 `integrate.sh --post-merge`。
-- 開工作樹用 `./.protocol/tools/new_worktree.sh fix-<票號> --branch`；建樹與重啟服務被無主分支守衛拒絕時，依 [tools.md](../../tools.md) 的建樹／服務說明處理。
+快車道（subagent 當場做、不派棒）：見 [work-ticket](../work-ticket/SKILL.md)。
 
 ## 臨時 subagent（不是票）
 

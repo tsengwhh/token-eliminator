@@ -470,9 +470,11 @@ function kanbanCard(t, leg, label, dispatchable, decide) {
   if ((dispatchable.fastlane_active || []).some((rel) => ticketKey(rel) === ticketKey(t.ticket))) {
     const progress = Object.entries(dispatchable.fastlane_progress || {}).find(([rel]) => ticketKey(rel) === ticketKey(t.ticket))?.[1];
     let detail = '';
+    const model = progress?.model ? ' · ' + progress.model : '';
     if (progress?.ahead === 0) detail = ' · 還沒有 commit';
     else if (progress?.ahead != null && progress.last_commit_minutes != null)
       detail = ' · 領先 ' + progress.ahead + ' · 最後 commit ' + progress.last_commit_minutes + ' 分前';
+    if (model && detail) detail = model + detail;
     card.appendChild(el('span', 'dispatch-tag blue', '快車道進行中' + detail));
   }
   if (leg) {

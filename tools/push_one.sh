@@ -11,6 +11,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
 #
 # Exit 5: missing premise heading; exit 9: explicit agent conflicts with ticket.
 # Exit 10: no weighted agent has enough quota.
+# Exit 11: fresh driver implement dispatch was taken by an interactive session.
 #
 # Usage:
 #   ./tools/push_one.sh .scratch/<feature>/issues/<NN>-<slug>.md implement
@@ -746,6 +747,18 @@ fi
 if [ "$SELF_LOCKED" -eq 0 ]; then
     exec 9>"$LOCK" || die "開不了鎖檔：$LOCK"
     refuse_if_self_locked
+fi
+
+# The .lock is already held: a taker either sees us in flight, or has
+# committed decider before this fresh driver dispatch re-reads ownership.
+if [ "${CLAUDE_PUSH_DRIVER_CHILD:-0}" = 1 ] && [ "$CHAIN_LEG" -le 1 ] && [ "$STAGE" = implement ]; then
+    (
+        flock -x 8
+        if [ "$(committed_field Owner)" != push ]; then
+            printf '%s\n' '票已被互動 session 領走（退出碼 11）' >&2
+            exit 11
+        fi
+    ) 8>"$STATE_DIR/$SLUG.take" || exit $?
 fi
 
 BASE="$(git -C "$REPO" rev-parse master)"

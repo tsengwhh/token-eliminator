@@ -1477,18 +1477,12 @@ def format_model_usage(usage: str) -> str | None:
     return ' '.join(parts)
 
 
-def transcript_model(session: str) -> str | None:
-    """The `message.model` of the last assistant turn in a session's transcript.
+def _last_assistant_model(path: Path) -> str | None:
+    """The `message.model` of the last assistant turn in one transcript file.
 
     Not a text search for `"model":` -- tool output can carry that string
     (`issues/446`). Reads at most the last 256 KiB.
     """
-    if not re.fullmatch(r'[0-9A-Za-z-]+', session):
-        return None
-    base = Path(os.environ.get('CLAUDE_CONFIG_DIR') or Path.home() / '.claude') / 'projects'
-    path = next(iter(sorted(base.glob(f'*/{session}.jsonl'))), None)
-    if path is None:
-        return None
     try:
         with path.open('rb') as handle:
             size = handle.seek(0, os.SEEK_END)
@@ -1507,6 +1501,52 @@ def transcript_model(session: str) -> str | None:
             if isinstance(model, str) and model:
                 return _short_model(model)
     return None
+
+
+def _projects_dir() -> Path:
+    return Path(os.environ.get('CLAUDE_CONFIG_DIR') or Path.home() / '.claude') / 'projects'
+
+
+def transcript_model(session: str) -> str | None:
+    """The model of the last assistant turn in a session's transcript."""
+    if not re.fullmatch(r'[0-9A-Za-z-]+', session):
+        return None
+    path = next(iter(sorted(_projects_dir().glob(f'*/{session}.jsonl'))), None)
+    return _last_assistant_model(path) if path is not None else None
+
+
+def fastlane_model(worktree: Path) -> str | None:
+    """`issues/563`: the model working a fast-lane ticket, or None when unknown.
+
+    Needs the session `take_ticket.sh` recorded, alive in the registry, with a
+    main-loop model; a subagent transcript touched since the recording is added.
+    """
+    import fastlane_session
+    import list_claude_sessions
+    session = fastlane_session.read(worktree)
+    if session is None or not re.fullmatch(r'[0-9A-Za-z-]+', session):
+        return None
+    if not any(row['session_id'] == session and row['alive'] for row in list_claude_sessions.sessions()):
+        return None
+    main = transcript_model(session)
+    if main is None:
+        return None
+    marker = fastlane_session.session_file(worktree)
+    try:
+        since = marker.stat().st_mtime if marker else None
+    except OSError:
+        since = None
+    newest: tuple[float, Path] | None = None
+    if since is not None:
+        for path in _projects_dir().glob(f'*/{session}/subagents/agent-*.jsonl'):
+            try:
+                mtime = path.stat().st_mtime
+            except OSError:
+                continue
+            if mtime >= since and (newest is None or mtime > newest[0]):
+                newest = (mtime, path)
+    sub = _last_assistant_model(newest[1]) if newest else None
+    return f'{main} + {sub} subagent' if sub else main
 
 
 def model_display(record: 'PushRecord', holders_alive: bool, *, stream: Path | None = None) -> str | None:
@@ -1733,7 +1773,7 @@ def fastlane_progress(repo: Path, plan: DispatchPlan, now: float) -> dict[str, d
         if row.kind != 'fastlane-active':
             continue
         rel = row.ticket.full_path
-        values = {'ahead': None, 'last_commit_minutes': None}
+        values = {'ahead': None, 'last_commit_minutes': None, 'model': None}
         progress[rel] = values
         number = re.search(r'/issues/([0-9]+)-', rel)
         if number is None:
@@ -1750,7 +1790,7 @@ def fastlane_progress(repo: Path, plan: DispatchPlan, now: float) -> dict[str, d
                        if ahead else None)
         except (OSError, subprocess.SubprocessError, ValueError):
             continue
-        values.update(ahead=ahead, last_commit_minutes=minutes)
+        values.update(ahead=ahead, last_commit_minutes=minutes, model=fastlane_model(worktree))
     return progress
 
 
@@ -1759,9 +1799,10 @@ def fastlane_progress_text(progress: dict) -> str:
     ahead = progress.get('ahead')
     if ahead is None:
         return ''
-    if ahead == 0:
-        return '還沒有 commit'
-    return f"領先 {ahead} · 最後 commit {progress['last_commit_minutes']} 分前"
+    text = ('還沒有 commit' if ahead == 0
+            else f"領先 {ahead} · 最後 commit {progress['last_commit_minutes']} 分前")
+    model = progress.get('model')
+    return f'{model} · {text}' if model else text
 
 
 def ticket_status_labels(tickets: list, runs: list[PushRun] | None,

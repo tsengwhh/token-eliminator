@@ -29,12 +29,12 @@ Three rules this file has to obey, all of them learned elsewhere in this repo:
 The armed indicator is here because nothing reports "your inbox has no watcher"
 unless somebody asks, and on 2026-08-08 the decider was caught unarmed three
 separate times -- each time by chance. A standing display turns that from a thing
-you remember to check into a thing you cannot miss. Today the inbox's watcher is
-the Telegram poller, so the field asks it: `telegram_watch.sh --armed` (read-only;
-exit 0 a live poller, 1 none). A repo without `.env.notify` never enabled Telegram,
-so for it the field is absent -- `未掛上 ✗` would be a standing false alarm
-(issues/254; the old `roster.py --my-slots` call died with P4 and printed that for
-every session).
+you remember to check into a thing you cannot miss. Since issues/297 the inbox's watchers
+are the two Telegram daemon services, so the field asks them: `services.sh status telegram
+remote_chat` (read-only; issues/564). A repo without `.env.notify` never enabled Telegram, so
+for it the field is absent, as it is when either service is disabled -- a false alarm is worse
+than silence (issues/254; the old `roster.py --my-slots` call died with P4). `telegram_watch.sh
+--armed` is no longer asked: no session arms its own watcher now, so it is always 1.
 """
 from __future__ import annotations
 
@@ -73,10 +73,11 @@ def _cache_path(session_id: str) -> Path:
 
 
 def _armed(session_id: str) -> str:
-    """`telegram_watch.sh --armed`, cached; '' when there is nothing true to say.
+    """`services.sh status telegram remote_chat`, cached; '' when there is nothing true to say.
 
-    exit 0 -> `telegram ✓`, exit 1 -> `telegram 未掛上 ✗`; no `.env.notify`, a missing
-    script, a timeout or any other exit code -> '' (the field is dropped, not guessed).
+    exit 0 (neither disabled) -> `telegram ✓`; exit 1 -> `telegram ✗（<names> 沒在跑）` with the
+    services whose second column is 沒在跑; a 停用 line, no `.env.notify`, a missing script, a
+    timeout or any other exit code -> '' (the field is dropped, not guessed).
     """
     if not (REPO / '.env.notify').is_file():
         return ''
@@ -87,13 +88,22 @@ def _armed(session_id: str) -> str:
     except OSError:
         pass
     try:
-        code = subprocess.run(
-            ['bash', str(CORE / 'tools' / 'telegram_watch.sh'), '--armed'],
+        proc = subprocess.run(
+            ['bash', str(CORE / 'tools' / 'services.sh'), 'status', 'telegram', 'remote_chat'],
             capture_output=True, text=True, timeout=3, cwd=REPO,
-        ).returncode
+        )
     except (OSError, subprocess.SubprocessError):
         return ''
-    out = {0: 'telegram ✓', 1: 'telegram 未掛上 ✗'}.get(code, '')
+    rows = [line.split() for line in proc.stdout.splitlines() if len(line.split()) >= 2]
+    down = [row[0] for row in rows if row[1] == '沒在跑']
+    if any(row[1] == '停用' for row in rows):
+        out = ''
+    elif proc.returncode == 0:
+        out = 'telegram ✓'
+    elif proc.returncode == 1 and down:
+        out = f"telegram ✗（{', '.join(down)} 沒在跑）"
+    else:
+        out = ''
     try:
         cache.write_text(out)
     except OSError:

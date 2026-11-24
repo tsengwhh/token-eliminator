@@ -35,6 +35,7 @@ tools/close_ticket.sh
 tools/internal/codex_catalog.py
 tools/codex_quota.py
 tools/lib/codex_session.py
+tools/lib/fastlane_session.py
 tools/hooks/codex_stop_dispatch.sh
 tools/context_profile.py
 tools/dead_tool_scan.py
@@ -107,6 +108,7 @@ tools/hooks/stop_gate.sh
 tools/internal/stop_gate_turn.py
 tools/subagent_brief.sh
 tools/internal/sweep_worktrees.sh
+tools/take_ticket.sh
 tools/internal/telegram_parse.py
 tools/telegram_watch.sh
 tools/lib/ticket_header.py
