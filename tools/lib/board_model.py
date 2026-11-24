@@ -1127,7 +1127,9 @@ def push_runs() -> list[PushRun] | None:
 
 def _ticket_lock_slug(path: Path, stage: str) -> str:
     """Match the spelling used by push_one.sh for a repository-relative ticket."""
-    return f'{path.relative_to(REPO).as_posix()}-{stage}'.replace('/', '-').replace('.', '-')
+    text, root = str(path), str(REPO)
+    rel = text[len(root) + 1:] if text.startswith(root + '/') else path.relative_to(REPO).as_posix()
+    return f'{rel}-{stage}'.replace('/', '-').replace('.', '-')
 
 
 def _in_flight_ticket_paths(runs: list[PushRun]) -> set[str]:

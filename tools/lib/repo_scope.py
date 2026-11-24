@@ -23,6 +23,7 @@ Run directly, for the bash side:
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import subprocess
 import sys
@@ -30,7 +31,13 @@ from pathlib import Path
 
 
 def repo_scope_id(repo: Path | str) -> str:
-    repo = Path(repo)
+    # `issues/565`: cached per resolved path -- one snapshot asked 15 times.
+    return _repo_scope_id(str(Path(repo).resolve()))
+
+
+@functools.lru_cache(maxsize=None)
+def _repo_scope_id(repo_path: str) -> str:
+    repo = Path(repo_path)
     result = subprocess.run(
         ['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'],
         cwd=repo, capture_output=True, text=True, timeout=10,

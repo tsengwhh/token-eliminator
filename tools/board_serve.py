@@ -26,6 +26,7 @@ import errno
 import hashlib
 import json
 import os
+import subprocess
 import sys
 import threading
 import tempfile
@@ -74,6 +75,58 @@ _snapshot_lock = threading.Lock()
 _snapshot_cache = None  # (monotonic time it was computed, JSON bytes)
 
 
+# `issues/565`: what does not change between two snapshots is not recomputed.
+# `ages` (one `git log` over all history) is reused while HEAD is the same; a
+# `Ticket` is reused while its file's (mtime, size) is the same -- only `age`
+# depends on `now`, and it is reset on every reuse.
+_ages_cache = None  # (HEAD sha, ages)
+_ticket_cache: dict = {}  # path -> (st_mtime_ns, st_size, Ticket)
+
+
+def _head_sha() -> str | None:
+    try:
+        out = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=board_model.REPO,
+                             capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    sha = out.stdout.strip()
+    return sha if out.returncode == 0 and sha else None
+
+
+def _cached_ages() -> dict:
+    global _ages_cache
+    head = _head_sha()
+    if head is not None and _ages_cache is not None and _ages_cache[0] == head:
+        return _ages_cache[1]
+    ages = board_model.last_touched()
+    _ages_cache = (head, ages) if head is not None else None
+    return ages
+
+
+def _cached_tickets(ages: dict, now: float) -> list:
+    tickets = []
+    seen = set()
+    for path in _ticket_paths():
+        seen.add(path)
+        try:
+            st = path.stat()
+            key = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            key = None
+        hit = _ticket_cache.get(path) if key is not None else None
+        if hit is not None and hit[:2] == key:
+            ticket = hit[2]
+            ticket.age = board_model.age_text(ages.get(ticket.full_path), now=now)
+        else:
+            ticket = board_model.Ticket(path, ages, now)
+            if key is not None:
+                _ticket_cache[path] = (*key, ticket)
+        tickets.append(ticket)
+    for path in [p for p in _ticket_cache if p not in seen]:
+        del _ticket_cache[path]
+    return tickets
+
+
 def snapshot_body() -> bytes:
     global _snapshot_cache
     with _snapshot_lock:
@@ -82,8 +135,8 @@ def snapshot_body() -> bytes:
         # Same single `git log` scan `board.main()` does: `snapshot()`'s own
         # default re-runs `last_touched()` once per ticket (see issues/240).
         now = board_model._board_now()
-        ages = board_model.last_touched()
-        tickets = [board_model.Ticket(path, ages, now) for path in _ticket_paths()]
+        ages = _cached_ages()
+        tickets = _cached_tickets(ages, now)
         snap = board_model.snapshot(now=now, tickets=tickets)
         _snapshot_cache = (time.monotonic(), json.dumps(snap, ensure_ascii=False).encode())
         return _snapshot_cache[1]
@@ -301,11 +354,12 @@ function renderBoards(boards) {
   $('boards').replaceChildren(...links);
 }
 async function pollBoards() {
+  if (document.hidden) { setTimeout(pollBoards, 60000); return; }
   try {
     const response = await fetch('/boards.json', {cache: 'no-store'});
     if (response.ok) renderBoards(await response.json());
   } catch (_) { /* Keep existing links during a transient failure. */ }
-  setTimeout(pollBoards, 5000);
+  setTimeout(pollBoards, 60000);
 }
 function shortTicket(rel) {
   const base = String(rel).split('/').pop();
@@ -669,10 +723,21 @@ async function tick() {
 }
 // `issues/327`: the next poll is scheduled only after this one returns, so a
 // slow snapshot slows the refresh instead of stacking requests up.
-async function pollSnapshot() { await tick(); setTimeout(pollSnapshot, 5000); }
+async function pollSnapshot() { if (!document.hidden) await tick(); setTimeout(pollSnapshot, 5000); }
+async function fetchBoards() {
+  try {
+    const response = await fetch('/boards.json', {cache: 'no-store'});
+    if (response.ok) renderBoards(await response.json());
+  } catch (_) { /* Keep existing links during a transient failure. */ }
+}
 tick();
 pollBoards();
 setTimeout(pollSnapshot, 5000);
+// `issues/565`: a hidden tab does not fetch; coming back refreshes at once
+// (that one run does not schedule a second polling chain).
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) { tick(); fetchBoards(); }
+});
 tickQuota();
 setInterval(tickQuota, 60000);
 </script>

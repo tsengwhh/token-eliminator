@@ -11,7 +11,7 @@ description: 互動 session 要自己把票做完（快車道）時用——選�
 （看板標「快車道沒人接」）。
 
 1. **選票**：`./.protocol/tools/board.py` 看 `Priority:`。可以一次選幾張**互不重疊 `Touches:`** 的小票批次做（共用熱 cache）。
-2. **領票**：`./.protocol/tools/take_ticket.sh <票檔>`；`exit 3` 就換一張，不等。它建 worktree 並印 brief。
+2. **領票**：`./.protocol/tools/take_ticket.sh <票檔>`；`exit 3`（有棒在飛）就換一張，不等；`exit 2` 是票頭不是 ready／implement 或主樹有未提交的票檔改動，照它印的現況處理，不要手改票頭硬領。它建 worktree 並印 brief。
 3. **實作**：照 brief 派 `subagent_type: build-to-spec` subagent（Sonnet）；主迴圈只看結果與證據，不親自改碼。
    subagent 只跑覆蓋那段碼的測試檔，不跑 `make verify`；提示詞可用 `./.protocol/tools/subagent_brief.sh`。
    建樹被無主分支守衛拒絕時，依 [tools.md](../../tools.md) 處理。
