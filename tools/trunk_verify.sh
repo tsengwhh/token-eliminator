@@ -70,6 +70,8 @@ DOCS_CMD="${TRUNK_VERIFY_DOCS_CMD:-make verify-docs}"
 ACTIVE_CMD="$CMD"
 ROUND_KIND=full
 LIMIT="${TRUNK_VERIFY_TIMEOUT:-1800}"
+# Node reruns are a suite subset; 200 sequential nodes cost roughly one suite, then fall back.
+RED_NODES_MAX="${TRUNK_RED_NODES_MAX:-200}"
 ZERO=0000000000000000000000000000000000000000
 
 mkdir -p "$LOCK_DIR" || die "建不出鎖目錄 $LOCK_DIR"
@@ -308,11 +310,12 @@ run_nodes() {  # run_nodes <sha> <output> <node>...
 
 # pytest 4/5: node missing / nothing collected -- that commit lacks the test yet.
 nodes_green_at() {  # nodes_green_at <sha>  (uses BISECT_NODES)
-    local rc=0
-    run_nodes "$1" "$LOCK_DIR/rerun-output" "${BISECT_NODES[@]}" || rc=$?
-    [ "$rc" -eq 0 ] || [ "$rc" -eq 4 ] || [ "$rc" -eq 5 ]
+    NODES_RC=0
+    run_nodes "$1" "$LOCK_DIR/rerun-output" "${BISECT_NODES[@]}" || NODES_RC=$?
+    [ "$NODES_RC" -eq 0 ] || [ "$NODES_RC" -eq 4 ] || [ "$NODES_RC" -eq 5 ]
 }
 
+NODES_RC=0
 BISECT_NODES=()
 
 # Bisect over the first-parent candidates (oldest first). The newest one is
@@ -320,12 +323,23 @@ BISECT_NODES=()
 # signals can interrupt wait and the active verification PID stays visible).
 bisect_first_red() {  # bisect_first_red <sha>...
     local -a C=("$@")
-    local lo=0 hi=$(( ${#C[@]} - 1 )) mid BISECT_STEP=0
+    local lo=0 hi=$(( ${#C[@]} - 1 )) mid rc BISECT_STEP=0
     while [ "$lo" -lt "$hi" ]; do
         mid=$(( (lo + hi) / 2 ))
         BISECT_STEP=$(( BISECT_STEP + 1 ))
-        if { [ "${#BISECT_NODES[@]}" -gt 0 ] && nodes_green_at "${C[$mid]}"; } \
-            || { [ "${#BISECT_NODES[@]}" -eq 0 ] && green_at "${C[$mid]}"; }; then
+        rc=0
+        if [ "${#BISECT_NODES[@]}" -gt 0 ]; then
+            nodes_green_at "${C[$mid]}" || rc=$?
+            if [ "$NODES_RC" -eq 124 ]; then  # midpoint timeout: recheck this candidate
+                BISECT_NODES=()
+                printf '紅的節點單跑逾時，改跑全套\n'
+                rc=0
+                green_at "${C[$mid]}" || rc=$?
+            fi
+        else
+            green_at "${C[$mid]}" || rc=$?
+        fi
+        if [ "$rc" -eq 0 ]; then
             lo=$(( mid + 1 ))
         else
             hi=$mid
@@ -393,7 +407,7 @@ if [ -f "$RED_FILE" ]; then
     LAST_RED_TIP="$(cut -f2 "$RED_FILE" | head -n1)"
 fi
 
-# `issues/548`: a known red whose 1-20 nodes are still red at the new tip is the
+# `issues/548`: a known red whose 1-RED_NODES_MAX nodes are still red at the new tip is the
 # same red -- no full suite. Returns 0 (and records it) only in that case.
 known_red_still_red() {  # known_red_still_red <tip> <ver>
     local tip="$1" known nodes_n
@@ -401,13 +415,17 @@ known_red_still_red() {  # known_red_still_red <tip> <ver>
     [ "$ROUND_KIND" = full ] && [ -f "$RED_FILE" ] && [ -f "$STATE_DIR/red-nodes" ] || return 1
     mapfile -t nodes < "$STATE_DIR/red-nodes"
     nodes_n="${#nodes[@]}"
-    [ "$nodes_n" -ge 1 ] && [ "$nodes_n" -le 20 ] || return 1
+    [ "$nodes_n" -ge 1 ] && [ "$nodes_n" -le "$RED_NODES_MAX" ] || return 1
     known="$(cut -f1 "$RED_FILE" | head -n1)"
     [ -n "$known" ] && git -C "$REPO" merge-base --is-ancestor "$known" "$tip" 2>/dev/null || return 1
     node_prefix || return 1
     BISECT_NODES=("${nodes[@]}")
     if nodes_green_at "$tip"; then BISECT_NODES=(); return 1; fi
     BISECT_NODES=()
+    if [ "$NODES_RC" -eq 124 ]; then  # known-red timeout
+        printf '紅的節點單跑逾時，改跑全套\n'
+        return 1
+    fi
     printf '%s\t%s\t%s\t%s\n' "$known" "$tip" "$(date -Is)" "$(cut -f4 "$RED_FILE" | head -n1)" > "$RED_FILE"
     printf '%s\t%s\t%s\t%s\t%s\n' "$(date -Is)" "$known" "$tip" "$nodes_n" \
         "$(git -C "$REPO" log -1 --format=%s "$known")" >> "$STATE_DIR/red-history.tsv"
@@ -498,11 +516,14 @@ round() {
         else
             BISECT_NODES=()
             mapfile -t NODES < "$STATE_DIR/red-nodes.tmp"
-            if [ "${#NODES[@]}" -ge 1 ] && [ "${#NODES[@]}" -le 20 ] && node_prefix; then
+            if [ "${#NODES[@]}" -ge 1 ] && [ "${#NODES[@]}" -le "$RED_NODES_MAX" ] && node_prefix; then
                 BISECT_NODES=("${NODES[@]}")
                 if nodes_green_at "$TIP"; then
                     BISECT_NODES=()
                     printf '紅的節點單跑不紅，二分改跑全套\n'
+                elif [ "$NODES_RC" -eq 124 ]; then
+                    BISECT_NODES=()
+                    printf '紅的節點單跑逾時，改跑全套\n'
                 else
                     printf '二分只跑紅的 %d 條節點\n' "${#NODES[@]}"
                 fi
