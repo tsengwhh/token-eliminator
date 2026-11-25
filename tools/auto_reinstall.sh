@@ -10,9 +10,13 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
 # 輸出契約：
 #   - `needs_reinstall.sh` 不是 exit 1（最新、或答不出來，含協定 repo 自己）
 #     → 什麼都不印、什麼都不做、exit 0。
-#   - exit 1 且條件全過（沒有在飛的棒、棒的狀態目錄讀得到、上游 HEAD 已驗綠或沒有 verified ref）
-#     → 跑上游 `install.sh`，原本乾淨且留下變更才 commit，印「已自動更新協定到 <短 SHA>」及要人處理的提示。
-#   - 任一條件不過 → 印「協定落後上游」、那一行指令、再加一行哪個條件沒過；不裝。
+#   - 上游有 `verified` ref（`session-workflow/issues/572`，推翻 545 Decision 2「HEAD 要等於 verified」）：
+#     目標是 verified 那個 SHA，不是 HEAD。鎖檔記的 SHA 已經是 verified、或 verified 是它的祖先
+#     （已裝到最新可裝的版本、不降版）→ 什麼都不印、exit 0。
+#     否則在沒有在飛的棒、棒的狀態目錄讀得到時跑上游 `install.sh --sha <verified>`，
+#     原本乾淨且留下變更才 commit，印「已自動更新協定到 <verified 短 SHA>」及要人處理的提示。
+#   - 上游沒有 `verified`（遠端 release clone）：照舊裝 HEAD。
+#   - 在飛的棒、狀態目錄讀不到 → 印「協定落後上游」、那一行指令、再加一行哪個條件沒過；不裝。
 #   - `install.sh` 失敗 → 印它的輸出，不 commit，exit 非 0；不還原任何東西。
 #
 # 不做：不改 install.sh／needs_reinstall.sh 的行為、不 --force、不 stash、
@@ -28,6 +32,24 @@ STATUS=$?
 
 PY="$REPO/.venv/bin/python"
 [ -x "$PY" ] || PY=python3
+
+LOCK_TEXT="$("$PY" "$HERE/internal/protocol_core.py" lock-read "$REPO")"
+LOCKED="$(printf '%s\n' "$LOCK_TEXT" | sed -n '1p')"
+UPSTREAM_LINE="$(printf '%s\n' "$LOCK_TEXT" | sed -n '2p')"
+UPSTREAM="${UPSTREAM_LINE#\# 上游：}"
+
+# issues/572: with a verified ref the target is that sha. Already there, or past it: say nothing, never downgrade.
+INSTALL_ARGS=()
+if VERIFIED="$(git -C "$UPSTREAM" rev-parse --verify refs/heads/verified 2>/dev/null)"; then
+    if [ "$LOCKED" = "$VERIFIED" ] \
+       || git -C "$UPSTREAM" merge-base --is-ancestor "$VERIFIED" "$LOCKED" 2>/dev/null; then
+        exit 0
+    fi
+    INSTALL_ARGS=(--sha "$VERIFIED")
+    SHORT="$(git -C "$UPSTREAM" rev-parse --short "$VERIFIED")"
+else
+    SHORT="$(git -C "$UPSTREAM" rev-parse --short HEAD)"
+fi
 
 BEFORE_STATUS="$(git -C "$REPO" status --porcelain 2>/dev/null)"
 REASON=""
@@ -46,18 +68,6 @@ case $? in
     *) REASON="棒的狀態目錄讀不到，不能確認沒有棒在飛" ;;
 esac
 
-UPSTREAM_LINE="$("$PY" "$HERE/internal/protocol_core.py" lock-read "$REPO" | sed -n '2p')"
-UPSTREAM="${UPSTREAM_LINE#\# 上游：}"
-SHORT="$(git -C "$UPSTREAM" rev-parse --short HEAD)"
-
-if [ -z "$REASON" ] && VERIFIED="$(git -C "$UPSTREAM" rev-parse --verify refs/heads/verified 2>/dev/null)"; then
-    HEAD="$(git -C "$UPSTREAM" rev-parse HEAD)"
-    if [ "$HEAD" != "$VERIFIED" ]; then
-        VERIFIED_SHORT="$(git -C "$UPSTREAM" rev-parse --short refs/heads/verified)"
-        REASON="上游 HEAD 還沒驗綠（verified $VERIFIED_SHORT，HEAD $SHORT）"
-    fi
-fi
-
 if [ -n "$REASON" ]; then
     echo "協定落後上游："
     printf '%s\n' "$MSG"
@@ -66,7 +76,7 @@ if [ -n "$REASON" ]; then
 fi
 
 
-if ! OUT="$(PROTOCOL_INSTALL_TRIGGER=auto_reinstall "$UPSTREAM/install.sh" "$REPO" 2>&1)"; then
+if ! OUT="$(PROTOCOL_INSTALL_TRIGGER=auto_reinstall "$UPSTREAM/install.sh" "$REPO" ${INSTALL_ARGS[@]+"${INSTALL_ARGS[@]}"} 2>&1)"; then
     printf '%s\n' "$OUT"
     printf 'install.sh 失敗，沒有 commit；主樹現在是什麼狀態就是什麼狀態，沒有還原。\n' >&2
     exit 1

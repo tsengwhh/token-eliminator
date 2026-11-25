@@ -105,7 +105,16 @@ fi
 # when that is safe (`auto_reinstall.sh` decides). Same fire-and-forget shape as
 # the prune block above: its exit code never gates the turn, and the stamp
 # throttles it to once per 30 minutes (hardcoded on purpose).
-REINSTALL_STAMP="${XDG_RUNTIME_DIR:-/tmp}/claude-push-one/reinstall.stamp"
+# `issues/572`: one stamp per repo. A machine-wide stamp let the protocol repo's own stops
+# (frequent) silence every consumer's auto-reinstall for 30 minutes.
+REINSTALL_SCOPE=unscoped
+if [ -f "$PROTOCOL_CORE_ROOT/tools/lib/repo_lock_scope.sh" ]; then
+    # shellcheck source=../lib/repo_lock_scope.sh
+    source "$PROTOCOL_CORE_ROOT/tools/lib/repo_lock_scope.sh"
+    REINSTALL_SCOPE="$(repo_scope_id "$PROTOCOL_REPO_ROOT" 2>/dev/null)"
+    REINSTALL_SCOPE="${REINSTALL_SCOPE:-unscoped}"
+fi
+REINSTALL_STAMP="${XDG_RUNTIME_DIR:-/tmp}/claude-push-one/reinstall-$REINSTALL_SCOPE.stamp"
 if [ -f "$PROTOCOL_CORE_ROOT/tools/auto_reinstall.sh" ] \
    && ! find "$REINSTALL_STAMP" -mmin -30 2>/dev/null | grep -q .; then
     REINSTALL_OUT="$(bash "$PROTOCOL_CORE_ROOT/tools/auto_reinstall.sh" 2>&1)"

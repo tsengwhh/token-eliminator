@@ -4,6 +4,12 @@
 # Usage:
 #   ./install.sh /path/to/consumer            # install or update
 #   ./install.sh /path/to/consumer --dry-run  # print what would change, touch nothing
+#   ./install.sh /path/to/consumer --sha <rev> # install that commit instead of HEAD (issues/572)
+#
+# With --sha, every input that ends up in the target is read from <rev> through
+# git (the version directory, the hook list, the .protocol.json skeleton), never
+# from the working tree, so the pinned SHA and the shipped content agree and a
+# dirty working tree is not a reason to refuse.
 #
 # Materialize the pinned MANIFEST in a shared cache, then mount it into a
 # consumer. Migration deletes only files proven identical to its old version.
@@ -13,12 +19,15 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DRY_RUN=0
 TARGET=""
+SHA_ARG=""
 
 die() { printf '%s\n' "$*" >&2; exit 1; }
 
 while [ $# -gt 0 ]; do
     case "$1" in
         --dry-run) DRY_RUN=1; shift ;;
+        --sha) [ $# -ge 2 ] || die "--sha 需要一個 commit"
+               SHA_ARG="$2"; shift 2 ;;
         -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
         -*) die "不認得的旗標：$1" ;;
         *)  [ -z "$TARGET" ] || die "只能指定一個目標，已經有 $TARGET"
@@ -29,7 +38,7 @@ done
 # A preview must not create import caches in the source or consumer.
 [ "$DRY_RUN" -eq 1 ] && export PYTHONDONTWRITEBYTECODE=1
 
-[ -n "$TARGET" ] || die "用法：$0 <消費者 repo 的路徑> [--dry-run]"
+[ -n "$TARGET" ] || die "用法：$0 <消費者 repo 的路徑> [--dry-run] [--sha <rev>]"
 [ -d "$TARGET" ] || die "找不到目錄：$TARGET"
 TARGET="$(cd "$TARGET" && pwd)"
 [ "$TARGET" != "$HERE" ] || die "目標就是協定 repo 自己。這支腳本是掛載到消費者 repo 的。"
@@ -84,7 +93,9 @@ done
 # **這裡不能只印一行資訊就照樣投放**——舊版那樣做，而 HEAD 的 SHA 照樣會寫進
 # tools/.protocol-version，於是那個 SHA 之後對不上被投放的內容，消費者事後
 # 唯一能回答「我裝的是哪一版」的地方就這樣被寫成假的（issues/109）。
-SOURCE_DIRTY="$(git -C "$HERE" status --porcelain -- "${ENTRIES[@]}" 2>/dev/null)"
+# issues/572: with --sha the content comes from that commit through git, so the working tree is irrelevant.
+SOURCE_DIRTY=""
+[ -n "$SHA_ARG" ] || SOURCE_DIRTY="$(git -C "$HERE" status --porcelain -- "${ENTRIES[@]}" 2>/dev/null)"
 if [ -n "$SOURCE_DIRTY" ] && [ "$DRY_RUN" -eq 0 ]; then
     printf '來源端（協定 repo 自己）在 MANIFEST 會投放的路徑上有未提交的變更：\n\n%s\n\n' "$SOURCE_DIRTY" >&2
     printf '拒絕投放：投放出去的內容會對不上等一下要寫進\n' >&2
@@ -93,7 +104,13 @@ if [ -n "$SOURCE_DIRTY" ] && [ "$DRY_RUN" -eq 0 ]; then
 fi
 
 # ---- 投放 -------------------------------------------------------------------
-UPSTREAM_SHA="$(git -C "$HERE" rev-parse HEAD 2>/dev/null || echo unknown)"
+if [ -n "$SHA_ARG" ]; then
+    # exit 2 and nothing written: the resolution happens before the first write to the target.
+    UPSTREAM_SHA="$(git -C "$HERE" rev-parse --verify "$SHA_ARG^{commit}" 2>/dev/null)" \
+        || { printf '%s\n' "--sha 解不出 commit：$SHA_ARG（在 $HERE 裡）" >&2; exit 2; }
+else
+    UPSTREAM_SHA="$(git -C "$HERE" rev-parse HEAD 2>/dev/null || echo unknown)"
+fi
 
 printf '協定 repo   %s\n' "$HERE"
 printf '上游 commit %s%s\n' "$UPSTREAM_SHA" \
@@ -139,7 +156,7 @@ else
 fi
 OLD_LOCK="$(python3 "$CORE_TOOL" lock-read "$TARGET" 2>&1)"; LOCK_RC=$?
 [ "$LOCK_RC" -eq 0 ] || [ "$LOCK_RC" -eq 3 ] || die "$OLD_LOCK"
-python3 - "$HERE" "$TARGET" "$DRY_RUN" "$LOCK_RC" "$OLD_LOCK" <<'PYCLEAN'
+python3 - "$HERE" "$TARGET" "$DRY_RUN" "$LOCK_RC" "$OLD_LOCK" "$UPSTREAM_SHA" <<'PYCLEAN'
 import subprocess
 import sys
 from pathlib import Path
@@ -158,7 +175,8 @@ mounted_links = 0
 skipped_directories = set()
 core = (target / '.protocol').resolve()
 # Report current paths too, without expanding the set eligible for removal.
-current = ship_set(str(here), 'HEAD')
+# issues/572: the commit being installed, not the working tree's HEAD.
+current = ship_set(str(here), sys.argv[6])
 for rel in sorted(set(files or []) | set(current)):
     path = target / rel
     linked_parent = next((p for p in path.parents
@@ -322,17 +340,23 @@ if [ "$DRY_RUN" -eq 0 ]; then
     done
 fi
 
+# Upstream-relative paths read through git at $UPSTREAM_SHA (issues/572), not mount paths.
+SETTINGS_HOOKS_REL='docs/agents/settings-hooks.json'; SKELETON_REL='docs/agents/protocol-config.skeleton.json'  # mount-literal
+
 # ---- 註冊 hook：**加進去，永遠不拿掉** ---------------------------------------
 # `.claude/settings.json` 不在 MANIFEST 上，理由是投放整份會蓋掉消費者的權限設定，
 # 而那個覆寫是靜默的。但「印一段請你自己貼」也不對——**沒貼就是閘門不存在，
 # 而它看起來一切正常**。所以這裡做的是加法合併：協定要的 hook 條目不在就補上，
 # 已經在的不動，消費者自己的任何條目一個都不碰。
 merge_settings() {
-    "$1" - "$TARGET" "$HERE" "$DRY_RUN" <<'PYEOF'
-import json, pathlib, re, sys
+    "$1" - "$TARGET" "$HERE" "$DRY_RUN" "$UPSTREAM_SHA" "$SETTINGS_HOOKS_REL" <<'PYEOF'
+import json, pathlib, re, subprocess, sys
 
 target, here, dry = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3] == '1'
-want = json.loads((here / 'docs/agents/settings-hooks.json').read_text(encoding='utf-8'))  # mount-literal
+# issues/572: the hook list of the commit being installed, read through git (not the working tree).
+want = json.loads(subprocess.run(
+    ['git', '-C', str(here), 'show', f'{sys.argv[4]}:{sys.argv[5]}'],
+    capture_output=True, text=True, check=True).stdout)
 path = target / '.claude/settings.json'
 
 cur = {}
@@ -426,7 +450,9 @@ MERGE_RC=$?
 # （fail-safe，見 `protocol_config.py` 的 `configured()`），寫成空值反而會關掉保護
 # （fail-open）。骨架列出來的鍵都已經是安全的空預設，只有這三個是刻意留白。
 if [ ! -e "$TARGET/.protocol.json" ] && [ "$DRY_RUN" -eq 0 ]; then
-    cp "$HERE/docs/agents/protocol-config.skeleton.json" "$TARGET/.protocol.json"
+    # issues/572: the skeleton of the commit being installed, not the working tree's.
+    git -C "$HERE" show "$UPSTREAM_SHA:$SKELETON_REL" > "$TARGET/.protocol.json" \
+        || { rm -f "$TARGET/.protocol.json"; die "讀不到 $UPSTREAM_SHA 的 $SKELETON_REL"; }
     printf '\n寫了一份 .protocol.json 骨架。它刻意沒寫 protected_paths / protected_paths_reason /\n'
     printf 'document_exemptions 這三個鍵——鍵不存在時工具會退回內建預設（fail-safe）。\n'
     printf '這個 repo 需要保護哪些檔案，就自己填上這三個鍵。鍵表與可以抄的範例：\n'

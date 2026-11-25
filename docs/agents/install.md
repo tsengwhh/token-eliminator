@@ -104,6 +104,11 @@ Git common dir 找主樹的 `.protocol`；整條指令只執行工具一次，�
 不在 Git repo 內會 exit 2 並說明無法判定服務對象。跨目錄呼叫可明確設定 `PROTOCOL_REPO_ROOT`。
 `auto_reinstall.sh` 發現落後上游、沒有在飛的 PUSH 棒且棒的狀態目錄可讀時，
 會自動執行安裝器切換掛載點與版本鎖；消費者主樹有未提交改動也可更新。
+上游有 `verified` ref 時，裝的是 `verified` 那個 SHA（`install.sh --sha <verified>`），不是上游 HEAD——
+推翻 issues/545 Decision 2「HEAD 要等於 verified 才裝」，因為開發中的 master 幾乎總是領先 `verified`，那個條件幾乎不成立。
+版本鎖已經是 `verified`、或 `verified` 是版本鎖的祖先時什麼都不做，**永不降版**。上游沒有 `verified`（遠端 release clone）時照舊裝 HEAD。
+`install.sh --sha <rev>` 會從該 commit 以 git 讀所有寫進消費者的輸入（版本目錄、hook 清單、`.protocol.json` 骨架），不讀工作區，所以也不檢查來源端未提交變更。
+自動重裝的 30 分鐘節流戳記是每個 repo 一個（`reinstall-<scope>.stamp`），協定 repo 自己的收尾不會讓消費者被跳過。
 更新前主樹乾淨、更新後有變更時才以 `chore: reinstall protocol <short>` 提交一次
 （正常掛載更新不產生 Git 變更；第一次從複製模式遷移會產生）。原本不乾淨則不提交，
 列出留下的變更讓消費者處理。成功後執行 `protocol_core.py gc`，有刪除才轉印輸出；
