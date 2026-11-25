@@ -139,11 +139,13 @@ if [ -n "${CLAUDE_PUSH_MAX_CONCURRENT:-}" ] && [ "$CHAIN_LEG" -le 1 ]; then
         printf '  兩個都成立才調，而且一次調一格再重量。當下量到的值：\n' >&2
         "$PY" - "$REPO" "$BASELINE_MAX_CONCURRENT" "$PROTOCOL_CORE_ROOT/tools" <<'PYEOF' >&2
 import sys, time
+sys.path.insert(0, sys.argv[-1] + '/internal')
+sys.path.insert(0, sys.argv[-1] + '/lib')
 sys.path.insert(0, sys.argv[-1])
-import board
+import board_model
 cap = int(sys.argv[2])
-sat_pct, sat_n = board.cap_saturation_pct(cap, now=time.time())
-wait_pct, wait_n = board.verify_wait_pct()
+sat_pct, sat_n = board_model.cap_saturation_pct(cap, now=time.time())
+wait_pct, wait_n = board_model.verify_wait_pct()
 
 def fmt(pct, n):
     return f'{pct:.1f}%（{n} 筆）' if pct is not None else f'資料不足（{n} 筆）'
@@ -538,7 +540,7 @@ fi
 # **Counting is by holder, not by file.** The state directory still accumulates
 # lock files from every run that ever held one, so counting `*.lock` would let
 # history eat the allowance -- five unheld files were sitting there when this was
-# written. The holder probe is `roster._holders` via `board.push_runs()`, reused
+# written. The holder probe is `roster._holders` via `board_model.push_runs()`, reused
 # rather than rewritten: `issues/79` exists because two tools disagreed about one
 # state, and a second probe here would be that ticket again.
 #
@@ -558,9 +560,11 @@ in_flight_legs() {  # -> "<ticket>\t<stage>\t<pid>" per held lock, ours excluded
     CLAUDE_PUSH_STATE_DIR="$STATE_DIR" "$PY" - "$REPO" "$LOCK" "$PROTOCOL_CORE_ROOT/tools" <<'PYEOF'
 import sys
 from pathlib import Path
+sys.path.insert(0, sys.argv[-1] + '/internal')
+sys.path.insert(0, sys.argv[-1] + '/lib')
 sys.path.insert(0, sys.argv[-1])
-import board
-runs = board.push_runs()
+import board_model
+runs = board_model.push_runs()
 if runs is None:  # the directory is there and unreadable -- not an empty queue
     raise SystemExit(1)
 caller_lock = Path(sys.argv[2]).resolve()

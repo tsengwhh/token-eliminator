@@ -26,7 +26,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../lib/protocol_roots.sh"
 # this, a leg's own tree going momentarily clean between two commits would
 # have its own Stop hook delete the very directory it is running in. This
 # reuses the exact lock probe `integrate.sh --prune` already has
-# (`board.push_runs()`'s `in_flight`), not a second, divergent one.
+# (`board_model.push_runs()`'s `in_flight`), not a second, divergent one.
 set -uo pipefail
 
 TOOLS_DIR="$PROTOCOL_CORE_ROOT/tools"
@@ -51,9 +51,11 @@ repo_root() {
 locked_run_ids() {
     "$PY" - "$TOOLS_DIR" <<'PYEOF'
 import sys
+sys.path.insert(0, sys.argv[1] + '/internal')
+sys.path.insert(0, sys.argv[1] + '/lib')
 sys.path.insert(0, sys.argv[1])
-import board
-for run in (board.push_runs() or []):
+import board_model
+for run in (board_model.push_runs() or []):
     if run.in_flight and run.run_id:
         print(run.run_id)
 PYEOF

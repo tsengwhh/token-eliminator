@@ -552,9 +552,11 @@ PYEOF
 locked_run_ids() {
     "$PY" - "$TOOLS_DIR" <<'PYEOF'
 import sys
+sys.path.insert(0, sys.argv[1] + '/internal')
+sys.path.insert(0, sys.argv[1] + '/lib')
 sys.path.insert(0, sys.argv[1])
-import board
-for run in (board.push_runs() or []):
+import board_model
+for run in (board_model.push_runs() or []):
     if run.in_flight and run.run_id:
         print(run.run_id)
 PYEOF

@@ -82,63 +82,31 @@ try:
     from close_ticket import CLOSE_NOTES_HEADING  # noqa: E402
 except ImportError:
     CLOSE_NOTES_HEADING = '## 關票'
-from board_model import (  # noqa: E402,F401  -- re-export: `board.X` keeps working
-    _fastlane_active,
-    TRANSCRIPT_TAIL_BYTES, _short_model, format_model_usage, model_display, transcript_model,
+from board_model import (  # noqa: E402  -- only what board.py uses or a consumer reaches as `board.X`;
+    # everything else is forwarded by `__getattr__` below (session-workflow/issues/573)
     CLOSED,
     ISSUES,
-    configured,
-    ticket_owner,
-    ticket_stage,
-    ticket_status,
     REPO,
     STATUS_LABELS,
-    _NO_HEADER,
-    _NO_OWNER,
-    _NO_STAGE,
     last_touched,
-    age_text,
     Ticket,
     MAX_LANDED_LEGS,
     MAX_LEG_HITS,
     MAX_TICKET_COST_USD,
     _dedupe_by_branch,
     _board_now,
-    CONTEXT_CLEAR_TOKENS,
-    _TAIL_CHUNK,
-    _PROMPT_MIN,
-    _PROMPT_MAX,
-    _argv,
-    _tail_records,
-    _prompt_text,
-    _transcript_facts,
-    session_contexts,
     SEGMENTS,
     LEAD_TIME,
     PROTOCOL_FEATURES,
     PRODUCT_FEATURES,
-    _ISSUE_PATH,
-    _commits_touching_scratch,
-    _statuses_at,
     header_history,
     segment_samples,
-    PushCostSample,
-    ReviewVerdictSample,
-    DeciderCostSample,
-    SeizeSample,
-    legs_tsv_path,
     decider_cost_samples,
-    PUSH_LEG_STAGES,
     push_legs_cost_samples,
     verify_wait_pct,
     cap_saturation_pct,
     review_verdict_samples,
     seize_samples,
-    decider_turn_samples,
-    decider_loop_facts,
-    decider_in_flight,
-    _legacy_ticket,
-    _dispatch_agents,
     push_cost_samples,
     push_token_runs,
     _repo_scope_id,
@@ -146,47 +114,31 @@ from board_model import (  # noqa: E402,F401  -- re-export: `board.X` keeps work
     PushRecord,
     PushRun,
     _codex_progress,
-    _no_commit_progress,
     push_runs,
-    _ticket_lock_slug,
     _in_flight_ticket_paths,
     _latest_finished_run_by_ticket,
-    LegOutcome,
     classify_leg,
     leg_hit_streak,
-    _lock_is_for_closed_ticket,
-    _lock_slug_index,
-    _push_records,
-    _lock_is_held,
-    _max_concurrent,
-    DispatchRow,
     DispatchPlan,
-    _LANDED,
-    after_blocker,
-    _merged_after_review,
-    _PARKED_AFTER_REVIEW,
-    after_numbers,
     dispatch_plan,
-    header_value,
-    priority_rank,
     ticket_status_labels,
     fastlane_progress,
     fastlane_progress_text,
-    fastlane_model,
-    _last_assistant_model,
-    _projects_dir,
-    RuleHit,
     read_rule_hits,
-    _INBOX_STATUSES,
     _trunk_facts,
-    trunk_state_dir,
-    red_handler,
-    paused_until_path,
-    read_paused_until,
-    read_paused_agents,
-    LEGACY_PAUSE_KEY,
     snapshot,
 )
+
+import board_model  # noqa: E402
+
+
+def __getattr__(name: str):
+    """Forward any other `board_model` name, so `board.X` keeps resolving without a
+    hand-copied re-export list (`issues/562`: one missing name turned trunk red)."""
+    try:
+        return getattr(board_model, name)
+    except AttributeError:
+        raise AttributeError(f"module 'board' has no attribute {name!r}") from None
 
 _TICKET_WIDTH = 62
 def _width(text: str) -> int:
@@ -1183,11 +1135,6 @@ def render_pretty(snap: dict) -> list[str]:
           (trunk['culprit'] or '—')[:12]]])]
     out += decider_loop_lines(snap['decider_loop'])
     return out
-
-
-def board_status(status: str | None) -> str:
-    return STATUS_LABELS.get(status, status) if status else _NO_HEADER
-
 
 
 def main() -> int:

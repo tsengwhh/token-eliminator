@@ -55,9 +55,11 @@ BEFORE_STATUS="$(git -C "$REPO" status --porcelain 2>/dev/null)"
 REASON=""
 "$PY" - "$HERE" <<'PYEOF'
 import sys
+sys.path.insert(0, sys.argv[1] + '/internal')
+sys.path.insert(0, sys.argv[1] + '/lib')
 sys.path.insert(0, sys.argv[1])
-import board
-runs = board.push_runs()
+import board_model
+runs = board_model.push_runs()
 if runs is None:
     raise SystemExit(2)
 raise SystemExit(3 if any(run.in_flight for run in runs) else 0)
