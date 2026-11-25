@@ -49,6 +49,7 @@ from protocol_roots import core_root, repo_root  # noqa: E402
 REPO = repo_root()
 CORE = core_root()
 
+import legs_tsv  # noqa: E402
 import board_model  # noqa: E402
 import agent_pick  # noqa: E402
 import codex_quota  # noqa: E402
@@ -690,20 +691,15 @@ def _enter_pause(repo: Path, resets_at: str, *, until: float | None = None,
 def _finished_row(rel: str, since: float) -> dict[str, str] | None:
     """Last `finished` row of `legs.tsv` for this ticket written since `since`."""
     from datetime import datetime
-    try:
-        lines = board_model.legs_tsv_path().read_text(encoding='utf-8', errors='replace').splitlines()
-    except OSError:
-        return None
-    for line in reversed(lines):
-        cols = line.split('\t')
-        if len(cols) < 4 or cols[3] != 'finished' or cols[1] != rel:
+    for row in reversed(legs_tsv.rows(legs_tsv.legs_path(REPO))):
+        if row.event != 'finished' or row.run != rel:
             continue
         try:
-            if datetime.fromisoformat(cols[0]).timestamp() < since - 2:
+            if datetime.fromisoformat(row.ts).timestamp() < since - 2:
                 return None
         except ValueError:
             return None
-        return dict(c.split('=', 1) for c in cols[4:] if '=' in c)
+        return row.kv
     return None
 
 
@@ -720,16 +716,11 @@ def _recently_finished(rel: str, now: float) -> bool:
 
 def _last_finished_time(rel: str) -> float | None:
     from datetime import datetime
-    try:
-        lines = board_model.legs_tsv_path().read_text(encoding='utf-8', errors='replace').splitlines()
-    except OSError:
-        return None
-    for line in reversed(lines):
-        cols = line.split('\t')
-        if len(cols) < 4 or cols[3] != 'finished' or cols[1] != rel:
+    for row in reversed(legs_tsv.rows(legs_tsv.legs_path(REPO))):
+        if row.event != 'finished' or row.run != rel:
             continue
         try:
-            return datetime.fromisoformat(cols[0]).timestamp()
+            return datetime.fromisoformat(row.ts).timestamp()
         except ValueError:
             return None
     return None

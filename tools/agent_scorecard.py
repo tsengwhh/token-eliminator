@@ -33,6 +33,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import ticket_header  # noqa: E402
+import legs_tsv  # noqa: E402
 import repo_scope  # noqa: E402
 import touches  # noqa: E402
 from protocol_roots import repo_root  # noqa: E402
@@ -45,15 +46,6 @@ MIN_SAMPLES = 5
 def git(repo: Path, *args: str) -> str | None:
     r = subprocess.run(['git', '-C', str(repo), *args], capture_output=True, text=True)
     return r.stdout if r.returncode == 0 else None
-
-
-def fields(line: str) -> dict[str, str]:
-    out: dict[str, str] = {}
-    for f in line.split('\t')[4:]:
-        if '=' in f:
-            k, v = f.split('=', 1)
-            out.setdefault(k, v)
-    return out
 
 
 def header(repo: Path, rel: str) -> dict[str, str] | None:
@@ -145,18 +137,11 @@ MODEL_ALIASES = {'sonnet': 'claude-sonnet-5-5', 'opus': 'claude-opus-5-5', 'haik
 
 def build(repo: Path, legs: Path, red_history: Path) -> list[Row]:
     repo = Path(repo)
-    try:
-        lines = Path(legs).read_text(encoding='utf-8', errors='replace').splitlines()
-    except OSError:
-        lines = []
     runs: dict[str, dict[str, dict]] = {}   # ticket -> run -> finished fields
     verdict: dict[str, str] = {}
-    for line in lines:
-        p = line.split('\t')
-        if len(p) < 5:
-            continue
-        ticket, stage, event = p[1], p[2], p[3]
-        f = fields(line)
+    for leg in legs_tsv.rows(legs, first=True):
+        ticket, stage, event = leg.run, leg.stage, leg.event
+        f = leg.kv
         if stage == 'implement' and event == 'finished' and f.get('run'):
             runs.setdefault(ticket, {})[f['run']] = f
         elif stage == 'review' and event == 'finished' and 'verdict' in f:
@@ -231,16 +216,11 @@ class DeciderRow:
 
 
 def build_decider(legs: Path) -> list[DeciderRow]:
-    try:
-        lines = Path(legs).read_text(encoding='utf-8', errors='replace').splitlines()
-    except OSError:
-        lines = []
     groups: dict[str, DeciderRow] = {}
-    for line in lines:
-        p = line.split('\t')
-        if len(p) < 4 or p[2] not in ('decider-turn', 'decider-close') or p[3] != 'finished':
+    for leg in legs_tsv.rows(legs, first=True):
+        if leg.stage not in ('decider-turn', 'decider-close') or leg.event != 'finished':
             continue
-        f = fields(line)
+        f = leg.kv
         agent = f.get('agent') or '?'
         row = groups.setdefault(agent, DeciderRow(agent))
         row.turns += 1
@@ -274,8 +254,7 @@ def main() -> int:
     repo = Path(a.repo)
     state = Path(os.environ.get('XDG_STATE_HOME') or Path.home() / '.local' / 'state')
     scope = repo_scope.repo_scope_id(repo)
-    legs = Path(a.legs or os.environ.get('CLAUDE_PUSH_LEGS_FILE')
-                or state / f'claude-push-one-{scope}' / 'legs.tsv')
+    legs = Path(a.legs) if a.legs else legs_tsv.legs_path(repo)
     red = Path(a.red_history or state / f'claude-trunk-verify-{scope}' / 'red-history.tsv')
     print(render(build(repo, legs, red)))
     print()

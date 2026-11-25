@@ -35,6 +35,7 @@ from datetime import datetime
 from pathlib import Path
 
 import repo_scope
+import legs_tsv
 
 #: USD per million tokens. Named here, in one place, so a rate change never
 #: hides inside the arithmetic below (`issues/160`'s "不要去猜價格"). Source:
@@ -67,11 +68,7 @@ repo_scope_id = repo_scope.repo_scope_id
 
 
 def legs_tsv_path(repo: Path) -> Path:
-    override = os.environ.get('CLAUDE_PUSH_LEGS_FILE')
-    if override:
-        return Path(override)
-    base = os.environ.get('XDG_STATE_HOME') or str(Path.home() / '.local' / 'state')
-    return Path(base.rstrip('/')) / f'claude-push-one-{repo_scope_id(repo)}' / 'legs.tsv'
+    return legs_tsv.legs_path(repo)
 
 
 def sum_usage(transcript_path: Path) -> dict:

@@ -43,6 +43,7 @@ from ticket_header import block as _header_block, field as _header_value, status
 
 from push_state import push_state_dir as _push_state_dir  # noqa: E402
 import repo_scope  # noqa: E402
+import legs_tsv  # noqa: E402
 import roster  # noqa: E402
 import unmerged_work  # noqa: E402
 # `issues/94`: a tool copied without its neighbour still has to run. Several
@@ -512,36 +513,27 @@ class SeizeSample:
 #: but rooted at `XDG_STATE_HOME` (persistent) rather than `XDG_RUNTIME_DIR`
 #: (tmpfs) -- the two are deliberately different directories.
 def legs_tsv_path() -> Path:
-    override = os.environ.get('CLAUDE_PUSH_LEGS_FILE')
-    if override:
-        return Path(override)
-    base = os.environ.get('XDG_STATE_HOME') or str(Path.home() / '.local' / 'state')
-    return Path(base.rstrip('/')) / f'claude-push-one-{_repo_scope_id(REPO)}' / 'legs.tsv'
+    return legs_tsv.legs_path(REPO)
 
 
 def decider_cost_samples() -> list[DeciderCostSample]:
     """Read decider-side costs from `legs.tsv`'s `stage=decide` lines only.
 
-    `fields[2]` (`stage`) is the split from `push_cost_samples`: a PUSH run's
+    `row.stage` (`stage`) is the split from `push_cost_samples`: a PUSH run's
     `.record` file never holds a `stage=decide` line, and a decider's
     `legs.tsv` line never holds `stage=implement`/`review` -- checking it
     here is what keeps the two totals from double-counting the same row
     (`issues/160`'s "不要合成一個數字").
     """
     samples: list[DeciderCostSample] = []
-    try:
-        lines = legs_tsv_path().read_text(encoding='utf-8', errors='replace').splitlines()
-    except OSError:
-        return samples
-    for line in lines:
-        fields = line.split('\t')
-        if len(fields) < 4 or fields[2] != 'decide' or fields[3] != 'finished':
+    for row in legs_tsv.rows(legs_tsv_path(), first=True):
+        if row.stage != 'decide' or row.event != 'finished':
             continue
-        cost_field = next((field for field in fields if field.startswith('total_cost_usd=')), None)
-        if not cost_field:
+        cost_field = row.get('total_cost_usd')
+        if cost_field is None:
             continue
         try:
-            cost = float(cost_field.split('=', 1)[1])
+            cost = float(cost_field)
         except ValueError:
             continue
         samples.append(DeciderCostSample(cost=cost))
@@ -565,12 +557,7 @@ def push_legs_cost_samples() -> list[PushCostSample]:
     never claims to add to the decider total.
     """
     samples: list[PushCostSample] = []
-    try:
-        lines = legs_tsv_path().read_text(encoding='utf-8', errors='replace').splitlines()
-    except OSError:
-        return samples
-    for line in lines:
-        fields = line.split('\t')
+    for row in legs_tsv.rows(legs_tsv_path(), first=True):
         # `session-workflow/issues/185` Review 只列不擋 ①: this was a blacklist
         # `('decide', 'seize')` while two newer functions used the
         # `PUSH_LEG_STAGES` whitelist, and the reason written for the whitelist
@@ -579,19 +566,19 @@ def push_legs_cost_samples() -> list[PushCostSample]:
         # `total_cost_usd=`, so `cost_field` drops it), but a blacklist and a
         # whitelist over the same field is how the next person adding a stage
         # picks the wrong side. One list now.
-        if len(fields) < 4 or fields[2] not in PUSH_LEG_STAGES or fields[3] != 'finished':
+        if row.stage not in PUSH_LEG_STAGES or row.event != 'finished':
             continue
-        cost_field = next((field for field in fields if field.startswith('total_cost_usd=')), None)
-        if not cost_field:
+        cost_field = row.get('total_cost_usd')
+        if cost_field is None:
             continue
         try:
-            cost = float(cost_field.split('=', 1)[1])
+            cost = float(cost_field)
         except ValueError:
             continue
-        reason_field = next((field for field in fields if field.startswith('reason=')), None)
+        reason_field = row.get('reason')
         samples.append(PushCostSample(cost=cost,
-                                      reason=reason_field.split('=', 1)[1]
-                                      if reason_field else 'unknown'))
+                                      reason=reason_field
+                                      if reason_field is not None else 'unknown'))
     return samples
 
 
@@ -613,17 +600,11 @@ def verify_wait_pct(*, window: int = 20) -> tuple[float | None, int]:
     than dividing by zero.
     """
     samples: list[tuple[float, float]] = []
-    try:
-        lines = legs_tsv_path().read_text(encoding='utf-8', errors='replace').splitlines()
-    except OSError:
-        return None, 0
-    for line in lines:
-        fields = line.split('\t')
-        if len(fields) < 4 or fields[2] not in PUSH_LEG_STAGES or fields[3] != 'finished':
+    for row in legs_tsv.rows(legs_tsv_path(), first=True):
+        if row.stage not in PUSH_LEG_STAGES or row.event != 'finished':
             continue
-        wall_field = next((f[len('wall='):] for f in fields if f.startswith('wall=')), None)
-        wait_field = next((f[len('verify_wait='):] for f in fields
-                           if f.startswith('verify_wait=')), None)
+        wall_field = row.get('wall')
+        wait_field = row.get('verify_wait')
         if wall_field is None or wait_field is None:
             continue
         try:
@@ -657,20 +638,15 @@ def cap_saturation_pct(cap: int, *, now: float,
     """
     cutoff = now - window_seconds
     intervals: list[tuple[float, float]] = []
-    try:
-        lines = legs_tsv_path().read_text(encoding='utf-8', errors='replace').splitlines()
-    except OSError:
-        return None, 0
-    for line in lines:
-        fields = line.split('\t')
-        if len(fields) < 4 or fields[2] not in PUSH_LEG_STAGES or fields[3] != 'finished':
+    for row in legs_tsv.rows(legs_tsv_path(), first=True):
+        if row.stage not in PUSH_LEG_STAGES or row.event != 'finished':
             continue
-        wall_field = next((f[len('wall='):] for f in fields if f.startswith('wall=')), None)
+        wall_field = row.get('wall')
         if wall_field is None:
             continue
         try:
             wall = float(wall_field)
-            end = datetime.fromisoformat(fields[0]).timestamp()
+            end = datetime.fromisoformat(row.ts).timestamp()
         except ValueError:
             continue
         if end < cutoff:
@@ -709,18 +685,13 @@ def review_verdict_samples() -> list[ReviewVerdictSample]:
     fourth, unlabelled outcome.
     """
     samples: list[ReviewVerdictSample] = []
-    try:
-        lines = legs_tsv_path().read_text(encoding='utf-8', errors='replace').splitlines()
-    except OSError:
-        return samples
-    for line in lines:
-        fields = line.split('\t')
-        if len(fields) < 4 or fields[2] != 'review' or fields[3] != 'finished':
+    for row in legs_tsv.rows(legs_tsv_path(), first=True):
+        if row.stage != 'review' or row.event != 'finished':
             continue
-        verdict_field = next((field for field in fields if field.startswith('verdict=')), None)
-        if not verdict_field:
+        verdict_field = row.get('verdict')
+        if verdict_field is None:
             continue
-        samples.append(ReviewVerdictSample(verdict=verdict_field.split('=', 1)[1]))
+        samples.append(ReviewVerdictSample(verdict=verdict_field))
     return samples
 
 
@@ -728,24 +699,19 @@ def seize_samples() -> list[SeizeSample]:
     """Seize events, read from `legs.tsv`'s `stage=seize` lines
     (`session-workflow/issues/184`).
 
-    `./tools/seize.sh` writes one `finished` line per seize, `fields[1]` the
+    `./tools/seize.sh` writes one `finished` line per seize, `row.run` the
     ticket path and a `reason=` field -- both required for a line to count,
     same forgiving-skip shape `review_verdict_samples` uses for a line that
     predates the field it looks for.
     """
     samples: list[SeizeSample] = []
-    try:
-        lines = legs_tsv_path().read_text(encoding='utf-8', errors='replace').splitlines()
-    except OSError:
-        return samples
-    for line in lines:
-        fields = line.split('\t')
-        if len(fields) < 4 or fields[2] != 'seize' or fields[3] != 'finished':
+    for row in legs_tsv.rows(legs_tsv_path(), first=True):
+        if row.stage != 'seize' or row.event != 'finished':
             continue
-        reason_field = next((field for field in fields if field.startswith('reason=')), None)
-        if not reason_field:
+        reason_field = row.get('reason')
+        if reason_field is None:
             continue
-        samples.append(SeizeSample(ticket=fields[1], reason=reason_field.split('=', 1)[1]))
+        samples.append(SeizeSample(ticket=row.run, reason=reason_field))
     return samples
 
 
@@ -765,24 +731,19 @@ def _legacy_ticket(reason: str) -> str:
 
 def decider_turn_samples(limit: int = 6) -> list[dict]:
     """Latest finished decider turns from the shared legs log (issues/317)."""
-    try:
-        lines = legs_tsv_path().read_text(encoding='utf-8', errors='replace').splitlines()
-    except OSError:
-        return []
     samples = []
-    for line in lines:
-        fields = line.split('\t')
-        if len(fields) < 4 or fields[2] not in ('decider-turn', 'decider-close') or fields[3] != 'finished':
+    for row in legs_tsv.rows(legs_tsv_path()):
+        if row.stage not in ('decider-turn', 'decider-close') or row.event != 'finished':
             continue
-        values = dict(field.split('=', 1) for field in fields[4:] if '=' in field)
+        values = row.kv
         try:
             ticket = values.get('ticket') or _legacy_ticket(values.get('reason', ''))
             if not ticket:
                 continue
-            samples.append({'time': fields[0], 'agent': values['agent'],
+            samples.append({'time': row.ts, 'agent': values['agent'],
                             'exit': int(values['exit']), 'wall': int(values.get('wall', 0)),
                             'event': Path(values.get('reason', '')).name,
-                            'action': '關票' if fields[2] == 'decider-close' or Path(values.get('reason', '')).name.startswith('close-') else '裁決',
+                            'action': '關票' if row.stage == 'decider-close' or Path(values.get('reason', '')).name.startswith('close-') else '裁決',
                             'ticket': ticket,
                             'title': Ticket.read_title(REPO / ticket),
                             'outcome': values.get('outcome', '')})

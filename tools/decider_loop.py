@@ -179,8 +179,9 @@ class Turn:
 class Replay:
     """A close's mutation replay running in a detached worktree (issues/495); holds one general slot."""
 
-    def __init__(self, proc, tree, out, started, done):
+    def __init__(self, proc, tree, out, started, done, owner, claims):
         self.proc, self.tree, self.out, self.started, self.done = proc, tree, out, started, done
+        self.owner, self.claims = owner, claims
 
 
 class Scheduler:
@@ -216,14 +217,31 @@ class Scheduler:
         if commit is None:
             return FAILED
         name = f'close-{Path(ticket).name.split("-", 1)[0]}-{time.time_ns()}'
+        owner = name
+        self.claims_dir.mkdir(parents=True, exist_ok=True)
+        claims = self.claims_dir / f'{name}.claims'
+        snapshot = self.claims_dir / f'{name}.snapshot'
+        claims.touch()
+        snapshot.touch()
+        env = self._env(owner, claims, snapshot)
+        held = subprocess.run([self._claim_bin(), ticket], cwd=REPO,
+                              env={**env, 'DECIDER_TURN_PID': str(os.getpid())},
+                              capture_output=True, text=True)
+        if held.returncode == 1:  # A held close ticket must wait.
+            print(f'關票 {ticket}：已有 turn 認領，下一輪再試：{held.stdout.strip()}', flush=True)
+            self._remove_replay_files(claims)
+            return DEFERRED
+        if held.returncode != 0:
+            print(f'認領 {ticket} 失敗（exit {held.returncode}），不認領照跑：{held.stderr.strip()}', flush=True)
         wt_bin = os.environ.get('DECIDER_LOOP_WORKTREE_BIN') or str(CORE / 'tools/new_worktree.sh')  # mount-literal
         made = subprocess.run([wt_bin, name, '--detach', commit], cwd=REPO, capture_output=True, text=True,
                               env={**os.environ, 'CLAUDE_PUSH_TICKET': ticket})
         if made.returncode != 0:
             print(f'重現的 worktree 開不起來：{made.stderr.strip()}', flush=True)
+            self._release(owner, claims)
+            self._remove_replay_files(claims)
             return FAILED
         tree = REPO / '.worktrees' / name
-        self.claims_dir.mkdir(parents=True, exist_ok=True)
         out = self.claims_dir / f'{name}.out'
         try:
             with out.open('wb') as sink:
@@ -232,10 +250,17 @@ class Scheduler:
         except OSError as error:
             print(f'重現無法啟動：{error}', flush=True)
             self._remove_tree(tree)
+            self._release(owner, claims)
+            self._remove_replay_files(claims)
             return FAILED
         print(f'關票 {ticket}：突變重現在 {tree} 背景進行', flush=True)
-        self.replays.append(Replay(proc, tree, out, time.monotonic(), done))
+        self.replays.append(Replay(proc, tree, out, time.monotonic(), done, owner, claims))
         return STARTED
+
+    @staticmethod
+    def _remove_replay_files(claims: Path) -> None:
+        for suffix in ('.claims', '.snapshot', '.out'):
+            claims.with_suffix(suffix).unlink(missing_ok=True)
 
     @staticmethod
     def _remove_tree(tree: Path) -> None:
@@ -248,9 +273,12 @@ class Scheduler:
                 continue
             self.replays.remove(job)
             output = job.out.read_text(encoding='utf-8', errors='replace') if job.out.exists() else ''
-            job.out.unlink(missing_ok=True)
             self._remove_tree(job.tree)
-            job.done(rc, output, '', time.monotonic() - job.started)
+            try:
+                job.done(rc, output, '', time.monotonic() - job.started)
+            finally:
+                self._release(job.owner, job.claims)
+                self._remove_replay_files(job.claims)
 
     def submit(self, prefix, content, subject, lane, on_success=None, undo=None, on_failure=None) -> str:
         if self.running_in(lane) >= self.slots[lane]:
