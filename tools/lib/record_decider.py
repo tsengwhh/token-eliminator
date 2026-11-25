@@ -43,6 +43,15 @@ import legs_tsv
 #: 2026-08-22 measurement in `issues/160` (Opus 5, 1h-TTL cache) -- that
 #: measurement's own numbers reproduce exactly at these rates.
 RATES_USD_PER_MTOK: dict[str, dict[str, float]] = {
+    # legs.tsv 的 CLI 自報成本擬合，2026-11-25。
+    'claude-opus-5-5': {
+        'input': 8.0, 'output': 20.0,
+        'cache_read': 0.2, 'cache_write_5m': 8.0, 'cache_write_1h': 8.0,
+    },
+    'claude-sonnet-5-5': {
+        'input': 4.0, 'output': 10.0,
+        'cache_read': 0.1, 'cache_write_5m': 4.0, 'cache_write_1h': 4.0,
+    },
     'claude-opus-5': {
         'input': 5.0, 'output': 25.0,
         'cache_read': 0.5, 'cache_write_5m': 6.25, 'cache_write_1h': 10.0,
@@ -116,7 +125,7 @@ def sum_usage(transcript_path: Path) -> dict:
             details = usage.get('output_tokens_details') or {}
             totals['thinking_tokens'] += details.get('thinking_tokens', 0) or 0
             creation = usage.get('cache_creation') or {}
-            totals['cache_write_5m'] += creation.get('ephemeral_5m_input_tokens', 0) or 0
+            totals['cache_write_5m'] += creation.get('ephemeral_5m_input_tokens', usage.get('cache_creation_input_tokens', 0) if not creation else 0) or 0
             totals['cache_write_1h'] += creation.get('ephemeral_1h_input_tokens', 0) or 0
     return totals
 

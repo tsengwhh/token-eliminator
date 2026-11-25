@@ -74,4 +74,17 @@ fi
 # issues/563: remember this session so the board can show its model. Never fatal.
 python3 "$PROTOCOL_CORE_ROOT/tools/lib/fastlane_session.py" record "$REPO/.worktrees/$WT_NAME" ||
     printf '警告：fastlane_session record 失敗，看板不會顯示模型\n' >&2
+# Persistent start survives worktree cleanup; recording must never block taking.
+python3 - "$PROTOCOL_CORE_ROOT/tools/lib" "$REPO" "$REPO/.worktrees/$WT_NAME" "$TICKET_NUM" <<'PYTAKE' ||
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from record_fastlane import record_take
+try:
+    record_take(Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4])
+except (OSError, ValueError) as exc:
+    print(f'警告：fastlane-take 記錄失敗：{exc}', file=sys.stderr)
+    raise SystemExit(1)
+PYTAKE
+    printf '警告：fastlane-take 記錄失敗，不影響領票\n' >&2
 "$PROTOCOL_CORE_ROOT/tools/subagent_brief.sh" "$TICKET"

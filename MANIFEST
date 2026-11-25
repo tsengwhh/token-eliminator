@@ -92,6 +92,7 @@ tools/hooks/push_write_guard.sh
 tools/hooks/remote_guard.py
 tools/hooks/remote_guard.sh
 tools/lib/record_decider.py
+tools/lib/record_fastlane.py
 tools/record_kill.py
 tools/lib/repo_lock_scope.sh
 tools/lib/repo_scope.py
