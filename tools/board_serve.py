@@ -44,6 +44,7 @@ import agy_quota  # noqa: E402
 import board_model  # noqa: E402
 import claude_quota  # noqa: E402
 import codex_quota  # noqa: E402
+import unmerged_work  # noqa: E402
 
 HOST = '127.0.0.1'
 PORT_ATTEMPTS = 10
@@ -183,6 +184,39 @@ def _cached_tickets(ages: dict, now: float) -> list:
     return tickets
 
 
+# `issues/569`: `unmerged_non_document_commits` (22 git subprocesses, ~0.25 s) is a
+# pure function of the branches and the worktree list: master's sha, each
+# branch's sha and the diff against master are all decided by the
+# `refs/heads` (name, sha) pairs, `DOCUMENT_PREFIXES` is read once at import.
+# So the result is reused while both stay the same. A key that cannot be read
+# is never cached -- the scan then runs fresh, as before.
+_unmerged_cache = None  # (key, unmerged list)
+
+
+def _unmerged_key(repo) -> tuple[str, str] | None:
+    parts = []
+    for args in (['for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads'],
+                 ['worktree', 'list', '--porcelain']):
+        try:
+            out = subprocess.run(['git', *args], cwd=repo, capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if out.returncode != 0:
+            return None
+        parts.append(out.stdout)
+    return (parts[0], parts[1])
+
+
+def _cached_unmerged() -> list:
+    global _unmerged_cache
+    key = _unmerged_key(board_model.REPO)
+    if key is not None and _unmerged_cache is not None and _unmerged_cache[0] == key:
+        return _unmerged_cache[1]
+    unmerged = unmerged_work.unmerged_non_document_commits(board_model.REPO)
+    _unmerged_cache = (key, unmerged) if key is not None else None
+    return unmerged
+
+
 def snapshot_body() -> bytes:
     global _snapshot_cache
     with _snapshot_lock:
@@ -193,7 +227,7 @@ def snapshot_body() -> bytes:
         now = board_model._board_now()
         ages = _cached_ages()
         tickets = _cached_tickets(ages, now)
-        snap = board_model.snapshot(now=now, tickets=tickets)
+        snap = board_model.snapshot(now=now, tickets=tickets, unmerged=_cached_unmerged())
         _snapshot_cache = (time.monotonic(), json.dumps(snap, ensure_ascii=False).encode())
         return _snapshot_cache[1]
 

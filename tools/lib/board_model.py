@@ -2190,7 +2190,13 @@ def snapshot(*, repo: Path = REPO, now: float, runtime: Path | None = None,
         dirty = unmerged_work.dirty_worktrees(repo)
     paused_agents = read_paused_agents(repo, runtime, now)
     paused = max(paused_agents.values(), default=None)
-    plan = dispatch_plan(tickets, runs, repo=repo, cap=cap, state=state)
+    # `issues/569`: real `Ticket`s already read their Owner (from the same
+    # `ticket_owner`); reuse it instead of re-reading every file. Simplified
+    # tickets and other repos keep the file-reading path.
+    owners = None
+    if tickets and all(isinstance(t, Ticket) for t in tickets) and Path(repo).resolve() == REPO.resolve():
+        owners = {t.full_path: t.owner for t in tickets}
+    plan = dispatch_plan(tickets, runs, repo=repo, cap=cap, state=state, ticket_owners=owners)
     labels = ticket_status_labels(tickets, runs, plan)
     cap_value = plan.cap if plan.runs_known else (_max_concurrent() if cap is None else cap)
     flying = [run for run in (runs or []) if run.in_flight]
