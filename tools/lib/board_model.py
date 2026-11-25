@@ -1938,7 +1938,7 @@ def _trunk_facts(repo: Path, *, now: float, runtime: Path | None,
                    'running_seconds': None, 'current_unreadable': False,
                    'red_tests': [], 'red_tip': None, 'red_handler': None,
                    'red_ahead': None, 'expected_seconds': None, 'bisect_step': 0,
-                   'round_kind': None}
+                   'round_kind': None, 'progress_pct': None}
     verified = git('rev-parse', '-q', '--verify', 'refs/heads/verified')
     if not verified:
         return facts
@@ -1964,6 +1964,30 @@ def _trunk_facts(repo: Path, *, now: float, runtime: Path | None,
                 pass
         return median(durations) if durations else None
 
+    def progress_pct(started: int) -> int | None:
+        # `issues/577`: the last pytest `[ NN%]` marker of this round's output;
+        # a file older than the round's start belongs to the previous round.
+        best: tuple[float, Path] | None = None
+        for name in ('verify-output', 'tip-output'):
+            path = lock_dir / name
+            try:
+                mtime = path.stat().st_mtime
+            except OSError:
+                continue
+            if mtime >= started and (best is None or mtime > best[0]):
+                best = (mtime, path)
+        if best is None:
+            return None
+        try:
+            with open(best[1], 'rb') as handle:
+                handle.seek(0, os.SEEK_END)
+                handle.seek(max(0, handle.tell() - 65536))
+                tail = handle.read().decode('utf-8', errors='replace')
+        except OSError:
+            return None
+        marks = re.findall(r'\[\s*(\d{1,3})%\]', tail)
+        return int(marks[-1]) if marks else None
+
     facts['expected_seconds'] = estimate('full')
     facts['state'] = 'green'
     facts['verified'] = verified
@@ -1983,6 +2007,7 @@ def _trunk_facts(repo: Path, *, now: float, runtime: Path | None,
             facts['round_kind'] = 'docs' if len(fields) > 3 and fields[3] == 'docs' else 'full'
             facts['expected_seconds'] = estimate(facts['round_kind'])
             facts['running_sha'] = sha
+            facts['progress_pct'] = progress_pct(int(started))
             facts['running_seconds'] = max(0.0, now - int(started))
             facts['running_minutes'] = int(facts['running_seconds'] // 60)
             facts['state'] = 'verifying'

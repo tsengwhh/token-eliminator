@@ -801,15 +801,14 @@ function render(snap) {
   progress.style.display = trunk.running_sha ? 'block' : 'none';
   if (trunk.running_sha) {
     const elapsed = Math.floor(trunk.running_seconds || 0);
-    const expected = trunk.expected_seconds;
+    const pct = trunk.progress_pct;
     const meter = el('progress');
     meter.max = 100;
     meter.setAttribute('aria-label', '驗證進度');
-    if (expected > 0) meter.value = Math.min(100, elapsed / expected * 100);
+    if (pct !== null && pct !== undefined) meter.value = Math.min(100, pct);
     progress.appendChild(meter);
-    let label = '正在驗 ' + sha(trunk.running_sha) + (trunk.round_kind === 'docs' ? '（文件輪）' : '') + '（已 ' + elapsed + ' 秒／'
-      + (expected > 0 ? '約 ' + expected + ' 秒' : '預估不足') + '）';
-    if (expected > 0 && elapsed > expected) label += ' 超過預估';
+    let label = '正在驗 ' + sha(trunk.running_sha) + (trunk.round_kind === 'docs' ? '（文件輪）' : '') + '（已 ' + elapsed + ' 秒'
+      + (pct !== null && pct !== undefined ? ' · ' + pct + '%' : '') + '）';
     if (trunk.bisect_step > 0) label += ' · 二分中，第 ' + trunk.bisect_step + ' 個 commit';
     progress.appendChild(el('span', '', label));
   }

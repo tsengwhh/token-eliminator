@@ -901,9 +901,8 @@ def trunk_lines(repo: Path = REPO, *, now: float, runtime: Path | None = None,
         lines.append('  驗證者：沒掛 —— ./.protocol/tools/trunk_verify.sh --watch（背景任務）')
 
     if facts['running_sha'] is not None:
-        expected = facts['expected_seconds']
-        elapsed = (f"{int(facts['running_seconds'])} 秒／約 {expected:g} 秒" if expected is not None
-                   else duration_text(facts['running_seconds']))
+        pct = facts['progress_pct']
+        elapsed = f"{int(facts['running_seconds'])} 秒" + (f' · {pct}%' if pct is not None else '')
         kind = '（文件輪）' if facts['round_kind'] == 'docs' else ''
         lines.append(f"  正在驗 {facts['running_sha'][:12]}{kind}（已 {elapsed}）")
         if facts['bisect_step']:
