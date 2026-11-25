@@ -1339,6 +1339,7 @@ if len(sys.argv) > 4 and sys.argv[4] == 'claude' and isinstance(model_usage, dic
 # `issues/446`: what each model cost, biggest first, so the board can name the
 # model that did the work and show the rest as a share. Key order is not stable.
 model_usage_field = ''
+cost_value = payload.get('total_cost_usd', '?')
 if sys.argv[4] == 'codex':
     from pathlib import Path
     sys.path.insert(0, sys.argv[-1] + '/lib')
@@ -1347,6 +1348,18 @@ if sys.argv[4] == 'codex':
     actual = rollout_model(session) if session else None
     if actual:
         model_usage_field = f'{actual}:?'
+    # `issues/583`: codex reports no cost, so price its tokens at API rates
+    # (`token_prices.py`; a subscription, so an equivalent, not a charge). No
+    # model or any `?` count -> stays `?`, never 0. claude keeps the CLI's own figure.
+    from token_prices import estimate_usd
+    fields_by_name = dict(token_fields)
+    estimate = estimate_usd(
+        actual, input_tokens=fields_by_name['input_tokens'],
+        cached_input_tokens=fields_by_name['cached_input_tokens'],
+        cache_write_input_tokens=fields_by_name['cache_write_input_tokens'],
+        output_tokens=fields_by_name['output_tokens'], input_includes_cached=True)
+    if estimate is not None:
+        cost_value = estimate
 if len(sys.argv) > 4 and sys.argv[4] == 'claude' and isinstance(model_usage, dict):
     def _cost(entry):
         value = entry.get('costUSD') if isinstance(entry, dict) else None
@@ -1402,7 +1415,7 @@ else:
 print('\t'.join((
     f"model={model}",
     f"num_turns={payload.get('num_turns', '?')}",
-    f"total_cost_usd={payload.get('total_cost_usd', '?')}",
+    f"total_cost_usd={cost_value}",
     *[f"{key}={value}" for key, value in token_fields],
     f"reason={reason}",
     f"model_actual={model_actual}",
@@ -1493,10 +1506,14 @@ PYEOF
         verify_wait="$(awk '{ total += $1 } END { printf "%d", total + 0 }' \
             "$waitfile" 2>/dev/null)" || verify_wait=0
     fi
+    # `issues/583`: where `total_cost_usd=` came from -- the CLI's own figure
+    # (claude) or a token-price estimate (codex). Row tail, after every older field.
+    local cost_source='estimate'
+    [ "$AGENT" != 'claude' ] || cost_source='cli'
     local line
-    line="$(printf '%s\t%s\t%s\tfinished\trun=%s\texit=%s\twall=%s\tverify_wait=%s\tagent=%s\t%s\t%s\t%s\t%s' \
+    line="$(printf '%s\t%s\t%s\tfinished\trun=%s\texit=%s\twall=%s\tverify_wait=%s\tagent=%s\t%s\t%s\t%s\t%s\tcost_source=%s' \
         "$(date -Is)" "$TICKET" "$STAGE" "$RUN_ID" "$1" "$2" "$verify_wait" "$AGENT" \
-        "$terminal_reason" "$fields" "$verdict_field" "$ctx_fields")"
+        "$terminal_reason" "$fields" "$verdict_field" "$ctx_fields" "$cost_source")"
     printf '%s\n' "$line" \
         >> "$(push_run_record_path "$STATE_DIR" "$RUN_ID")" 2>/dev/null || true
     # The persistent copy (`issues/148`), same line, different base -- and

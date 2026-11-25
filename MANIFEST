@@ -96,6 +96,7 @@ tools/lib/record_fastlane.py
 tools/record_kill.py
 tools/lib/repo_lock_scope.sh
 tools/lib/repo_scope.py
+tools/lib/token_prices.py
 tools/roster.py
 tools/rule_anchor_scan.py
 tools/lib/rule_hit.py

@@ -50,3 +50,16 @@ def rollout_model(thread_id: str, codex_home: Path | None = None) -> str | None:
     except OSError:
         return None
     return model
+
+
+def configured_model(codex_home: Path | None = None) -> str | None:
+    """The top-level `model` in `config.toml` -- the fallback when a run's own
+    rollout cannot be found (`issues/583`)."""
+    import tomllib
+    if codex_home is None:
+        codex_home = Path(os.environ.get('CODEX_HOME') or Path.home() / '.codex')
+    try:
+        value = tomllib.loads((codex_home / 'config.toml').read_text(encoding='utf-8')).get('model')
+    except (OSError, ValueError, UnicodeError):
+        return None
+    return value if isinstance(value, str) and value else None

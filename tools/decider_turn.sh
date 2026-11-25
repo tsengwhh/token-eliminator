@@ -95,6 +95,8 @@ names = ('input_tokens', 'cached_input_tokens', 'cache_write_input_tokens', 'out
          'prefix_first_turn', 'ctx_last_turn', 'cache_read_per_turn',
          'tool_result_tokens_est', 'prefix_x_turns')
 fields = dict.fromkeys(names, '?')
+# `issues/583`: appended after the measurements, row tail; `?` (never 0) when unpriceable.
+cost = None
 try:
     tools, agent, session_id, output = sys.argv[1:]
     if agent == 'claude':
@@ -117,6 +119,13 @@ try:
             'output_tokens': usage['output_tokens'],
         })
         fields.update(context_fields)
+        from token_prices import estimate_usd
+        cost = estimate_usd(
+            usage['model'], input_tokens=usage['input_tokens'],
+            cached_input_tokens=usage['cache_read_input_tokens'],
+            cache_write_input_tokens=usage['cache_write_5m'],
+            cache_write_1h_input_tokens=usage['cache_write_1h'],
+            output_tokens=usage['output_tokens'], input_includes_cached=False)
     else:
         usage = None
         with Path(output).open(encoding='utf-8', errors='replace') as handle:
@@ -132,14 +141,25 @@ try:
             raise ValueError('找不到帶 usage 的 turn.completed')
         for name in names[:4]:
             fields[name] = usage.get(name, '?')
+        sys.path.insert(0, str(Path(tools) / 'lib'))
+        import codex_session
+        from token_prices import estimate_usd
+        thread = codex_session.thread_id(Path(output))
+        model = (codex_session.rollout_model(thread) if thread else None) or codex_session.configured_model()
+        cost = estimate_usd(
+            model, input_tokens=fields['input_tokens'],
+            cached_input_tokens=fields['cached_input_tokens'],
+            cache_write_input_tokens=fields['cache_write_input_tokens'],
+            output_tokens=fields['output_tokens'], input_includes_cached=True)
 except Exception as exc:
     reason = ' '.join(str(exc).splitlines())
     print(f'[decider-turn] 無法量測用量：{reason}', file=sys.stderr)
-print('\t'.join(f'{name}={fields[name]}' for name in names))
+print('\t'.join([*(f'{name}={fields[name]}' for name in names),
+                  f"total_cost_usd={'?' if cost is None else cost}", 'cost_source=estimate']))
 PYEOF
 )" || {
     printf '%s\n' '[decider-turn] 無法量測用量：python3 失敗' >&2
-    MEASUREMENTS=$'input_tokens=?\tcached_input_tokens=?\tcache_write_input_tokens=?\toutput_tokens=?\tprefix_first_turn=?\tctx_last_turn=?\tcache_read_per_turn=?\ttool_result_tokens_est=?\tprefix_x_turns=?'
+    MEASUREMENTS=$'input_tokens=?\tcached_input_tokens=?\tcache_write_input_tokens=?\toutput_tokens=?\tprefix_first_turn=?\tctx_last_turn=?\tcache_read_per_turn=?\ttool_result_tokens_est=?\tprefix_x_turns=?\ttotal_cost_usd=?\tcost_source=estimate'
 }
 TICKET="$(sed -n '/^票：/{s/^票：[[:space:]]*//p;q;}' <<< "$EVENT")"  # no pipe: nothing to SIGPIPE under pipefail (issues/336)
 OUTCOME=''

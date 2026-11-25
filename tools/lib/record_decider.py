@@ -37,34 +37,8 @@ from pathlib import Path
 import repo_scope
 import legs_tsv
 
-#: USD per million tokens. Named here, in one place, so a rate change never
-#: hides inside the arithmetic below (`issues/160`'s "不要去猜價格"). Source:
-#: the published first-party per-model rates, cross-checked against the
-#: 2026-08-22 measurement in `issues/160` (Opus 5, 1h-TTL cache) -- that
-#: measurement's own numbers reproduce exactly at these rates.
-RATES_USD_PER_MTOK: dict[str, dict[str, float]] = {
-    # legs.tsv 的 CLI 自報成本擬合，2026-11-25。
-    'claude-opus-5-5': {
-        'input': 8.0, 'output': 20.0,
-        'cache_read': 0.2, 'cache_write_5m': 8.0, 'cache_write_1h': 8.0,
-    },
-    'claude-sonnet-5-5': {
-        'input': 4.0, 'output': 10.0,
-        'cache_read': 0.1, 'cache_write_5m': 4.0, 'cache_write_1h': 4.0,
-    },
-    'claude-opus-5': {
-        'input': 5.0, 'output': 25.0,
-        'cache_read': 0.5, 'cache_write_5m': 6.25, 'cache_write_1h': 10.0,
-    },
-    'claude-sonnet-5': {
-        'input': 3.0, 'output': 15.0,
-        'cache_read': 0.3, 'cache_write_5m': 3.75, 'cache_write_1h': 6.0,
-    },
-    'claude-haiku-4-5': {
-        'input': 1.0, 'output': 5.0,
-        'cache_read': 0.1, 'cache_write_5m': 1.25, 'cache_write_1h': 2.0,
-    },
-}
+#: The rate table and the cost formula live in `token_prices.py` (`issues/583`).
+from token_prices import RATES_USD_PER_MTOK, estimate_usd
 
 
 #: `tools/lib/repo_scope.py` is the one place this hash is computed
@@ -134,16 +108,15 @@ def cost_usd(totals: dict) -> float | None:
     """`None` when the model has no rate on file -- caller prints `?`, the
     same "we don't know" spelling `push_one.sh` uses for a codex leg's
     fields, rather than silently pricing it at $0."""
-    rates = RATES_USD_PER_MTOK.get(totals['model'] or '')
-    if rates is None:
-        return None
-    return (
-        totals['input_tokens'] * rates['input']
-        + totals['output_tokens'] * rates['output']
-        + totals['cache_read_input_tokens'] * rates['cache_read']
-        + totals['cache_write_5m'] * rates['cache_write_5m']
-        + totals['cache_write_1h'] * rates['cache_write_1h']
-    ) / 1_000_000
+    return estimate_usd(
+        totals['model'],
+        input_tokens=totals['input_tokens'],
+        cached_input_tokens=totals['cache_read_input_tokens'],
+        cache_write_input_tokens=totals['cache_write_5m'],
+        cache_write_1h_input_tokens=totals['cache_write_1h'],
+        output_tokens=totals['output_tokens'],
+        input_includes_cached=False,
+    )
 
 
 def build_line(totals: dict, *, session_id: str, timestamp: str) -> str:
