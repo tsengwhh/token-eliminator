@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 #: role: cli
-"""issues/240: a read-only local web dashboard over `board.snapshot()`.
+"""issues/240: a read-only local web dashboard over `board_model.snapshot()`.
 
     ./tools/board_serve.py [--port 8765] [--for 28800]
 
 Binds 127.0.0.1 only, optionally registers its address, decides nothing: `/api/snapshot` calls
-`board.snapshot()` fresh on every request and `/` is one self-contained page
+`board_model.snapshot()` fresh on every request and `/` is one self-contained page
 (inline CSS/JS, no external resources) that polls it every 5 seconds.
 `--port 0` picks an ephemeral port; `--for` bounds the process lifetime.
 """
@@ -222,8 +222,8 @@ def snapshot_body() -> bytes:
     with _snapshot_lock:
         if _snapshot_cache is not None and time.monotonic() - _snapshot_cache[0] < SNAPSHOT_TTL:
             return _snapshot_cache[1]
-        # Same single `git log` scan `board.main()` does: `snapshot()`'s own
-        # default re-runs `last_touched()` once per ticket (see issues/240).
+        # Same single `git log` scan `board.main()` does, injected so
+        # `snapshot()` does not scan again itself (issues/153, issues/240).
         now = board_model._board_now()
         ages = _cached_ages()
         tickets = _cached_tickets(ages, now)
@@ -683,14 +683,22 @@ function renderDecisions(loop) {
   const outcomes = {resolved: ['已關', 'green'], 'needs-review': ['送審', 'blue'],
     'needs-close': ['待關', 'amber'], 'ready-for-human': ['停給使用者', 'amber']};
   const tbl = el('table', 'decisions');
+  // issues/575: turns are newest-first; fold only ADJACENT rows with the same
+  // ticket and the same displayed result into one row (newest time, ` ×N`).
+  const groups = [];
   loop.turns.forEach((t) => {
     const failed = t.exit !== 0;
     const result = failed ? ['失敗', 'red'] : (outcomes[t.outcome] || [t.outcome || '—', 'muted']);
+    const last = groups[groups.length - 1];
+    if (last && last.t.ticket === t.ticket && last.result[0] === result[0]) last.count += 1;
+    else groups.push({t, failed, result, count: 1});
+  });
+  groups.forEach(({t, failed, result, count}) => {
     const row = el('tr');
     row.appendChild(el('td', 'decision-ticket muted', t.ticket ? '#' + shortTicket(t.ticket) : ''));
     row.appendChild(el('td', 'decision-title', t.title || ''));
     row.appendChild(el('td', 'decision-action muted', t.action || '裁決'));
-    row.appendChild(el('td', 'decision-result ' + result[1], result[0]));
+    row.appendChild(el('td', 'decision-result ' + result[1], result[0] + (count > 1 ? ' ×' + count : '')));
     row.appendChild(el('td', 'decision-note ' + (failed ? 'red' : 'muted'), failed ? 'exit ' + t.exit : ''));
     row.appendChild(el('td', 'decision-time muted', ago(t.time)));
     tbl.appendChild(row);
@@ -752,11 +760,17 @@ function render(snap) {
   if (trunk.culprit) { trunkText = '✗ trunk 紅'; trunkCls = 'red'; }
   else if (trunk.state === 'verifying') { trunkText = trunk.expected_seconds ? '◐ trunk 驗證中' : '◐ trunk 驗證中（' + (trunk.running_minutes ?? '?') + ' 分）'; trunkCls = 'amber'; }
   else if (trunk.state === 'disabled') { trunkText = '· trunk 未啟用'; trunkCls = ''; }
+  if (trunk.verifier_armed === false) {
+    trunkText += ' · 驗證者沒在跑';
+    if (trunkCls !== 'red') trunkCls = 'amber';
+  }
   pills.appendChild(el('span', 'pill ' + trunkCls, trunkText));
   pills.appendChild(el('span', 'pill', '在跑 ' + snap.in_flight.length + '/' + snap.cap));
   const maybe = snap.dispatchable.uncertain.length;
   pills.appendChild(el('span', 'pill', '可派 ' + snap.dispatchable.ok.length + (maybe ? '（' + maybe + ' 缺 Touches 不派）' : '') + Object.entries(snap.paused_agents || {}).map(([a, t]) => '（' + (a === '*' ? '全部' : a) + ' 停派到 ' + new Date(t * 1000).toTimeString().slice(0, 5) + '：用量上限）').join('')));
-  pills.appendChild(el('span', 'pill' + (snap.waiting_on_user.length ? ' amber' : ''), '等使用者 ' + snap.waiting_on_user.length));
+  if (snap.waiting_on_user.length) pills.appendChild(el('span', 'pill amber', '等使用者 ' + snap.waiting_on_user.length));
+  if (snap.dirty_trees > 0) pills.appendChild(el('span', 'pill amber', '髒 worktree ' + snap.dirty_trees));
+  if (snap.unmerged_branches > 0) pills.appendChild(el('span', 'pill amber', '未併回 ' + snap.unmerged_branches));
   const decidingCount = (snap.decider_loop.in_flight || []).length;
   const deciderText = snap.decider_loop.running
     ? (decidingCount ? '裁決 loop：處理中 ' + decidingCount : '裁決 loop：閒置')
@@ -907,8 +921,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802 (http.server naming)
         path = self.path.split('?', 1)[0]
         if path == '/api/snapshot':
-            # Same single `git log` scan `board.main()` does: `snapshot()`'s own
-            # default re-runs `last_touched()` once per ticket (see issues/240).
+            # Same single `git log` scan `board.main()` does, injected so
+            # `snapshot()` does not scan again itself (issues/153, issues/240).
             self._send(200, snapshot_body(), 'application/json; charset=utf-8')
         elif path == '/api/agy_quota':
             self._send(200, json.dumps(agy_quota_payload(), ensure_ascii=False).encode(),
