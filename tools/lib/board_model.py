@@ -1483,7 +1483,8 @@ def _last_assistant_model(path: Path) -> str | None:
     """The `message.model` of the last assistant turn in one transcript file.
 
     Not a text search for `"model":` -- tool output can carry that string
-    (`issues/446`). Reads at most the last 256 KiB.
+    (`issues/446`). Skips `<synthetic>`-style placeholder entries (`issues/570`).
+    Reads at most the last 256 KiB.
     """
     try:
         with path.open('rb') as handle:
@@ -1500,7 +1501,8 @@ def _last_assistant_model(path: Path) -> str | None:
         if isinstance(entry, dict) and entry.get('type') == 'assistant':
             message = entry.get('message')
             model = message.get('model') if isinstance(message, dict) else None
-            if isinstance(model, str) and model:
+            # `<synthetic>` and other angle-bracket values are harness placeholders, not models.
+            if isinstance(model, str) and model and not model.startswith('<'):
                 return _short_model(model)
     return None
 
