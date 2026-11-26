@@ -46,7 +46,32 @@ RATES_USD_PER_MTOK: dict[str, dict[str, float]] = {
         'input': 2.0, 'output': 10.0,
         'cache_read': 0.10, 'cache_write_5m': 0.0, 'cache_write_1h': 0.0,
     },
+    # Google AI Studio / Vertex AI Standard Paid Tier, 2026-11-26 WebSearch
+    # (`issues/587`): output includes thinking tokens; no cache-write charge.
+    'gemini-4-neon': {
+        'input': 3.0, 'output': 15.0,
+        'cache_read': 0.15, 'cache_write_5m': 0.0, 'cache_write_1h': 0.0,
+    },
+    # Introductory rate through 2026-12-31 (`issues/587`).
+    'gemini-3.8-flash': {
+        'input': 0.75, 'output': 3.75,
+        'cache_read': 0.075, 'cache_write_5m': 0.0, 'cache_write_1h': 0.0,
+    },
 }
+
+_EFFORT_SUFFIXES = ('-xhigh', '-high', '-medium', '-low')
+
+
+def _lookup_rates(model: str | None) -> dict[str, float] | None:
+    """Resolve `model` in `RATES_USD_PER_MTOK`, stripping one agy effort suffix if needed."""
+    name = model or ''
+    rates = RATES_USD_PER_MTOK.get(name)
+    if rates is not None:
+        return rates
+    for suffix in _EFFORT_SUFFIXES:
+        if name.endswith(suffix):
+            return RATES_USD_PER_MTOK.get(name[:-len(suffix)])
+    return None
 
 
 def _count(value) -> int | None:
@@ -76,7 +101,7 @@ def estimate_usd(model, *, input_tokens, cached_input_tokens,
     `output_tokens` already contains reasoning tokens -- they are not added
     again -- and there is no cache-write charge, so a `?` there is ignored.
     """
-    rates = RATES_USD_PER_MTOK.get(model or '')
+    rates = _lookup_rates(model)
     if rates is None:
         return None
     inp, cached, out = _count(input_tokens), _count(cached_input_tokens), _count(output_tokens)

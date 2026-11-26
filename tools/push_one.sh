@@ -416,11 +416,11 @@ if [ "$STAGE" = 'implement' ] && [ -z "$MODEL" ]; then
     HEADER_MODEL="$(git -C "$REPO" show "master:$TICKET" 2>/dev/null \
         | sed -n '/^[[:space:]]*$/q; s/^Model:[[:space:]]*//p' | head -1 | tr -d '\r')"
     if [ -n "$HEADER_MODEL" ] && [ "$AGENT" = 'agy' ]; then
-        # `issues/283`: agy's own model names (`agy models`); its two claude-* names are
-        # spelled out so a claude alias or any other claude name still dies here.
+        # `issues/283`, `issues/587`: agy's own model names (`agy models`); its claude-*
+        # names are spelled out so a claude alias or any other claude name still dies here.
         case "$HEADER_MODEL" in
-            gemini-*|gpt-oss-*|claude-sonnet-4-6|claude-opus-4-6-thinking) ;;
-            *) die "票頭 Model: 不是 agy 的模型，收到：$HEADER_MODEL（--agent agy 接受 gemini-*、gpt-oss-*、claude-sonnet-4-6、claude-opus-4-6-thinking）" ;;
+            gemini-*|gpt-oss-*|claude-opus-5-5-low|claude-opus-5-5-medium|claude-opus-5-5-high|claude-sonnet-5-5-low|claude-sonnet-5-5-medium|claude-sonnet-5-5-high) ;;
+            *) die "票頭 Model: 不是 agy 的模型，收到：$HEADER_MODEL（--agent agy 接受 gemini-*、gpt-oss-*、claude-opus-5-5-*、claude-sonnet-5-5-*）" ;;
         esac
     elif [ -n "$HEADER_MODEL" ]; then
         case "$HEADER_MODEL" in
@@ -439,13 +439,13 @@ if [ -n "$EFFORT" ]; then
 fi
 AGY_MODEL=''
 if [ "$AGENT" = 'agy' ]; then
-    # `issues/283`: same rule as codex -- a claude model name is refused -- except agy's own
-    # two claude-4.6 names. Header `Model:` was already validated above (implement only).
+    # `issues/283`, `issues/587`: same rule as codex -- a claude model name is refused --
+    # except agy's own claude-5.5 names. Header `Model:` was already validated above.
     case "$MODEL" in
-        claude-sonnet-4-6|claude-opus-4-6-thinking) ;;
-        sonnet|opus|haiku|fable|claude-*) die "--agent agy 不能用 claude 的模型：$MODEL（agy 請給 gemini-*／gpt-oss-*，或 claude-sonnet-4-6／claude-opus-4-6-thinking）" ;;
+        claude-opus-5-5-low|claude-opus-5-5-medium|claude-opus-5-5-high|claude-sonnet-5-5-low|claude-sonnet-5-5-medium|claude-sonnet-5-5-high) ;;
+        sonnet|opus|haiku|fable|claude-*) die "--agent agy 不能用 claude 的模型：$MODEL（agy 請給 gemini-*／gpt-oss-*，或 claude-opus-5-5-*／claude-sonnet-5-5-*）" ;;
     esac
-    AGY_MODEL="${MODEL:-${HEADER_MODEL:-gemini-3.8-flash-high}}"
+    AGY_MODEL="${MODEL:-${HEADER_MODEL:-gemini-4-neon-medium}}"
     EFFECTIVE_MODEL="$AGY_MODEL"
 elif [ "$AGENT" = 'codex' ]; then
     case "$MODEL" in
@@ -1355,6 +1355,20 @@ if sys.argv[4] == 'codex':
     fields_by_name = dict(token_fields)
     estimate = estimate_usd(
         actual, input_tokens=fields_by_name['input_tokens'],
+        cached_input_tokens=fields_by_name['cached_input_tokens'],
+        cache_write_input_tokens=fields_by_name['cache_write_input_tokens'],
+        output_tokens=fields_by_name['output_tokens'], input_includes_cached=True)
+    if estimate is not None:
+        cost_value = estimate
+elif sys.argv[4] == 'agy':
+    # `issues/587`: agy is a subscription and reports no cost. Live measurement
+    # confirmed `input_tokens` includes `cache_read_tokens` and `output_tokens`
+    # includes `thinking_tokens` (same shape as codex: `input_includes_cached=True`).
+    sys.path.insert(0, sys.argv[-1] + '/lib')
+    from token_prices import estimate_usd
+    fields_by_name = dict(token_fields)
+    estimate = estimate_usd(
+        model, input_tokens=fields_by_name['input_tokens'],
         cached_input_tokens=fields_by_name['cached_input_tokens'],
         cache_write_input_tokens=fields_by_name['cache_write_input_tokens'],
         output_tokens=fields_by_name['output_tokens'], input_includes_cached=True)

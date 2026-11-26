@@ -23,12 +23,18 @@ import sys
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+try:
+    import agy_quota
+except ImportError:
+    agy_quota = None  # minimal test trees copy only claude/codex quota tools
 import claude_quota
 import codex_quota
 from decider_select import SUPPORTED, quota_reason
 import protocol_config
 from protocol_roots import repo_root
 from push_state import push_state_dir
+
+PUSH_SUPPORTED = ('claude', 'codex', 'agy')
 
 
 def pick(records, quotas, weights, *, min_quota=protocol_config.DEFAULT_MIN_QUOTA_PERCENT) -> tuple[str | None, list[str]]:
@@ -80,10 +86,14 @@ def history(directory=None):
 
 def fetch_quotas(agents) -> dict:
     """One quota (or the exception that fetching raised) per agent."""
+    sources = {'codex': codex_quota, 'claude': claude_quota, 'agy': agy_quota}
     quotas = {}
     for agent in agents:
         try:
-            quotas[agent] = {'codex': codex_quota, 'claude': claude_quota}[agent].fetch_quota()
+            source = sources[agent]
+            if source is None:
+                raise ImportError(f'{agent}_quota 模組不存在')
+            quotas[agent] = source.fetch_quota()
         except Exception as error:
             quotas[agent] = error
     return quotas

@@ -531,19 +531,29 @@ function claudeRow(q, now) {
   return quotaRow('claude', [cell(q.five_hour), cell(q.weekly)]);
 }
 function agyGroupName(g) { return g.name.replace(' Models', '').replace('Claude and GPT', 'Claude/GPT'); }
+function agyResetText(ts, now) { return typeof ts === 'number' && ts > 0 ? resetFromEpoch(ts, now) : ''; }
 function agyRow(q, now) {
   if (q.error) return quotaErrorRow('agy', q);
   const groups = (q.groups || []).slice().sort((a, b) => a.remaining_percent - b.remaining_percent);
   const tight = groups[0];
-  const week = tight ? quotaCell(tight.remaining_percent, agyGroupName(tight) + ' ' + resetFromEpoch(tight.resets_at, now)) : dashCell();
-  return quotaRow('agy', [dashCell(), week]);
+  if (!tight) return quotaRow('agy', [dashCell(), dashCell()]);
+  const label = agyGroupName(tight);
+  const fiveReset = tight.five_hour ? agyResetText(tight.five_hour.resets_at, now) : '';
+  const five = tight.five_hour ? quotaCell(tight.five_hour.remaining_percent, fiveReset ? label + ' ' + fiveReset : label) : dashCell();
+  const weekSrc = tight.weekly || tight;
+  const weekReset = agyResetText(weekSrc.resets_at, now);
+  const week = quotaCell(weekSrc.remaining_percent, weekReset ? label + ' ' + weekReset : label);
+  return quotaRow('agy', [five, week]);
 }
 function quotaNote(payloads, now) {
   const parts = [];
   const credits = payloads.codex && payloads.codex.reset_credits;
   if (credits && credits.availableCount > 0) parts.push('codex 免費重置 ' + credits.availableCount + ' 次');
   const groups = payloads.agy && !payloads.agy.error ? (payloads.agy.groups || []).slice().sort((a, b) => a.remaining_percent - b.remaining_percent) : [];
-  groups.slice(1).forEach((g) => parts.push('agy ' + agyGroupName(g) + ' 週 ' + g.remaining_percent + '%（' + resetFromEpoch(g.resets_at, now) + '）'));
+  groups.slice(1).forEach((g) => {
+    const r = agyResetText(g.resets_at, now);
+    parts.push('agy ' + agyGroupName(g) + ' 週 ' + g.remaining_percent + '%' + (r ? '（' + r + '）' : ''));
+  });
   return parts.join(' · ');
 }
 function renderQuotaPanel(payloads, now) {

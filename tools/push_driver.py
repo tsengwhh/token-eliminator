@@ -240,18 +240,19 @@ def _usable_agent(repo: Path, rel: str, agent: str, records, quotas: dict,
     that is neither. Returns (agent, '') or (None, why nobody is usable).
     Unknown quota and agents outside `SUPPORTED` are never excluded."""
     import protocol_config
-    from decider_select import SUPPORTED, quota_reason
+    from decider_select import quota_reason
+    supported = agent_pick.PUSH_SUPPORTED
     min_quota = protocol_config.configured('decider_min_quota_percent', protocol_config.DEFAULT_MIN_QUOTA_PERCENT)
     why = None
     if paused(agent):
         why = '停派中'
-    elif agent in SUPPORTED:
+    elif agent in supported and agent in quotas:
         why = quota_reason(agent, quotas[agent], min_quota, unknown_allowed=True)
     if why is None:
         return agent, ''
     weights = protocol_config.configured('push_agent_weights', {'codex': 8, 'claude': 2})
     others = {name: weight for name, weight in weights.items()
-              if name != agent and name in SUPPORTED and not paused(name)}
+              if name != agent and name in supported and name in quotas and not paused(name)}
     chosen, reasons = agent_pick.pick(list(records.values()), quotas, others, min_quota=min_quota)
     if chosen is None:
         return None, '；'.join([f'{agent}：{why}', *reasons])
@@ -845,7 +846,7 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
 
     def usable(rel: str, agent: str) -> str | None:
         if not quotas:
-            quotas.update(agent_pick.fetch_quotas(decider_select.SUPPORTED))
+            quotas.update(agent_pick.fetch_quotas(agent_pick.PUSH_SUPPORTED))
         chosen, why = _usable_agent(repo, rel, agent, push_records, quotas, paused)
         if chosen is None:
             print(f'push_driver: {rel} 沒有可用的 agent：{why}')

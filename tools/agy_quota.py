@@ -7,6 +7,15 @@ import os
 import subprocess
 
 
+def _parse_bucket(bucket: dict) -> dict:
+    reset = dt.datetime.fromisoformat(bucket['reset_time'].replace('Z', '+00:00'))
+    epoch = int(reset.timestamp())
+    return {
+        'remaining_percent': round(bucket['remaining_fraction'] * 100),
+        'resets_at': epoch if epoch > 0 else None,
+    }
+
+
 def fetch_quota():
     command = [os.environ.get('AGY_BIN', 'agy'), '-p', '/usage', '--output-format', 'json']
     # `agy -p` waits for stdin to close; a caller started from a terminal would
@@ -17,12 +26,36 @@ def fetch_quota():
         raise RuntimeError(f'agy exit {result.returncode}')
     groups = []
     for group in json.loads(result.stdout)['command']['data']['groups']:
-        bucket = group['buckets'][0]
-        reset = dt.datetime.fromisoformat(bucket['reset_time'].replace('Z', '+00:00'))
-        groups.append({'name': group['name'],
-                       'remaining_percent': round(bucket['remaining_fraction'] * 100),
-                       'resets_at': int(reset.timestamp())})
-    return {'groups': groups}
+        buckets = group.get('buckets') or []
+        by_window = {b.get('window'): _parse_bucket(b) for b in buckets if b.get('window')}
+        weekly = by_window.get('weekly') or (_parse_bucket(buckets[0]) if buckets else None)
+        five_hour = by_window.get('5h')
+        entry = {
+            'name': group['name'],
+            'remaining_percent': weekly['remaining_percent'] if weekly else 100,
+            'resets_at': weekly['resets_at'] if weekly else None,
+        }
+        if weekly is not None:
+            entry['weekly'] = weekly
+        if five_hour is not None:
+            entry['five_hour'] = five_hour
+        groups.append(entry)
+    primary = next((g for g in groups if 'gemini' in g['name'].lower()), None)
+    if primary is None and groups:
+        primary = min(groups, key=lambda g: g['remaining_percent'])
+    five_src = primary.get('five_hour') if primary else None
+    week_src = (primary.get('weekly') or primary) if primary else None
+    return {
+        'groups': groups,
+        'five_hour': {
+            'used_percent': 100 - five_src['remaining_percent'] if five_src else 0,
+            'resets_at': five_src['resets_at'] if five_src else None,
+        },
+        'weekly': {
+            'used_percent': 100 - week_src['remaining_percent'] if week_src else 0,
+            'resets_at': week_src['resets_at'] if week_src else None,
+        },
+    }
 
 
 if __name__ == '__main__':
