@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#: usage: ./.protocol/tools/agent_pick.py [--json]
+#: usage: ./.protocol/tools/agent_pick.py [--stage implement|review] [--exclude <agent>] [--json]
 #: role: cli, lib
 """Choose PUSH agents by recent weighted deficit and available quota."""
 from __future__ import annotations
@@ -37,28 +37,47 @@ from push_state import push_state_dir
 PUSH_SUPPORTED = ('claude', 'codex', 'agy')
 
 
-def pick(records, quotas, weights, *, min_quota=protocol_config.DEFAULT_MIN_QUOTA_PERCENT) -> tuple[str | None, list[str]]:
-    """Pure selection. Unlike decider selection, unknown quota permits PUSH:
+def _effective_weight(weight: int, quota) -> float:
+    """Scale configured weight by remaining quota; unknown quota falls back to raw weight."""
+    if isinstance(quota, Exception):
+        return float(weight)
+    remaining = max(0.0, 100.0 - max(quota['five_hour']['used_percent'], quota['weekly']['used_percent']))
+    return weight * (remaining / 100.0)
+
+
+def pick(records, quotas, weights, *,
+         min_quota=protocol_config.DEFAULT_MIN_QUOTA_PERCENT,
+         exclude=(), unknown_allowed=True) -> tuple[str | None, list[str]]:
+    """Pure selection by deficit weighted by remaining quota, with soft exclusion.
+    Unlike decider selection, unknown quota permits PUSH by default:
     dispatch failures already have a separate rate_limit recovery path.
     """
     reasons = []
     eligible = {}
     for agent, weight in weights.items():
-        reason = quota_reason(agent, quotas[agent], min_quota, unknown_allowed=True)
+        reason = quota_reason(agent, quotas[agent], min_quota, unknown_allowed=unknown_allowed)
         if reason is not None:
             reasons.append(f'{agent}：{reason}')
         else:
             eligible[agent] = weight
     if not eligible:
         return None, reasons
+    excluded = {a.lower() for a in exclude if a}
+    pool = {agent: weight for agent, weight in eligible.items() if agent.lower() not in excluded}
+    if not pool:
+        pool = eligible
+    effective = {agent: _effective_weight(weight, quotas[agent]) for agent, weight in pool.items()}
+    total = sum(effective.values())
+    if total <= 0:
+        effective = {agent: float(weight) for agent, weight in pool.items()}
+        total = sum(effective.values())
     recent = sorted(records, key=lambda r: r.started_at or 0)[-20:]
     counts = Counter(r.agent for r in recent)
     n = len(recent)
-    total = sum(eligible.values())
     def score(agent):
-        deficit = eligible[agent] / total * (n + 1) - counts[agent]
-        return (-deficit, -eligible[agent], agent)
-    return min(eligible, key=score), reasons
+        deficit = effective[agent] / total * (n + 1) - counts[agent]
+        return (-deficit, -effective[agent], -pool[agent], agent)
+    return min(pool, key=score), reasons
 
 
 def history(directory=None):
@@ -99,18 +118,31 @@ def fetch_quotas(agents) -> dict:
     return quotas
 
 
-def choose():
-    weights = protocol_config.configured('push_agent_weights', {'codex': 8, 'claude': 2})
-    quotas = fetch_quotas(weights)
-    return pick(history(), quotas, weights,
-                min_quota=protocol_config.configured('decider_min_quota_percent', protocol_config.DEFAULT_MIN_QUOTA_PERCENT))
+def choose(*, stage='implement', exclude=(), records=None, quotas=None):
+    import protocol_config
+    push_weights = protocol_config.configured('push_agent_weights', {'codex': 8, 'claude': 2})
+    if stage == 'review':
+        review_weights = protocol_config.configured('review_agent_weights', {})
+        weights = review_weights or push_weights
+        if not protocol_config.configured('review_cross_agent', True):
+            exclude = ()
+    else:
+        weights = push_weights
+    if quotas is None or any(agent not in quotas for agent in weights):
+        quotas = fetch_quotas(weights)
+    hist = history() if records is None else list(records)
+    return pick(hist, quotas, weights,
+                min_quota=protocol_config.configured('decider_min_quota_percent', protocol_config.DEFAULT_MIN_QUOTA_PERCENT),
+                exclude=exclude)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--stage', choices=('implement', 'review'), default='implement')
+    parser.add_argument('--exclude', action='append', default=[])
     parser.add_argument('--json', action='store_true')
     args = parser.parse_args()
-    agent, reasons = choose()
+    agent, reasons = choose(stage=args.stage, exclude=args.exclude)
     if args.json:
         print(json.dumps({'agent': agent, 'reasons': reasons}, ensure_ascii=False))
     else:

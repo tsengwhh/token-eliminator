@@ -5,6 +5,7 @@
 materialize <upstream> <sha>   unpack the MANIFEST file set of <sha> into the version dir
 lock-read <repo>               print the two lines of the repo's lock file
 lock-write <repo> <sha> <upstream> [<trigger>]
+consumers [--include <repo>]    list existing registered repos with services.sh
 gc                             drop version dirs nobody points at or uses
 
 The version dir is only a `git archive` cache: a missing one is re-unpacked.
@@ -165,6 +166,22 @@ def lock_write(repo: str, sha: str, upstream: str, trigger: str = 'install.sh') 
             cons.write_text('\n'.join(have + [me]) + '\n')
 
 
+def consumers(include: str | None = None) -> list[str]:
+    registry = data_root() / 'consumers'
+    candidates = ([include] if include else [])
+    candidates += registry.read_text().splitlines() if registry.is_file() else []
+    result: list[str] = []
+    for raw in candidates:
+        if not raw.strip():
+            continue
+        repo = Path(raw).resolve()
+        if not repo.is_dir() or not (repo / '.protocol/tools/services.sh').is_file():
+            continue
+        if str(repo) not in result:  # deduplicate-consumers
+            result.append(str(repo))
+    return result
+
+
 def _in_use(dirs: list[Path]) -> set[Path]:
     used: set[Path] = set()
     def check(raw: str) -> None:
@@ -235,6 +252,9 @@ def main(argv: list[str]) -> int:
             sys.stdout.write(text)
         elif cmd == 'lock-write' and len(args) in (3, 4):
             lock_write(*args)
+        elif cmd == 'consumers' and (not args or (len(args) == 2 and args[0] == '--include')):
+            for repo in consumers(args[1] if args else None):
+                print(repo)
         elif cmd == 'gc' and not args:
             for name in gc():
                 print(f'removed {name}')

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
-#: usage: ./.protocol/tools/services.sh start|stop|status [<service>...]
+#: usage: ./.protocol/tools/services.sh [--all] start|stop|status [<service>...]
 #: role: cli
 # Detached, bounded services; locks say whether a service is running, while
 # pid + start ticks say whether we are allowed to signal it (issues/297).
@@ -16,9 +16,13 @@ if [ ! -f "$PROTOCOL_CORE_ROOT/.protocol-core" ] && [ "$PROTOCOL_CORE_ROOT" != "
     fi
     echo "services.sh：找不到主樹的程式（$MAIN_SERVICES），沿用目前這份" >&2
 fi
+MANAGE_ALL=0
+if [ "${1:-}" = --all ]; then MANAGE_ALL=1; shift; fi
 ACTION="${1:-}"
-case "$ACTION" in start|stop|status) ;; *) echo '用法：./.protocol/tools/services.sh start|stop|status [<service>...]' >&2; exit 2 ;; esac
+case "$ACTION" in start|stop|status) ;; *) echo '用法：./.protocol/tools/services.sh [--all] start|stop|status [<service>...]' >&2; exit 2 ;; esac
 shift
+GLOBAL_SERVICES=(board_serve telegram)
+REPO_SERVICES=(push_driver trunk_verify remote_chat decider_loop import_issues)
 ALL_SERVICES=(push_driver trunk_verify board_serve telegram remote_chat decider_loop import_issues)
 for ARG in "$@"; do
     case " ${ALL_SERVICES[*]} " in *" $ARG "*) ;; *)
@@ -30,6 +34,34 @@ if [ "$ACTION" != status ] && [ -n "${CLAUDE_PUSH_TICKET:-}" ]; then
     exit 2
 fi
 TOOLS="$PROTOCOL_CORE_ROOT/tools"
+if [ "$MANAGE_ALL" = 1 ]; then
+    # Discover before any local lock or start preflight: each repo owns its control.
+    TARGETS="$(python3 "$TOOLS/internal/protocol_core.py" consumers --include "$REPO")"
+    RESULT=0
+    FIRST=1
+    while IFS= read -r TARGET; do
+        [ -n "$TARGET" ] || continue
+        TARGET_SERVICES=()
+        ALLOWED=("${REPO_SERVICES[@]}")
+        if [ "$FIRST" = 1 ]; then ALLOWED+=("${GLOBAL_SERVICES[@]}"); fi
+        for NAME in "${ALL_SERVICES[@]}"; do
+            case " ${ALLOWED[*]} " in *" $NAME "*) ;; *) continue ;; esac
+            if [ "$#" -eq 0 ]; then TARGET_SERVICES+=("$NAME"); continue; fi
+            case " $* " in *" $NAME "*) TARGET_SERVICES+=("$NAME") ;; esac
+        done
+        FIRST=0
+        [ "${#TARGET_SERVICES[@]}" -gt 0 ] || continue
+        echo "=== $TARGET ==="
+        if (cd "$TARGET" || exit; unset PROTOCOL_REPO_ROOT; "$TARGET/.protocol/tools/services.sh" "$ACTION" "${TARGET_SERVICES[@]}"); then
+            :
+        else
+            CODE=$?
+            echo "services.sh：$TARGET $ACTION 失敗（exit=$CODE），繼續其餘 repo" >&2
+            RESULT=1
+        fi
+    done <<< "$TARGETS"
+    exit "$RESULT"
+fi
 cd "$REPO"
 source "$TOOLS/lib/repo_lock_scope.sh"
 SCOPE="$(repo_scope_id "$REPO")"
@@ -104,7 +136,9 @@ for NAME in "${SELECTED[@]}"; do
             LOCK="$RUNTIME/claude-trunk-verify-$SCOPE/trunk.lock"
             CMD=("$TOOLS/trunk_verify.sh" --watch --for "$DURATION")
             git rev-parse -q --verify refs/heads/verified >/dev/null || ENABLED=0 ;;
-        board_serve) CMD=("$PY" "$TOOLS/board_serve.py" --state-dir "$STATE" --for "$DURATION") ;;
+        board_serve)
+            LOCK="$RUNTIME/claude-board-serve.lock"
+            CMD=(flock -n "$LOCK" "$PY" "$TOOLS/board_serve.py" --state-dir "$STATE" --for "$DURATION") ;;
         telegram)
             LOCK="$RUNTIME/claude-telegram-watch.lock"
             CMD=("$TOOLS/telegram_watch.sh" --follow)

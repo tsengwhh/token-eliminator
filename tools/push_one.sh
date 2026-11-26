@@ -1972,13 +1972,17 @@ fi
 check_after || exit "$RC"
 
 printf '[push] 交棒：%s → 第 %s 棒\n' "$NEXT_STAGE" "$(( CHAIN_LEG + 1 ))" >&2
-# `session-workflow/issues/292`: an agy implement leg must not be reviewed by
-# agy -- that is the same model grading its own work. Its review hands off to
-# claude, and the agy model/effort do not carry over (claude would refuse a
-# gemini model name). codex -> codex stays as it is (`issues/260`).
+# `session-workflow/issues/592`: when handing off to review with no pinned
+# `Agent:` header, re-pick via `agent_pick.py --stage review --exclude "$AGENT"`
+# (soft cross-agent review); clear MODEL/EFFORT whenever the agent changes.
 NEXT_AGENT="$AGENT"
-if [ "$AGENT" = 'agy' ] && [ "$NEXT_STAGE" = 'review' ]; then
-    NEXT_AGENT='claude'
+if [ "$NEXT_STAGE" = 'review' ] && [ -z "$TICKET_AGENT" ]; then
+    if NEXT_PICK_JSON="$("$PY" "$PROTOCOL_CORE_ROOT/tools/agent_pick.py" --stage review --exclude "$AGENT" --json 2>/dev/null)"; then
+        PICKED_AGENT="$("$PY" -c 'import json, sys; print(json.loads(sys.argv[1]).get("agent") or "")' "$NEXT_PICK_JSON" 2>/dev/null || true)"
+        [ -n "$PICKED_AGENT" ] && NEXT_AGENT="$PICKED_AGENT"
+    fi
+fi
+if [ "$NEXT_AGENT" != "$AGENT" ]; then
     MODEL=''
     EFFORT=''
 fi

@@ -123,6 +123,13 @@ def _document() -> dict[str, Any]:
     return _cache
 
 
+def _valid_agent_weights(value: Any) -> bool:
+    return bool(value) and all(
+        k in ('claude', 'codex', 'agy') and type(v) is int and v > 0
+        for k, v in value.items()
+    )
+
+
 def configured(key: str, default: Any) -> Any:
     """Return the configured value for `key`, or `default` if there is none.
 
@@ -141,6 +148,8 @@ def configured(key: str, default: Any) -> Any:
         return default
     if value is None:
         return default
+    if isinstance(default, bool):
+        return value if isinstance(value, bool) else default
     if isinstance(default, str):
         return value if isinstance(value, str) else default
     if isinstance(default, (tuple, frozenset, list)):
@@ -150,9 +159,7 @@ def configured(key: str, default: Any) -> Any:
     if isinstance(default, dict):
         if not isinstance(value, dict):
             return default
-        if key == 'push_agent_weights' and (not value or any(
-                k not in ('claude', 'codex', 'agy') or type(v) is not int or v <= 0
-                for k, v in value.items())):
+        if key in ('push_agent_weights', 'review_agent_weights') and not _valid_agent_weights(value):
             return default
     return value
 

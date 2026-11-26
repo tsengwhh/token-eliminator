@@ -218,16 +218,36 @@ def _driver_env(*, repo: Path, previous_branch: str = '') -> dict[str, str]:
 
 
 def _agent_for(ticket: str, records: dict[str, board_model.PushRecord],
-               header: dict[str, str]) -> str | None:
-    """Prefer the ticket header, then its latest leg, then weighted quota."""
+               header: dict[str, str], *, stage: str = 'implement',
+               quotas: dict | None = None) -> str | None:
+    """Prefer the ticket header, then its latest leg (or soft-exclude the
+    implement agent for review), then weighted quota."""
     if header.get('Agent'):
         return header['Agent']
     matches = [record for record in records.values() if record.ticket == ticket]
+    if stage == 'review':
+        impl_matches = [record for record in matches if record.stage == 'implement']
+        source = impl_matches or matches
+        exclude: tuple[str, ...] = ()
+        if source:
+            latest = max(source, key=lambda record: record.started_at or 0)
+            if latest.agent:
+                exclude = (latest.agent,)
+        agent, reasons = agent_pick.choose(
+            stage='review', exclude=exclude,
+            records=list(records.values()), quotas=quotas,
+        )
+        if agent is None:
+            print(f"push_driver: {ticket} 沒有可用的 agent：{'；'.join(reasons)}")
+        return agent
     if matches:
         latest = max(matches, key=lambda record: record.started_at or 0)
         if latest.agent:
             return latest.agent
-    agent, reasons = agent_pick.choose()
+    if records or quotas is not None:
+        agent, reasons = agent_pick.choose(records=list(records.values()), quotas=quotas)
+    else:
+        agent, reasons = agent_pick.choose()
     if agent is None:
         print(f"push_driver: {ticket} 沒有可用的 agent：{'；'.join(reasons)}")
     return agent
@@ -628,7 +648,7 @@ def run_one(records: list[board_model.PushRecord],
         return 0
     ticket, stage = dispatchable[0]
     records = push_records()
-    agent = _agent_for(ticket, records, header_reader(ticket))
+    agent = _agent_for(ticket, records, header_reader(ticket), stage=stage)
     if agent is None:
         return 0
     command = ['bash', str(CORE / 'tools' / 'push_one.sh'), ticket, stage, '--agent', agent]
@@ -914,6 +934,10 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
                 continue
             _STARTED_STAGE[proc.pid] = stage
             _STARTED_AT[proc.pid] = began
+            push_records[f'round-{proc.pid}-{len(started)}'] = board_model.PushRecord(
+                started_at=began, run_id=f'round-{proc.pid}-{len(started)}',
+                ticket=rel, stage=stage, agent=agent,
+            )
             taken.extend(mine)
             started.append((rel, proc))
 
@@ -936,7 +960,9 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
         if stage == 'implement':
             agent = _agent(repo, rel, texts.get(rel, ''), records=push_records)
         else:
-            agent = _agent_for(rel, push_records, header_of(rel))
+            if not quotas:
+                quotas.update(agent_pick.fetch_quotas(agent_pick.PUSH_SUPPORTED))
+            agent = _agent_for(rel, push_records, header_of(rel), stage=stage, quotas=quotas)
         chosen = agent
         agent = None if agent is None else usable(rel, agent)
         if agent is None:
@@ -957,6 +983,10 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
             continue
         _STARTED_STAGE[proc.pid] = stage
         _STARTED_AT[proc.pid] = began
+        push_records[f'round-{proc.pid}-{len(started)}'] = board_model.PushRecord(
+            started_at=began, run_id=f'round-{proc.pid}-{len(started)}',
+            ticket=rel, stage=stage, agent=agent,
+        )
         taken.extend(mine)
         started.append((rel, proc))
     return started
