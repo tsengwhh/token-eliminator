@@ -1361,17 +1361,18 @@ if sys.argv[4] == 'codex':
     if estimate is not None:
         cost_value = estimate
 elif sys.argv[4] == 'agy':
-    # `issues/587`: agy is a subscription and reports no cost. Live measurement
-    # confirmed `input_tokens` includes `cache_read_tokens` and `output_tokens`
-    # includes `thinking_tokens` (same shape as codex: `input_includes_cached=True`).
+    # `issues/587`, `issues/589`: agy is a subscription and reports no cost. Real
+    # multi-step legs show `cache_read_tokens` far exceeding `input_tokens`, so
+    # `input_tokens` excludes cached reads (`input_includes_cached=False`) and
+    # agy has no cache-write charge (`cache_write_input_tokens=0`).
     sys.path.insert(0, sys.argv[-1] + '/lib')
     from token_prices import estimate_usd
     fields_by_name = dict(token_fields)
     estimate = estimate_usd(
         model, input_tokens=fields_by_name['input_tokens'],
         cached_input_tokens=fields_by_name['cached_input_tokens'],
-        cache_write_input_tokens=fields_by_name['cache_write_input_tokens'],
-        output_tokens=fields_by_name['output_tokens'], input_includes_cached=True)
+        cache_write_input_tokens=0,
+        output_tokens=fields_by_name['output_tokens'], input_includes_cached=False)
     if estimate is not None:
         cost_value = estimate
 if len(sys.argv) > 4 and sys.argv[4] == 'claude' and isinstance(model_usage, dict):

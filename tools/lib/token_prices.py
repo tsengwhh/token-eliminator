@@ -108,6 +108,8 @@ def estimate_usd(model, *, input_tokens, cached_input_tokens,
     if inp is None or cached is None or out is None:
         return None
     if input_includes_cached:
+        if inp < cached:
+            return None
         return ((inp - cached) * rates['input'] + cached * rates['cache_read']
                 + out * rates['output']) / 1_000_000
     write_5m, write_1h = _count(cache_write_input_tokens), _count(cache_write_1h_input_tokens)
