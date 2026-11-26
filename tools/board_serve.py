@@ -604,27 +604,20 @@ function agyGroupName(g) { return g.name.replace(' Models', '').replace('Claude 
 function agyResetText(ts, now) { return typeof ts === 'number' && ts > 0 ? resetFromEpoch(ts, now) : ''; }
 function agyRow(q, now) {
   if (q.error) return quotaErrorRow('agy', q);
-  const groups = (q.groups || []).slice().sort((a, b) => a.remaining_percent - b.remaining_percent);
-  const tight = groups[0];
-  if (!tight) return quotaRow('agy', [dashCell(), dashCell()]);
-  const label = agyGroupName(tight);
-  const fiveReset = tight.five_hour ? agyResetText(tight.five_hour.resets_at, now) : '';
-  const five = tight.five_hour ? quotaCell(tight.five_hour.remaining_percent, fiveReset ? label + ' ' + fiveReset : label) : dashCell();
-  const weekSrc = tight.weekly || tight;
+  const groups = q.groups || [];
+  const primary = groups.find((g) => /gemini/i.test(g.name || '')) || groups[0];
+  if (!primary) return quotaRow('agy', [dashCell(), dashCell()]);
+  const label = agyGroupName(primary);
+  const fiveReset = primary.five_hour ? agyResetText(primary.five_hour.resets_at, now) : '';
+  const five = primary.five_hour ? quotaCell(primary.five_hour.remaining_percent, fiveReset ? label + ' ' + fiveReset : label) : dashCell();
+  const weekSrc = primary.weekly || primary;
   const weekReset = agyResetText(weekSrc.resets_at, now);
   const week = quotaCell(weekSrc.remaining_percent, weekReset ? label + ' ' + weekReset : label);
   return quotaRow('agy', [five, week]);
 }
-function quotaNote(payloads, now) {
-  const parts = [];
+function quotaNote(payloads) {
   const credits = payloads.codex && payloads.codex.reset_credits;
-  if (credits && credits.availableCount > 0) parts.push('codex 免費重置 ' + credits.availableCount + ' 次');
-  const groups = payloads.agy && !payloads.agy.error ? (payloads.agy.groups || []).slice().sort((a, b) => a.remaining_percent - b.remaining_percent) : [];
-  groups.slice(1).forEach((g) => {
-    const r = agyResetText(g.resets_at, now);
-    parts.push('agy ' + agyGroupName(g) + ' 週 ' + g.remaining_percent + '%' + (r ? '（' + r + '）' : ''));
-  });
-  return parts.join(' · ');
+  return credits && credits.availableCount > 0 ? 'codex 免費重置 ' + credits.availableCount + ' 次' : '';
 }
 function renderQuotaPanel(payloads, now) {
   const panel = $('quota');
