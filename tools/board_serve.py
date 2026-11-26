@@ -232,8 +232,78 @@ def snapshot_body() -> bytes:
         return _snapshot_cache[1]
 
 
+_AGY_SNAPSHOT_GROUPS = (
+    ('gemini-', 'Gemini Models'),
+    ('3p-', 'Claude and GPT models'),
+)
+
+
+def _agy_statusline_snapshot() -> dict | None:
+    """The agy status line's `agy-rate-limits.json`, when it is fresh and complete."""
+    runtime = os.environ.get('XDG_RUNTIME_DIR')
+    if not runtime:
+        return None
+    try:
+        data = json.loads((Path(runtime) / 'agy-rate-limits.json').read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    saved_at = data.get('saved_at')
+    if not _is_number(saved_at) or time.time() - saved_at > CLAUDE_SNAPSHOT_MAX_AGE:
+        return None
+    quota = data.get('quota')
+    if not isinstance(quota, dict) or not quota:
+        return None
+    groups = []
+    for prefix, display in _AGY_SNAPSHOT_GROUPS:
+        parsed = {}
+        for suffix, key in (('weekly', 'weekly'), ('5h', 'five_hour')):
+            info = quota.get(prefix + suffix)
+            if not isinstance(info, dict):
+                continue
+            if not _is_number(info.get('remaining_fraction')) or not isinstance(info.get('reset_time'), str):
+                return None
+            try:
+                parsed[key] = agy_quota._parse_bucket(info)
+            except (ValueError, KeyError, TypeError):
+                return None
+        if not parsed:
+            continue
+        weekly = parsed.get('weekly')
+        five_hour = parsed.get('five_hour')
+        ref = weekly or five_hour
+        entry = {
+            'name': display,
+            'remaining_percent': ref['remaining_percent'],
+            'resets_at': ref['resets_at'],
+        }
+        if weekly is not None:
+            entry['weekly'] = weekly
+        if five_hour is not None:
+            entry['five_hour'] = five_hour
+        groups.append(entry)
+    if not groups:
+        return None
+    primary = next((g for g in groups if 'gemini' in g['name'].lower()), groups[0])
+    five_src = primary.get('five_hour')
+    week_src = primary.get('weekly') or primary
+    return {
+        'groups': groups,
+        'five_hour': {
+            'used_percent': 100 - five_src['remaining_percent'] if five_src else 0,
+            'resets_at': five_src['resets_at'] if five_src else None,
+        },
+        'weekly': {
+            'used_percent': 100 - week_src['remaining_percent'] if week_src else 0,
+            'resets_at': week_src['resets_at'] if week_src else None,
+        },
+        'source': 'statusline',
+    }
+
+
 def _agy_fetch() -> dict:
-    return agy_quota.fetch_quota()
+    return _agy_statusline_snapshot() or agy_quota.fetch_quota()
 
 
 def agy_quota_payload() -> dict:
