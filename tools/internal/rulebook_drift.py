@@ -49,6 +49,11 @@ did not exist before this ticket, so it was never "already named by the
 rulebook", and giving itself a header would make this scan flag itself on
 a clean tree the moment it ships.
 
+When CLAUDE.md links to `docs/agents/tools.md` and that index exists in
+core_root, the index supplies tool coverage instead. Abbreviated mentions
+in CLAUDE.md are allowed; lines containing a tool name and `<` or `[` still
+require the canonical usage somewhere in CLAUDE.md (issues/585).
+
 Read-only: it never edits `CLAUDE.md`. That file is the consumer's, the
 same stance `install.sh` already takes (`CLAUDE.md`'s own printed refusal
 to merge prose into it).
@@ -117,7 +122,7 @@ def tool_usages(repo_root: Path | None = None, *, core_root: Path | None = None)
 
 
 def find_drift(repo_root: Path | None = None, *, core_root: Path | None = None) -> list[str]:
-    """Every headered tool whose usage string is not verbatim in CLAUDE.md.
+    """Find missing index entries or stale canonical usages in CLAUDE.md.
 
     Read-only, and the comparison is intentionally literal: is this exact
     string a substring of CLAUDE.md's text. Not normalised, not matched
@@ -136,8 +141,23 @@ def find_drift(repo_root: Path | None = None, *, core_root: Path | None = None) 
         text = claude_md.read_text(encoding='utf-8')
     except OSError:
         return []
+    index_path = core_root / 'docs' / 'agents' / 'tools.md'
+    index_mode = 'docs/agents/tools.md' in text and index_path.is_file()
+    index_text = index_path.read_text(encoding='utf-8') if index_mode else ''
+    lines = text.splitlines()
     out: list[str] = []
     for name, usage in sorted(tool_usages(repo_root, core_root=core_root).items()):
+        if index_mode:
+            basename = Path(name).name
+            if basename not in index_text:
+                out.append(f'{name}: 已安裝但工具索引從沒提過（用法：{usage}）')
+            has_usage_line = any(
+                (name in line or basename in line) and ('<' in line or '[' in line)
+                for line in lines
+            )
+            if has_usage_line and usage not in text:
+                out.append(f'{name}: 規則書提到它，但沒有這個確切用法：{usage}')
+            continue
         if usage in text:
             continue
         if name in text:
