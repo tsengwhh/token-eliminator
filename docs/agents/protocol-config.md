@@ -28,7 +28,7 @@
 
 | 鍵 | 誰讀它 | 意思 | 本 repo 的預設 |
 |---|---|---|---|
-| `push_agent_weights` | `agent_pick.py` | PUSH 預設 agent 權重；支援 claude、codex、agy，值為正整數；無效設定整份退回預設。票頭指定與同票繼承優先，否則按最近 20 棒的赤字 × 剩餘額度加權選；額度未知仍可派 | `{"codex": 8, "claude": 2}` |
+| `push_agent_weights` | `agent_pick.py` | PUSH 預設 agent 權重；支援 claude、codex、agy，值為正整數；無效設定整份退回預設。票頭指定優先，driver 的 implement 先繼承同票上一棒，否則按最近 20 棒的赤字 × 剩餘額度加權選；額度未知仍可派 | `{"codex": 8, "claude": 2}` |
 | `review_agent_weights` | `agent_pick.py` | `review` 階段專用的 agent 權重（格式與驗證同 `push_agent_weights`）；空物件 `{}` 代表沿用 `push_agent_weights` | `{}` |
 | `review_cross_agent` | `agent_pick.py` | 布林值。`review` 選派時是否軟排除實作端 agent（其他家皆不可用時仍會退回實作端，不因此卡票） | `true` |
 | `decider_agents` | `decider_select.py` | 裁決端的候選順序（只支援 codex、claude）。查不到額度的會被排除；找到第一個符合條件的就不再往下查 | `["codex", "claude"]` |

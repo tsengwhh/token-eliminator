@@ -38,7 +38,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import decider_select
-from board_model import _trunk_facts, legs_tsv_path, trunk_state_dir
+from board_model import _trunk_facts, header_value, legs_tsv_path, trunk_state_dir
 from inbox_scan import header
 from inbox_wait import hits
 import loop_lock
@@ -577,6 +577,14 @@ def _inbox_key(line: str) -> InboxKey:
     return ticket, status, commit
 
 
+def _is_red_ticket(ticket: str) -> bool:
+    try:
+        text = (REPO / ticket).read_text(encoding='utf-8')
+    except OSError:
+        return False
+    return bool(header_value(text, 'Red'))
+
+
 def run_round(processed: set[InboxKey], red_processed: set[str],
               failed_closes: dict[str, tuple[str, float]],
               info_checks: dict[str, tuple[str, float]] | None = None) -> None:
@@ -592,7 +600,8 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
         _lease_held = False
         print('租約回到 decider_loop，由 loop 裁決', flush=True)
     trunk = _trunk_facts(REPO, now=time.time(), runtime=None, state=None)
-    if trunk['state'] == 'red':
+    trunk_red = trunk['state'] == 'red'
+    if trunk_red:
         culprit = trunk['culprit']
         if trunk['red_handler'] is None and culprit not in red_processed:
             red_processed.add(culprit)
@@ -604,12 +613,11 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
                        '開的票票頭要有 Red: <culprit 前 7 碼>（看板與派工器只認這個）。\n'
                        '開完跑 ./.protocol/tools/services.sh start 讓驗證者重新驗。\n',
                        lane=URGENT, undo=lambda: red_processed.discard(culprit))
-        print('trunk 紅，這一輪跳過', flush=True)
+        print('trunk 紅，只處理 Red: 待裁／審核票', flush=True)
     handle_flake_alerts()
-    if trunk['state'] == 'red':
-        return
-    red_processed.clear()
-    recheck_info(info_checks if info_checks is not None else {}, trunk.get('verified'))
+    if not trunk_red:
+        red_processed.clear()
+        recheck_info(info_checks if info_checks is not None else {}, trunk.get('verified'))
     current = hits()
     # Snapshot every D1 identity before starting any inbox turn. A turn can
     # commit another handback for the same ticket; that commit is still pending.
@@ -621,6 +629,9 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
     for line in current:
         retry = line in failed_closes
         ticket = line.split(' | ', 1)[0]
+        if trunk_red:
+            if '| Status: needs-close |' in line or not _is_red_ticket(ticket):
+                continue
         key = keys[line]
         if key in processed or retry:
             if not retry:
