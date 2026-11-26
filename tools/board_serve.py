@@ -530,10 +530,20 @@ function claudeRow(q, now) {
   const cell = (w) => remainingOf(w) === null ? dashCell() : quotaCell(remainingOf(w), reset(w));
   return quotaRow('claude', [cell(q.five_hour), cell(q.weekly)]);
 }
+function agyGroupName(g) { return g.name.replace(' Models', '').replace('Claude and GPT', 'Claude/GPT'); }
+function agyRow(q, now) {
+  if (q.error) return quotaErrorRow('agy', q);
+  const groups = (q.groups || []).slice().sort((a, b) => a.remaining_percent - b.remaining_percent);
+  const tight = groups[0];
+  const week = tight ? quotaCell(tight.remaining_percent, agyGroupName(tight) + ' ' + resetFromEpoch(tight.resets_at, now)) : dashCell();
+  return quotaRow('agy', [dashCell(), week]);
+}
 function quotaNote(payloads, now) {
   const parts = [];
   const credits = payloads.codex && payloads.codex.reset_credits;
   if (credits && credits.availableCount > 0) parts.push('codex 免費重置 ' + credits.availableCount + ' 次');
+  const groups = payloads.agy && !payloads.agy.error ? (payloads.agy.groups || []).slice().sort((a, b) => a.remaining_percent - b.remaining_percent) : [];
+  groups.slice(1).forEach((g) => parts.push('agy ' + agyGroupName(g) + ' 週 ' + g.remaining_percent + '%（' + resetFromEpoch(g.resets_at, now) + '）'));
   return parts.join(' · ');
 }
 function renderQuotaPanel(payloads, now) {
@@ -546,6 +556,7 @@ function renderQuotaPanel(payloads, now) {
   panel.appendChild(head);
   panel.appendChild(codexRow(payloads.codex, now));
   panel.appendChild(claudeRow(payloads.claude, now));
+  panel.appendChild(agyRow(payloads.agy, now));
   const note = quotaNote(payloads, now);
   if (note) panel.appendChild(el('div', 'qnote', note));
   panel.appendChild(el('div', 'qlegend', '左欄 5 小時 ｜ 右欄每週'));
@@ -559,10 +570,10 @@ async function quotaPayload(url) {
   }
 }
 async function tickQuota() {
-  const [codex, claude] = await Promise.all([
-    quotaPayload('/api/codex_quota'), quotaPayload('/api/claude_quota'),
+  const [codex, claude, agy] = await Promise.all([
+    quotaPayload('/api/codex_quota'), quotaPayload('/api/claude_quota'), quotaPayload('/api/agy_quota'),
   ]);
-  renderQuotaPanel({ codex, claude }, new Date());
+  renderQuotaPanel({ codex, claude, agy }, new Date());
 }
 
 function copyText(text, button) {
@@ -1041,10 +1052,10 @@ def main() -> int:
                 return
     checker = threading.Thread(target=check_sources, daemon=True)
     checker.start()
-    # issues/566: fill the quota caches now so the first page load does not wait on a CLI.
-    # agy is not shown on the page (issues/566), so it is not warmed.
+    # issues/566, issues/586: fill the quota caches now so the first page load does not wait on a CLI.
     _quota_prewarm('codex', _codex_fetch, _fixed_ttl)
     _quota_prewarm('claude', _claude_fetch, _claude_ttl)
+    _quota_prewarm('agy', _agy_fetch, _fixed_ttl)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
