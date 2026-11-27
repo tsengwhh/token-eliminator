@@ -29,9 +29,11 @@
 | 鍵 | 誰讀它 | 意思 | 本 repo 的預設 |
 |---|---|---|---|
 | `push_agent_weights` | `agent_pick.py` | PUSH 預設 agent 權重；支援 claude、codex、agy，值為正整數；無效設定整份退回預設。票頭指定優先，driver 的 implement 先繼承同票上一棒，否則按最近 20 棒的赤字 × 剩餘額度加權選；額度未知仍可派 | `{"codex": 8, "claude": 2}` |
+| `agy_fallback_model` | `agent_pick.py`、`push_driver.py` | agy Gemini 額度不足時 implement 棒使用的第三方池模型；空字串關閉。review、裁決端與票頭指定 Model 的棒不啟用。 | `"claude-sonnet-5-5-medium"` |
 | `review_agent_weights` | `agent_pick.py` | `review` 階段專用的 agent 權重（格式與驗證同 `push_agent_weights`）；空物件 `{}` 代表沿用 `push_agent_weights` | `{}` |
 | `review_cross_agent` | `agent_pick.py` | 布林值。`review` 選派時是否軟排除實作端 agent（其他家皆不可用時仍會退回實作端，不因此卡票） | `true` |
-| `decider_agents` | `decider_select.py` | 裁決端的候選順序（只支援 codex、claude）。查不到額度的會被排除；找到第一個符合條件的就不再往下查 | `["codex", "claude"]` |
+| `decider_agent_weights` | `decider_select.py` | 裁決端 agent 權重，格式與驗證同 `push_agent_weights`；依最近 20 次 decider-turn 的赤字 × 剩餘額度選派，額度未知者排除；未設定或空物件沿用 `decider_agents` 順序 | `{}` |
+| `decider_agents` | `decider_select.py` | 裁決端的候選順序（支援 codex、claude、agy）。查不到額度的會被排除；找到第一個符合條件的就不再往下查 | `["codex", "claude"]` |
 | `decider_min_quota_percent` | `decider_select.py`、`agent_pick.py`、`push_driver.py` | 裁決端與 PUSH agent 的 5h 與週額度，剩餘百分比至少要有多少 | `1` |
 | `protected_paths` | `kill_guard.py` | 在 Bash 層絕對不能被寫入或移除的檔名。**比對的是 basename，不是路徑**：`["saves"]` 擋得住 `rm -rf saves`，**卻擋不住 `rm -f saves/world.dat`**。想保護某個目錄底下的個別檔案，這個鍵做不到 | `["app.db"]` |
 | `protected_paths_reason` | `kill_guard.py` | 擋下寫入時印給人看的整段訊息，裡面有 `{form}` 佔位符，會填入命中的那個寫入形式。**要整段替換，不是只填名字**：如果只把名字做成模板，就會印出「saves 是正式開發資料庫」這種一半還留著領域內容的句子 | 上游 `~/20260223-FTP-trainning` 的 `CLAUDE.md` 的 Production DB Hard Guard 那一整段中文 <!-- default: "這個指令會寫入 app.db，已擋下（.protocol/tools/hooks/kill_guard.py）：{form}\n\napp.db 是正式開發資料庫，CLAUDE.md 的 Production DB Hard Guard 禁止在除錯、手動驗證、臨時腳本裡對它做任何寫入或 schema 操作。\n要動資料就複製一份：`cp app.db /tmp/app_debug_copy.db`（這個方向沒有被擋），或用 pytest 的資料庫。唯讀查詢用 `sqlite3.connect(\"file:<絕對路徑>?mode=ro\", uri=True)`。\n這裡沒有 override 旗標，這是刻意的——真的需要就請使用者在自己的終端機做。" --> |

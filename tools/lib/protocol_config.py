@@ -159,7 +159,7 @@ def configured(key: str, default: Any) -> Any:
     if isinstance(default, dict):
         if not isinstance(value, dict):
             return default
-        if key in ('push_agent_weights', 'review_agent_weights') and not _valid_agent_weights(value):
+        if key in ('push_agent_weights', 'review_agent_weights', 'decider_agent_weights') and not _valid_agent_weights(value):
             return default
     return value
 

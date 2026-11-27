@@ -16,6 +16,18 @@ def _parse_bucket(bucket: dict) -> dict:
     }
 
 
+def pool_remaining(quota: dict, pool: str) -> float | None:
+    """Return the tighter window of the requested quota pool."""
+    for group in quota.get('groups', []):
+        gemini = 'gemini' in group['name'].lower()
+        if (pool == 'gemini' and gemini) or (pool == '3p' and not gemini):
+            weekly = group.get('weekly') or group
+            values = [bucket['remaining_percent'] for bucket in
+                      (group.get('five_hour', {}), weekly) if 'remaining_percent' in bucket]
+            return min(values) if values else None
+    return None
+
+
 def fetch_quota():
     command = [os.environ.get('AGY_BIN', 'agy'), '-p', '/usage', '--output-format', 'json']
     # `agy -p` waits for stdin to close; a caller started from a terminal would

@@ -8,7 +8,7 @@ Claude's, so this adapter sits between: it does not re-implement any rule.
     pre   agy PreToolUse  {"toolCall":{"args":{"CommandLine":...}},"workspacePaths":[...]}
           -> kill_guard.sh, pipeline_guard.sh, push_suite_guard.sh (Claude Bash-hook shape)
           -> {"decision":"allow"|"deny","reason":...}
-    stop  agy Stop -> push_stop_gate.sh; its {"decision":"block"} becomes
+    stop  agy Stop -> push_stop_gate.sh or stop_gate.sh; its {"decision":"block"} becomes
           {"decision":"continue","reason":...}, anything else {"decision":"stop"}
 
 An adapter failure errs on the side each hook can afford: `pre` denies (a guard that cannot
@@ -17,6 +17,7 @@ run must not read as "allowed"), `stop` stops (a leg must always be able to end)
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -53,7 +54,13 @@ def pre(payload: dict) -> dict:
 
 
 def stop(payload: dict) -> dict:
-    out = _run('push_stop_gate.sh', payload, _workspace(payload)).strip()
+    if probe := os.environ.get('DECIDER_TURN_PROBE'):
+        try:
+            Path(probe).touch()
+        except OSError:
+            pass
+    gate = 'push_stop_gate.sh' if os.environ.get('CLAUDE_PUSH_TICKET') else 'stop_gate.sh'
+    out = _run(gate, payload, _workspace(payload)).strip()
     verdict = json.loads(out) if out else {}
     if verdict.get('decision') == 'block':
         return {'decision': 'continue', 'reason': verdict.get('reason', '')}

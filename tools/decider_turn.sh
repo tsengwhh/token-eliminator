@@ -16,7 +16,7 @@ if [ "${1:-}" = --tree ]; then
 fi
 [ "$#" -eq 2 ] || { printf '用法：%s [--tree <worktree>] <agent> <event-file>\n' "$0" >&2; exit 2; }
 AGENT="$1"
-[[ "$AGENT" = claude || "$AGENT" = codex ]] || { printf '尚未支援的 agent：%s\n' "$1" >&2; exit 2; }
+[[ "$AGENT" = claude || "$AGENT" = codex || "$AGENT" = agy ]] || { printf '尚未支援的 agent：%s\n' "$1" >&2; exit 2; }
 EVENT_FILE="$2"
 # Read before changing directory, so relative event paths refer to the caller.
 EVENT="$(cat -- "$EVENT_FILE" && printf '.')"
@@ -67,6 +67,33 @@ if [ "$AGENT" = claude ]; then
         --tools "${DECIDER_TURN_TOOLS:-Bash,Read,Edit,Write,Grep,Glob,Agent}" \
         --strict-mcp-config --mcp-config '{"mcpServers":{}}' \
         --max-budget-usd "${DECIDER_TURN_BUDGET_USD:-6}" < /dev/null || RESULT=$?
+elif [ "$AGENT" = agy ]; then
+    HOOK_DIR="$WORK_DIR/.agents"
+    HOOK_FILE="$HOOK_DIR/hooks.json"
+    ADAPTER="python3 $COMPANION_ROOT/tools/hooks/agy_hook_adapter.py"
+    if ! { mkdir -p "$HOOK_DIR" &&
+        printf '{"protocol-guards":{"PreToolUse":[{"matcher":"run_command","hooks":[{"type":"command","command":"%s pre","timeout":15}]}],"Stop":[{"hooks":[{"type":"command","command":"%s stop","timeout":15}]}]}}\n' \
+            "$ADAPTER" "$ADAPTER" > "$HOOK_FILE" &&
+        EXCLUDE="$(git -C "$WORK_DIR" rev-parse --path-format=absolute --git-path info/exclude)" &&
+        mkdir -p "$(dirname "$EXCLUDE")" &&
+        { grep -qxF '.agents/' "$EXCLUDE" 2>/dev/null || printf '.agents/\n' >> "$EXCLUDE"; }
+    }; then
+        printf '%s\n' '[decider-turn] agy 閘門：無法寫入 hooks 或 exclude，這一 turn 沒有閘門' >&2
+        exit 5
+    fi
+    PROBE="$(mktemp)"
+    rm -f "$PROBE"
+    OUTPUT="$(mktemp)"
+    SESSION_ROLE=decider DECIDER_TURN=1 DECIDER_AGENT=agy DECIDER_TURN_PROBE="$PROBE" \
+        timeout "${DECIDER_TURN_WALL_SECONDS:-900}" \
+        "${AGY_BIN:-agy}" --dangerously-skip-permissions --output-format json \
+        --model "${DECIDER_AGY_MODEL:-gemini-4-neon-medium}" -p="$PROMPT" < /dev/null > "$OUTPUT" || RESULT=$?
+    cat -- "$OUTPUT"
+    if [ ! -e "$PROBE" ]; then
+        printf '%s\n' 'agy 的 Stop hook 沒有觸發，這一 turn 沒有閘門' >&2
+        if [ "$RESULT" -eq 0 ]; then RESULT=5; fi
+    fi
+
 else
     source "$COMPANION_ROOT/tools/lib/codex_hooks.sh"
     REPO="$WORK_DIR" write_codex_hooks_json || exit 5
@@ -126,6 +153,21 @@ try:
             cache_write_input_tokens=usage['cache_write_5m'],
             cache_write_1h_input_tokens=usage['cache_write_1h'],
             output_tokens=usage['output_tokens'], input_includes_cached=False)
+    elif agent == 'agy':
+        import os
+        payload = json.loads(Path(output).read_text())
+        usage = payload['usage']
+        cached = usage.get('cache_read_input_tokens', usage.get('cached_input_tokens', usage.get('cache_read_tokens', 0)))
+        fields.update(input_tokens=max(0, usage['input_tokens'] - cached),
+                      cached_input_tokens=cached, cache_write_input_tokens=0,
+                      output_tokens=usage['output_tokens'])
+        sys.path.insert(0, str(Path(tools) / 'lib'))
+        from token_prices import estimate_usd
+        cost = estimate_usd(
+            payload.get('model') or os.environ.get('DECIDER_AGY_MODEL', 'gemini-4-neon-medium'),
+            input_tokens=fields['input_tokens'], cached_input_tokens=cached,
+            cache_write_input_tokens=0, output_tokens=fields['output_tokens'],
+            input_includes_cached=False)
     else:
         usage = None
         with Path(output).open(encoding='utf-8', errors='replace') as handle:

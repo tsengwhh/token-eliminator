@@ -37,6 +37,23 @@ from push_state import push_state_dir
 PUSH_SUPPORTED = ('claude', 'codex', 'agy')
 
 
+def agy_fallback_model(quota, *, min_quota, stage='implement', header_model='',
+                       fallback_model=None) -> str | None:
+    """Select the third-party model only for unpinned implementation legs."""
+    if fallback_model is None:
+        import protocol_config
+        fallback_model = protocol_config.configured('agy_fallback_model', 'claude-sonnet-5-5-medium')
+    if stage != 'implement' or header_model or not fallback_model or isinstance(quota, Exception):
+        return None
+    if not isinstance(quota, dict) or agy_quota is None:
+        return None
+    gemini = agy_quota.pool_remaining(quota, 'gemini')
+    third = agy_quota.pool_remaining(quota, '3p')
+    if (gemini is None or gemini < min_quota) and third is not None and third >= min_quota:
+        return fallback_model
+    return None
+
+
 def _effective_weight(weight: int, quota) -> float:
     """Scale configured weight by remaining quota; unknown quota falls back to raw weight."""
     if isinstance(quota, Exception):
@@ -47,15 +64,29 @@ def _effective_weight(weight: int, quota) -> float:
 
 def pick(records, quotas, weights, *,
          min_quota=protocol_config.DEFAULT_MIN_QUOTA_PERCENT,
-         exclude=(), unknown_allowed=True) -> tuple[str | None, list[str]]:
+         exclude=(), unknown_allowed=True, agy_fallback_model_name='') -> tuple[str | None, list[str]]:
     """Pure selection by deficit weighted by remaining quota, with soft exclusion.
     Unlike decider selection, unknown quota permits PUSH by default:
     dispatch failures already have a separate rate_limit recovery path.
     """
     reasons = []
     eligible = {}
+    effective_quotas = dict(quotas)
     for agent, weight in weights.items():
         reason = quota_reason(agent, quotas[agent], min_quota, unknown_allowed=unknown_allowed)
+        if agent == 'agy' and agy_fallback_model_name and not isinstance(quotas[agent], Exception):
+            if agy_fallback_model(quotas[agent], min_quota=min_quota,
+                                  fallback_model=agy_fallback_model_name):
+                remaining = agy_quota.pool_remaining(quotas[agent], '3p')
+                effective_quotas[agent] = {
+                    'five_hour': {'used_percent': 100 - remaining},
+                    'weekly': {'used_percent': 100 - remaining},
+                }
+                reason = None
+            elif reason is not None:
+                gemini = agy_quota.pool_remaining(quotas[agent], 'gemini')
+                third = agy_quota.pool_remaining(quotas[agent], '3p')
+                reason = f'Gemini 剩 {gemini}% / 3p 剩 {third}% < {min_quota}%'
         if reason is not None:
             reasons.append(f'{agent}：{reason}')
         else:
@@ -66,7 +97,7 @@ def pick(records, quotas, weights, *,
     pool = {agent: weight for agent, weight in eligible.items() if agent.lower() not in excluded}
     if not pool:
         pool = eligible
-    effective = {agent: _effective_weight(weight, quotas[agent]) for agent, weight in pool.items()}
+    effective = {agent: _effective_weight(weight, effective_quotas[agent]) for agent, weight in pool.items()}
     total = sum(effective.values())
     if total <= 0:
         effective = {agent: float(weight) for agent, weight in pool.items()}
@@ -133,7 +164,9 @@ def choose(*, stage='implement', exclude=(), records=None, quotas=None):
     hist = history() if records is None else list(records)
     return pick(hist, quotas, weights,
                 min_quota=protocol_config.configured('decider_min_quota_percent', protocol_config.DEFAULT_MIN_QUOTA_PERCENT),
-                exclude=exclude)
+                exclude=exclude,
+                agy_fallback_model_name=(protocol_config.configured(
+                    'agy_fallback_model', 'claude-sonnet-5-5-medium') if stage == 'implement' else ''))
 
 
 def main():

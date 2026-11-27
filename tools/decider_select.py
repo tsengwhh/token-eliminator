@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 #: usage: ./.protocol/tools/decider_select.py
 #: role: cli, lib
-"""Choose the first supported decider with enough known quota."""
+"""Choose a decider by configured weights or candidate order, requiring known quota."""
 from __future__ import annotations
 
 # Tool import bootstrap: independent of cwd and migration depth.
@@ -14,6 +14,8 @@ for _tool_slot in (_tools_dir, _tools_dir / "lib", _tools_dir / "internal"):
 # End tool import bootstrap
 
 
+from datetime import datetime
+from types import SimpleNamespace
 import json
 import os
 import sys
@@ -21,13 +23,18 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+try:
+    import agy_quota
+except ImportError:
+    agy_quota = None
 import claude_quota
 import codex_quota
 import protocol_config
+import legs_tsv
 from protocol_roots import repo_root
 from repo_scope import repo_scope_id
 
-SUPPORTED = ('claude', 'codex')
+SUPPORTED = ('claude', 'codex', 'agy')
 CACHE_SECONDS_DEFAULT = 600
 
 
@@ -100,25 +107,49 @@ def _cached_quota(agent: str):
     return (age, entry['quota']) if age <= _cache_ttl() else None
 
 
+def _quota(agent, reasons):
+    try:
+        source = {'claude': claude_quota, 'codex': codex_quota, 'agy': agy_quota}[agent]
+        if source is None:
+            raise ImportError(f'{agent}_quota 模組不存在')
+        quota = source.fetch_quota()
+    except Exception as error:
+        cached = _cached_quota(agent)
+        if cached is None:
+            return error
+        age, quota = cached
+        reasons.append(f'{agent}：沿用 {age:.0f} 秒前的額度讀數（本次查詢失敗：{error}）')
+    else:
+        _store_quota(agent, quota)
+    return quota
+
+
+def _history():
+    records = []
+    for row in legs_tsv.rows(legs_tsv.legs_path(repo_root())):
+        if row.stage != 'decider-turn':
+            continue
+        try:
+            stamp = datetime.fromisoformat(row.ts).timestamp()
+        except ValueError:
+            continue
+        records.append(SimpleNamespace(started_at=stamp, agent=row.get('agent', 'claude')))
+    return records
+
+
 def choose() -> tuple[str | None, list[str]]:
-    allowed = protocol_config.configured('decider_agents', ('codex', 'claude'))
+    weights = protocol_config.configured('decider_agent_weights', {})
     min_quota = protocol_config.configured('decider_min_quota_percent', protocol_config.DEFAULT_MIN_QUOTA_PERCENT)
     reasons = []
+    if weights:
+        from agent_pick import pick
+        weights = {a: w for a, w in weights.items() if a in SUPPORTED}
+        quotas = {agent: _quota(agent, reasons) for agent in weights}
+        selected, excluded = pick(_history(), quotas, weights, min_quota=min_quota, unknown_allowed=False)
+        return selected, reasons + excluded
+    allowed = protocol_config.configured('decider_agents', ('codex', 'claude'))
     for agent in allowed:
-        quotas = {}
-        if agent in SUPPORTED:
-            try:
-                quotas[agent] = {'claude': claude_quota, 'codex': codex_quota}[agent].fetch_quota()
-            except Exception as error:
-                cached = _cached_quota(agent)
-                if cached is None:
-                    quotas[agent] = error
-                else:
-                    age, quota = cached
-                    reasons.append(f'{agent}：沿用 {age:.0f} 秒前的額度讀數（本次查詢失敗：{error}）')
-                    quotas[agent] = quota
-            else:
-                _store_quota(agent, quotas[agent])
+        quotas = {agent: _quota(agent, reasons)} if agent in SUPPORTED else {}
         selected, excluded = select(quotas, (agent,), min_quota)
         reasons.extend(excluded)
         if selected is not None:

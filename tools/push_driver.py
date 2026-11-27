@@ -72,6 +72,9 @@ def _header(path: str) -> dict[str, str]:
 def _parse_header(text: str) -> dict[str, str]:
     header = {key: value.lower() for key, value in ticket_header.fields(text).items()
               if key in {'Status', 'Owner', 'Stage', 'Bounces', 'Hits', 'Agent'}}
+    model = ticket_header.field(text, 'Model')
+    if model:
+        header['Model'] = model
     after = board_model.header_value(text, 'After')
     if after:
         header['After'] = after
@@ -254,7 +257,7 @@ def _agent_for(ticket: str, records: dict[str, board_model.PushRecord],
 
 
 def _usable_agent(repo: Path, rel: str, agent: str, records, quotas: dict,
-                  paused=lambda agent: False) -> tuple[str | None, str]:
+                  paused=lambda agent: False, *, stage='implement', header_model='') -> tuple[str | None, str]:
     """`issues/379`: `agent` as chosen (header, inheritance or weights) unless
     it is paused or short of quota; then the next `push_agent_weights` agent
     that is neither. Returns (agent, '') or (None, why nobody is usable).
@@ -263,17 +266,24 @@ def _usable_agent(repo: Path, rel: str, agent: str, records, quotas: dict,
     from decider_select import quota_reason
     supported = agent_pick.PUSH_SUPPORTED
     min_quota = protocol_config.configured('decider_min_quota_percent', protocol_config.DEFAULT_MIN_QUOTA_PERCENT)
+    fallback_name = (protocol_config.configured('agy_fallback_model', 'claude-sonnet-5-5-medium')
+                     if stage == 'implement' and not header_model else '')
     why = None
     if paused(agent):
         why = '停派中'
     elif agent in supported and agent in quotas:
         why = quota_reason(agent, quotas[agent], min_quota, unknown_allowed=True)
+        if agent == 'agy' and agent_pick.agy_fallback_model(
+                quotas[agent], min_quota=min_quota, stage=stage,
+                header_model=header_model, fallback_model=fallback_name):
+            why = None
     if why is None:
         return agent, ''
     weights = protocol_config.configured('push_agent_weights', {'codex': 8, 'claude': 2})
     others = {name: weight for name, weight in weights.items()
               if name != agent and name in supported and name in quotas and not paused(name)}
-    chosen, reasons = agent_pick.pick(list(records.values()), quotas, others, min_quota=min_quota)
+    chosen, reasons = agent_pick.pick(list(records.values()), quotas, others, min_quota=min_quota,
+                                       agy_fallback_model_name=fallback_name)
     if chosen is None:
         return None, '；'.join([f'{agent}：{why}', *reasons])
     print(f'push_driver: {rel} {agent} 不可用（{why}）→ 改派 {chosen}')
@@ -864,13 +874,26 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
 
     quotas: dict = {}  # fetched once per round, on first use (issues/379)
 
-    def usable(rel: str, agent: str) -> str | None:
+    def usable(rel: str, agent: str, stage: str) -> str | None:
         if not quotas:
             quotas.update(agent_pick.fetch_quotas(agent_pick.PUSH_SUPPORTED))
-        chosen, why = _usable_agent(repo, rel, agent, push_records, quotas, paused)
+        chosen, why = _usable_agent(repo, rel, agent, push_records, quotas, paused,
+                                   stage=stage, header_model=header_of(rel).get('Model', ''))
         if chosen is None:
             print(f'push_driver: {rel} 沒有可用的 agent：{why}')
         return chosen
+
+    def add_fallback_model(command: list[str], rel: str, agent: str, stage: str) -> None:
+        if agent != 'agy':
+            return
+        import protocol_config
+        model = agent_pick.agy_fallback_model(
+            quotas.get('agy'), stage=stage, header_model=header_of(rel).get('Model', ''),
+            min_quota=protocol_config.configured(
+                'decider_min_quota_percent', protocol_config.DEFAULT_MIN_QUOTA_PERCENT))
+        if model:
+            command.extend(['--model', model])
+            print(f'push_driver: {rel} agy Gemini 額度不足 → 改用 --model {model}')
 
     script = push_one or CORE / 'tools' / 'push_one.sh'
     started: list[tuple[str, subprocess.Popen]] = []
@@ -907,11 +930,12 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
             mine = touches.declared(repo, rel)
             if not mine or any(touches.overlaps(a, b) for a in mine for b in [*busy_touches, *taken]):
                 continue
-            chosen = _agent_for(rel, push_records, header)
-            agent = None if chosen is None else usable(rel, chosen)
+            chosen = _agent_for(rel, push_records, header, stage=stage)
+            agent = None if chosen is None else usable(rel, chosen, stage)
             if agent is None:
                 continue
             command = ['bash', str(script), rel, stage, '--agent', agent]
+            add_fallback_model(command, rel, agent, stage)
             if agent != chosen:
                 command.append('--override-agent')  # issues/383 rescue
             previous_branch = ''
@@ -964,13 +988,14 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
                 quotas.update(agent_pick.fetch_quotas(agent_pick.PUSH_SUPPORTED))
             agent = _agent_for(rel, push_records, header_of(rel), stage=stage, quotas=quotas)
         chosen = agent
-        agent = None if agent is None else usable(rel, agent)
+        agent = None if agent is None else usable(rel, agent, stage)
         if agent is None:
             continue
         mine = touches.declared(repo, rel)
         if any(touches.overlaps(a, b) for a in mine for b in [*busy_touches, *taken]):
             continue
         command = ['bash', str(script), rel, stage, '--agent', agent]
+        add_fallback_model(command, rel, agent, stage)
         if agent != chosen:
             command.append('--override-agent')  # issues/383: paused header agent
         began = time.time()
