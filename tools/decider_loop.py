@@ -55,6 +55,10 @@ INFO_RECHECK_SECONDS = 1800
 DRAIN_SECONDS = 1800
 
 
+def _tool_bin(env: str, name: str) -> str:
+    return os.environ.get(env) or str(CORE / 'tools' / name)
+
+
 def runtime_dir() -> Path:
     return Path(os.environ.get('XDG_RUNTIME_DIR') or '/tmp') / f'claude-decider-loop-{repo_scope_id(REPO)}'
 
@@ -165,15 +169,40 @@ def start_turn(prefix: str, content: str) -> bool:
 
 
 ORIGIN_NOTE = '新開的票，票頭要寫一行 Origin: {event}（落地時用來擋重複處理）。\n'
+CLOSE_TURN_BOUNDARY = (
+    '本回合在工作樹內執行，不可直接呼叫 close_ticket.sh 或 close_reproduced.py --close-only'
+    '（不改 .scratch/QUEUE.md、不繞過 land.sh 直接寫入主樹）。'
+    '若判斷可關，在工作樹將獨立驗證與 ## 關票 段落寫入主體票並維持票頭 Status: needs-close，'
+    '連同任何新開的票一併 commit，由排程器落地後在主樹完成關票；'
+    '若不能關，依既有規則改票頭並 commit。'
+)
 STARTED, DEFERRED, FAILED = 'started', 'deferred', 'failed'
 URGENT, GENERAL = 'urgent', 'general'
 
 
+def _read_master_status(subject: str | None) -> str:
+    if not subject:
+        return ''
+    try:
+        first = (REPO / subject).read_text(encoding='utf-8').splitlines()[0]
+        return first.removeprefix('Status:').strip() if first.startswith('Status:') else ''
+    except (OSError, IndexError):
+        return ''
+
+
+def _unlanded_files(tree: Path) -> str:
+    result = subprocess.run(['git', '-C', str(tree), 'diff', '--name-status', 'master...HEAD'],
+                            capture_output=True, text=True)
+    return result.stdout.strip() if result.returncode == 0 else ''
+
+
 class Turn:
-    def __init__(self, proc, lane, subject, tree, claims, snapshot, owner, on_success, undo, on_failure=None):
+    def __init__(self, proc, lane, subject, tree, claims, snapshot, owner, on_success, undo, on_failure=None,
+                 record: Path | None = None):
         self.proc, self.lane, self.subject, self.tree = proc, lane, subject, tree
         self.claims, self.snapshot, self.owner = claims, snapshot, owner
         self.on_success, self.undo, self.on_failure = on_success, undo, on_failure
+        self.record = record
 
 
 class Replay:
@@ -321,9 +350,11 @@ class Scheduler:
             return FAILED
         tree = REPO / '.worktrees' / name
         turn_bin = os.environ.get('DECIDER_LOOP_TURN_BIN') or str(CORE / 'tools/decider_turn.sh')  # mount-literal
+        record = self.claims_dir / f'{name}.record'
+        turn_env = {**env, 'DECIDER_TURN_DEFER_OUTCOME': '1', 'DECIDER_TURN_RECORD_FILE': str(record)}
         print(f'起 turn（{agent}，{lane}）：事件 {event_path}，樹 {tree}', flush=True)
         try:
-            proc = subprocess.Popen([turn_bin, '--tree', str(tree), agent, event_path], cwd=REPO, env=env)
+            proc = subprocess.Popen([turn_bin, '--tree', str(tree), agent, event_path], cwd=REPO, env=turn_env)
         except OSError as error:
             print(f'turn 無法啟動：{error}', flush=True)
             self._release(owner, claims)
@@ -337,7 +368,8 @@ class Scheduler:
                 proc.wait()
                 self._release(owner, claims)
                 return FAILED
-        self.turns.append(Turn(proc, lane, subject, tree, claims, snapshot, owner, on_success, undo, on_failure))
+        self.turns.append(Turn(proc, lane, subject, tree, claims, snapshot, owner, on_success, undo, on_failure,
+                               record=record))
         return STARTED
 
     def _defer(self, prefix, content, subject, lane, on_success, undo, on_failure=None) -> str:
@@ -367,6 +399,7 @@ class Scheduler:
                 print(f'turn 結束：樹 {turn.tree}，exit {rc}', flush=True)
                 if rc != 0:
                     print(f'turn 失敗，不落地；樹與分支保留：{turn.tree}', flush=True)
+                    self._flush_record(turn, '')
                     if turn.on_failure is not None:
                         turn.on_failure()
                     self._finish(turn)
@@ -383,7 +416,86 @@ class Scheduler:
 
     def _finish(self, turn: Turn) -> None:
         self.turns.remove(turn)
+        if turn.record is not None:
+            turn.record.unlink(missing_ok=True)
         self._release(turn.owner, turn.claims)
+
+    def _flush_record(self, turn: Turn, outcome: str) -> None:
+        if turn.record is None or not turn.record.exists():
+            return
+        try:
+            lines = turn.record.read_text(encoding='utf-8').splitlines()
+        except OSError as error:
+            print(f'裁決記錄無法讀取：{error}', file=sys.stderr, flush=True)
+            return
+        finally:
+            turn.record.unlink(missing_ok=True)
+        clean = outcome.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ')
+        updated = []
+        for line in lines:
+            if not line:
+                continue
+            cols = line.split('\t')
+            replaced = False
+            for idx, col in enumerate(cols):
+                if col.startswith('outcome='):
+                    cols[idx] = f'outcome={clean}'
+                    replaced = True
+                    break
+            if not replaced:
+                cols.append(f'outcome={clean}')
+            updated.append('\t'.join(cols) + '\n')
+        if not updated:
+            return
+        try:
+            log = legs_tsv_path()
+            log.parent.mkdir(parents=True, exist_ok=True)
+            with log.open('a', encoding='utf-8') as handle:
+                handle.writelines(updated)
+        except OSError as error:
+            print(f'裁決記錄無法寫入：{error}', file=sys.stderr, flush=True)
+
+    def _maybe_close_on_master(self, subject: str) -> None:
+        ticket_path = REPO / subject
+        try:
+            lines = ticket_path.read_text(encoding='utf-8').splitlines()
+        except OSError:
+            return
+        if not lines or lines[0].strip() != 'Status: needs-close':
+            return
+        if not any(line.startswith('## 關票') for line in lines):
+            return
+        lock_path = (Path(os.environ.get('XDG_RUNTIME_DIR') or '/tmp')
+                     / f'claude-integration-queue-{repo_scope_id(REPO)}' / 'queue.lock')
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        with lock_path.open('w') as lock_handle:
+            fcntl.flock(lock_handle, fcntl.LOCK_EX)
+            try:
+                current = ticket_path.read_text(encoding='utf-8').splitlines()
+            except OSError:
+                return
+            if not current or current[0].strip() != 'Status: needs-close':
+                return
+            close_ticket_bin = _tool_bin('DECIDER_LOOP_CLOSE_TICKET_BIN', 'close_ticket.sh')
+            res = subprocess.run([close_ticket_bin, subject], cwd=REPO, capture_output=True, text=True)
+            if res.returncode != 0:
+                msg = f'主樹關票失敗（{subject}，exit {res.returncode}）：{(res.stderr or res.stdout).strip()[-200:]}'
+                print(msg, flush=True)
+                _notify(msg)
+                return
+            paths = [p for p in (subject, '.scratch/QUEUE.md', '.scratch/QUEUE-archive.md') if (REPO / p).exists()]
+            add = subprocess.run(['git', 'add', '--', *paths], cwd=REPO, capture_output=True, text=True)
+            if add.returncode != 0:
+                msg = f'主樹關票 git add 失敗（{subject}）：{add.stderr.strip()[-200:]}'
+                print(msg, flush=True)
+                _notify(msg)
+                return
+            commit = subprocess.run(['git', 'commit', '-m', f'docs: close {subject}', '--only', '--', *paths],
+                                    cwd=REPO, capture_output=True, text=True)
+            if commit.returncode != 0:
+                msg = f'主樹關票 git commit 失敗（{subject}）：{(commit.stderr or commit.stdout).strip()[-200:]}'
+                print(msg, flush=True)
+                _notify(msg)
 
     def _land(self, turn: Turn) -> None:
         land_bin = os.environ.get('DECIDER_LOOP_LAND_BIN') or str(CORE / 'tools/land.sh')  # mount-literal
@@ -398,16 +510,24 @@ class Scheduler:
             if rc == 2:
                 subprocess.run(['git', 'worktree', 'remove', str(turn.tree)], cwd=REPO, capture_output=True)
                 subprocess.run(['git', 'branch', '-d', turn.tree.name], cwd=REPO, capture_output=True)
+            elif turn.tree.name.startswith('dl-close-') and turn.subject:
+                self._maybe_close_on_master(turn.subject)
+            outcome = _read_master_status(turn.subject)
             if turn.on_success is not None:
                 turn.on_success()
-        elif rc in (4, 6, 7, 8):
-            print(f'落地 {turn.tree.name}：exit {rc}，結果丟棄（分支保留），事件重新判斷', flush=True)
-            if turn.undo is not None:
-                turn.undo()
         else:
-            message = f'裁決 turn 落地失敗 exit {rc}，樹留在 {turn.tree}：{result.stderr.strip()[-200:]}'
-            print(message, flush=True)
-            _notify(message)
+            outcome = 'land-failed'
+            if rc in (4, 6, 7, 8):
+                print(f'落地 {turn.tree.name}：exit {rc}，結果丟棄（分支保留），事件重新判斷', flush=True)
+                if turn.undo is not None:
+                    turn.undo()
+            else:
+                unlanded = _unlanded_files(turn.tree)
+                detail = f'\n未落地檔案：\n{unlanded}' if unlanded else ''
+                message = f'裁決 turn 落地失敗 exit {rc}，樹留在 {turn.tree}：{result.stderr.strip()[-200:]}{detail}'
+                print(message, flush=True)
+                _notify(message)
+        self._flush_record(turn, outcome)
         self._finish(turn)
 
     def drain(self, poll: float = 0.5) -> None:
@@ -679,6 +799,7 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
                 print(f'關票 {ticket}：exit {rc}', flush=True)
                 if rc != 0:
                     start_event('close-', f'票：{ticket}\nclose_reproduced.py exit: {rc}\n'
+                                f'{CLOSE_TURN_BOUNDARY}\n'
                                 f'stdout:\n{stdout}\nstderr:\n{stderr}\n', subject=ticket)
                 elif process_change:
                     start_event('skills-', f'事件：流程變更的票已關，做一次技能維護\n票：{ticket}\n'

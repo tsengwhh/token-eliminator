@@ -217,6 +217,12 @@ WALL=$(( $(date +%s) - START ))
 REASON="${EVENT_FILE//$'\t'/ }"
 REASON="${REASON//$'\n'/ }"
 REASON="${REASON//$'\r'/ }"
+RECORD_TARGET="$LEGS_FILE"
+if [ "${DECIDER_TURN_DEFER_OUTCOME:-}" = 1 ] && [ -n "${DECIDER_TURN_RECORD_FILE:-}" ]; then
+    mkdir -p "$(dirname "$DECIDER_TURN_RECORD_FILE")"
+    RECORD_TARGET="$DECIDER_TURN_RECORD_FILE"
+    OUTCOME=''
+fi
 printf '%s\t-\tdecider-turn\tfinished\trun=%s\texit=%s\twall=%s\tverify_wait=0\tagent=%s\t\treason=%s\tticket=%s\toutcome=%s\t%s\n' \
-    "$(date -Is)" "$RUN_ID" "$RESULT" "$WALL" "$AGENT" "$REASON" "$TICKET" "$OUTCOME" "$MEASUREMENTS" >> "$LEGS_FILE"
+    "$(date -Is)" "$RUN_ID" "$RESULT" "$WALL" "$AGENT" "$REASON" "$TICKET" "$OUTCOME" "$MEASUREMENTS" >> "$RECORD_TARGET"
 exit "$RESULT"
