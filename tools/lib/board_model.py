@@ -34,7 +34,7 @@ from statistics import median
 import sys
 import time
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -344,7 +344,7 @@ def _commits_touching_scratch() -> list[tuple[int, str, list[str]]]:
     return commits
 
 
-def _statuses_at(pairs: list[tuple[int, str, str]]) -> list[str | None]:
+def _statuses_at(pairs: list[tuple[int, str, str]], *, repo: Path = REPO) -> list[str | None]:
     """The `Status:` value for each (time, sha, path), in **one** subprocess.
 
     `git cat-file --batch` answers in request order, so the mapping back is
@@ -355,7 +355,7 @@ def _statuses_at(pairs: list[tuple[int, str, str]]) -> list[str | None]:
         return []
     request = ''.join(f'{sha}:{path}\n' for _, sha, path in pairs).encode()
     try:
-        out = subprocess.run(['git', 'cat-file', '--batch'], cwd=REPO,
+        out = subprocess.run(['git', 'cat-file', '--batch'], cwd=repo,
                              input=request, capture_output=True, timeout=120)
     except (OSError, subprocess.SubprocessError):
         return [None] * len(pairs)
@@ -407,6 +407,95 @@ def header_history() -> tuple[dict[str, list[tuple[int, str | None]]], int, int]
     for (stamp, _, path), status in zip(pairs, _statuses_at(pairs)):
         history.setdefault(path, []).append((stamp, status))
     return history, len(pairs), len(gone)
+
+
+def ticket_replay(
+    ticket_rel: str,
+    *,
+    repo: Path = REPO,
+    legs_file: Path | None = None,
+) -> dict:
+    """Read-only chronological replay of one ticket's status transitions and legs."""
+    repo_path = Path(repo)
+    raw = ticket_rel.strip() if isinstance(ticket_rel, str) else ''
+    scratch_rel = raw[len('.scratch/'):] if raw.startswith('.scratch/') else raw
+    full_rel = f'.scratch/{scratch_rel}'
+    scratch_root = (repo_path / '.scratch').resolve()
+    resolved = (repo_path / full_rel).resolve()
+    if (
+        not scratch_rel
+        or Path(raw).is_absolute()
+        or '..' in Path(raw).parts
+        or not resolved.is_relative_to(scratch_root)
+        or resolved == scratch_root
+    ):
+        raise ValueError('invalid ticket path')
+
+    events: list[dict] = []
+
+    try:
+        out = subprocess.run(
+            ['git', 'log', '--reverse', '--format=%ct%x09%H%x09%s', '--', full_rel],
+            cwd=repo_path,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        out = None
+
+    if out is not None and out.returncode == 0 and out.stdout:
+        commits: list[tuple[int, str, str]] = []
+        for line in out.stdout.splitlines():
+            parts = line.split('\t', 2)
+            if len(parts) < 3:
+                continue
+            try:
+                stamp = int(parts[0])
+            except ValueError:
+                continue
+            commits.append((stamp, parts[1], parts[2]))
+        pairs = [(stamp, sha, full_rel) for stamp, sha, _ in commits]
+        statuses = _statuses_at(pairs, repo=repo_path)
+        last_status: str | None = None
+        for (stamp, sha, subject), status in zip(commits, statuses):
+            if status is None:
+                continue
+            if status == last_status:
+                continue
+            last_status = status
+            events.append({
+                'ts': datetime.fromtimestamp(stamp, tz=timezone.utc).astimezone().isoformat(timespec='seconds'),
+                'epoch': stamp,
+                'kind': 'status',
+                'status': status,
+                'sha': sha[:8],
+                'subject': subject,
+            })
+
+    target_legs = legs_file if legs_file is not None else legs_tsv.legs_path(repo_path)
+    for row in legs_tsv.rows(target_legs):
+        if row.run not in (full_rel, scratch_rel):
+            continue
+        try:
+            parsed_epoch = int(datetime.fromisoformat(row.ts).timestamp())
+        except ValueError:
+            parsed_epoch = 0
+        events.append({
+            'ts': row.ts,
+            'epoch': parsed_epoch,
+            'kind': 'leg',
+            'event': row.event,
+            'stage': row.stage,
+            'agent': row.get('agent', '') or '',
+            'model': row.get('model', '') or '',
+            'wall': row.get('wall', '') or '',
+            'exit': row.get('exit', '') or '',
+            'reason': row.get('reason', '') or '',
+        })
+
+    events.sort(key=lambda e: (e['epoch'], e['kind'] != 'status'))
+    return {'ticket': scratch_rel, 'events': events}
 
 
 def segment_samples(

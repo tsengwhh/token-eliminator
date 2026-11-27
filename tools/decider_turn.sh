@@ -96,7 +96,13 @@ elif [ "$AGENT" = agy ]; then
 
 else
     source "$COMPANION_ROOT/tools/lib/codex_hooks.sh"
-    REPO="$WORK_DIR" write_codex_hooks_json || exit 5
+    write_codex_hooks_json || exit 5
+    if [ "$WORK_DIR" != "$REPO" ]; then
+        if ! { [ -d "$WORK_DIR/.codex" ] || mkdir -p "$WORK_DIR/.codex"; }; then
+            printf '[decider-turn] codex 閘門：無法建立 %s，這一 turn 沒有閘門\n' "$WORK_DIR/.codex" >&2
+            exit 5
+        fi
+    fi
     PROBE="$(mktemp)"
     rm -f "$PROBE"
     OUTPUT="$(mktemp)"

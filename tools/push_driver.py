@@ -54,7 +54,11 @@ import board_model  # noqa: E402
 import agent_pick  # noqa: E402
 import codex_quota  # noqa: E402
 import decider_select  # noqa: E402
+import protocol_config  # noqa: E402
 from quota_state import parse_resets_at  # noqa: E402,F401  (issues/246: one parser, shared)
+
+QUEUE_STALL_SECONDS = protocol_config.configured('queue_stall_seconds', 1800)
+QUEUE_STALL_COOLDOWN_SECONDS = protocol_config.configured('queue_stall_cooldown_seconds', 3600)
 
 
 def _header(path: str) -> dict[str, str]:
@@ -698,6 +702,15 @@ def _active_pause(repo: Path, now: float, agent: str | None = None) -> float | N
     return max(deadlines, default=None)
 
 
+def _notify(repo: Path, message: str) -> None:
+    try:
+        subprocess.run(['bash', str(CORE / 'tools' / 'notify.sh'), message],
+                       cwd=repo, timeout=30, check=False,
+                       env={**os.environ, 'PROTOCOL_REPO_ROOT': str(repo)})
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def _enter_pause(repo: Path, resets_at: str, *, until: float | None = None,
                  agent: str | None = None) -> None:
     now = time.time()
@@ -711,12 +724,7 @@ def _enter_pause(repo: Path, resets_at: str, *, until: float | None = None,
     clock = time.strftime('%H:%M', time.localtime(until))
     message = f'push_driver: {agent} 用量上限，停派到 {clock}' if agent else f'push_driver: 用量上限，停派到 {clock}'
     print(message)
-    try:
-        subprocess.run(['bash', str(CORE / 'tools' / 'notify.sh'), message],
-                       cwd=repo, timeout=30, check=False,
-                       env={**os.environ, 'PROTOCOL_REPO_ROOT': str(repo)})
-    except (OSError, subprocess.SubprocessError):
-        pass
+    _notify(repo, message)
 
 
 def _finished_row(rel: str, since: float) -> dict[str, str] | None:
@@ -1071,6 +1079,89 @@ def _stop_children(children: list[tuple[str, subprocess.Popen]]) -> None:
             proc.wait(timeout=5)
 
 
+def _queue_stall_state(repo: Path) -> tuple[int, str]:
+    """Return `(waiting_count, reason)` for ready `Owner: push` tickets."""
+    try:
+        tickets = _scan_tickets(repo)
+    except Exception:
+        return 0, ''
+    waiting = [t for t in tickets if t.status == 'ready-for-agent' and t.owner == 'push']
+    waiting_count = len(waiting)
+    if waiting_count == 0:
+        return 0, ''
+    try:
+        runs = board_model.push_runs()
+        plan = board_model.dispatch_plan(
+            tickets, runs, repo=repo,
+            ticket_owners={t.full_path: t.owner for t in tickets},
+            ticket_texts={t.full_path: t.text for t in tickets},
+        )
+    except Exception:
+        return waiting_count, '無法派工'
+    if not plan.runs_known:
+        return waiting_count, '無法派工'
+    if plan.red:
+        return waiting_count, 'trunk 紅'
+    ready_rows = [
+        r for r in plan.rows
+        if r.kind not in {'fastlane', 'fastlane-active'}
+        and r.ticket.status == 'ready-for-agent'
+        and r.ticket.owner == 'push'
+    ]
+    if any(r.kind == 'ok' for r in ready_rows):
+        paused_map = board_model.read_paused_agents(repo, now=time.time())
+        weights = protocol_config.configured('push_agent_weights', {'claude': 1, 'codex': 1, 'agy': 1})
+        supported = tuple(weights) or agent_pick.PUSH_SUPPORTED
+        if board_model.LEGACY_PAUSE_KEY in paused_map or all(a in paused_map for a in supported):
+            return waiting_count, 'agent 暫停或額度不足'
+        try:
+            quotas = agent_pick.fetch_quotas(supported)
+            chosen, _reasons = agent_pick.pick(
+                [], quotas, weights, exclude=tuple(paused_map),
+                min_quota=protocol_config.configured(
+                    'decider_min_quota_percent', protocol_config.DEFAULT_MIN_QUOTA_PERCENT),
+            )
+            if chosen is None:
+                return waiting_count, 'agent 暫停或額度不足'
+        except Exception:
+            pass
+    blocker_labels = (
+        ('after', 'After 阻塞'),
+        ('clash', 'Touches 重疊'),
+        ('undeclared', '缺 Touches'),
+    )
+    row_kinds = {r.kind for r in ready_rows}
+    hits = [label for kind, label in blocker_labels if kind in row_kinds]
+    if hits:
+        return waiting_count, '、'.join(hits)
+    return waiting_count, '無法派工'
+
+
+def evaluate_queue_stall(
+    *,
+    now: float,
+    last_progress_at: float,
+    last_notified_at: float | None,
+    has_in_flight: bool,
+    waiting_count: int,
+    reason: str,
+    threshold: float,
+    cooldown: float,
+) -> tuple[float, float | None, str | None]:
+    """Pure stall-notification evaluator bounded by `threshold` and `cooldown`."""
+    if has_in_flight or waiting_count == 0:
+        return now, last_notified_at, None
+    if threshold <= 0:
+        return last_progress_at, last_notified_at, None
+    if now - last_progress_at < threshold:
+        return last_progress_at, last_notified_at, None
+    if last_notified_at is not None and now - last_notified_at < cooldown:
+        return last_progress_at, last_notified_at, None
+    minutes = int((now - last_progress_at) // 60)
+    message = f'push_driver: queue 停滯 {minutes} 分鐘（{waiting_count} 張待派，原因：{reason}）'
+    return last_progress_at, now, message
+
+
 def watch(*, interval: int, duration: float, repo: Path = REPO) -> int:
     """`--watch`: one flock for the whole repo, bounded by `duration`."""
     import fcntl
@@ -1090,10 +1181,31 @@ def watch(*, interval: int, duration: float, repo: Path = REPO) -> int:
         signal.signal(signal.SIGTERM, on_term)
         fingerprints = _source_fingerprints()
         deadline = time.monotonic() + duration
+        last_progress_at = time.monotonic()
+        last_notified_at: float | None = None
         try:
             while time.monotonic() < deadline:
                 children = reap(children, repo)
-                children.extend(dispatch_ready(repo=repo))
+                new_children = dispatch_ready(repo=repo)
+                children.extend(new_children)
+                now = time.monotonic()
+                if new_children or children:
+                    last_progress_at = now
+                else:
+                    waiting_count, stall_reason = _queue_stall_state(repo)
+                    last_progress_at, last_notified_at, stall_message = evaluate_queue_stall(
+                        now=now,
+                        last_progress_at=last_progress_at,
+                        last_notified_at=last_notified_at,
+                        has_in_flight=False,
+                        waiting_count=waiting_count,
+                        reason=stall_reason,
+                        threshold=QUEUE_STALL_SECONDS,
+                        cooldown=QUEUE_STALL_COOLDOWN_SECONDS,
+                    )
+                    if stall_message:
+                        print(stall_message, flush=True)
+                        _notify(repo, stall_message)
                 changed = _changed_sources(fingerprints)
                 remaining = deadline - time.monotonic()
                 if changed and not children and remaining > 0:

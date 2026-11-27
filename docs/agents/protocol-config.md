@@ -52,6 +52,8 @@
 | `max_landed_legs` | `board.py` | 一張票最多允許併回幾棒（`issues/152`）。**這個值是人挑的，沿用改制前的舊數字，沒有重新推導** | `6` |
 | `max_leg_hits` | `board.py`、`push_one.sh`（手動派工同一個判準，`exit 4`） | 一張票最多允許幾棒撞牆（沒有併回）（`issues/152`；門檻是依 `issues/176` 的回測改的）。**這個值是人挑的**：只撞牆一次的四張票平均花 $11.7，全都在界限內結案；連續撞兩次才是訊號（`170` 撞了五次、`166` 撞了三次，門檻設 2 會分別在第 3 棒攔下，約省下 $18／$23） | `2` |
 | `max_ticket_cost_usd` | `board.py` | 一張票累計成本的上限，單位美金（`issues/152`）。**這個值是人挑的，沿用改制前的舊數字，沒有重新推導** | `30.0` |
+| `queue_stall_seconds` | `push_driver.py` | 整條 queue 有 `ready-for-agent`（`Owner: push`）待派票且無在飛棒時，連續零進展超過幾秒後透過 `notify.sh` 主動告警（`issues/609`）；設 `<= 0` 停用 | `1800` |
+| `queue_stall_cooldown_seconds` | `push_driver.py` | `push_driver` 全域 queue 停滯通知的冷卻秒數，避免連續洗版（`issues/609`） | `3600` |
 
 `domain_doc_note`、`max_concurrent`、`worktree_links`、`premerge_fast_checks`、`trunk_flake_rerun`、`push_pytest_addopts` 這六個鍵只有 shell 端會讀，
 讀法是 `protocol_config.py get <key>`。shell 介面只能用鍵名查詢，程式裡沒有預設值可以讓這個守衛拿來比對，

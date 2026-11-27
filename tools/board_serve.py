@@ -34,6 +34,7 @@ import time
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -443,8 +444,11 @@ h2 { font-size: 16px; margin: 24px 0 8px; }
 .colhead { display: flex; justify-content: space-between; padding: 0 2px 8px; font-weight: 700; font-size: 14px; }
 .colhead .count { color: var(--muted); font-weight: 400; font-size: 13px; }
 .col.extra .colname { color: var(--red); }
-.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; cursor: pointer; }
 .card:last-child { margin-bottom: 0; }
+.replay { display: none; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--muted); }
+.replay.open { display: block; }
+.replay-line { line-height: 1.45; overflow-wrap: anywhere; }
 .cardnum { font-size: 12px; font-weight: 700; color: var(--muted); }
 .chip { float: right; font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; background: var(--bg); }
 .title { font-weight: 700; font-size: 13.5px; line-height: 1.4; overflow-wrap: anywhere;
@@ -691,6 +695,23 @@ function columnOf(status, stage) {
   return /^等 .* 落地$/.test(status) ? KANBAN_COLUMNS[0] : status;
 }
 function ticketKey(rel) { return String(rel).replace(/^\.scratch\//, ''); }
+function replayTime(ts) {
+  const at = new Date(ts);
+  if (Number.isNaN(at.getTime())) return '--:--';
+  return pad2(at.getHours()) + ':' + pad2(at.getMinutes());
+}
+function formatReplayEvent(ev) {
+  const t = replayTime(ev.ts);
+  if (ev.kind === 'status') return t + ' · 狀態 → ' + ev.status + ' (' + ev.sha + ')';
+  const details = [
+    ev.agent || '',
+    ev.model || '',
+    ev.wall ? ev.wall + 's' : '',
+    ev.exit !== '' && ev.exit !== undefined && ev.exit !== null ? 'exit=' + ev.exit : '',
+    ev.reason || '',
+  ].filter(Boolean);
+  return t + ' · ' + ev.stage + ' ' + ev.event + (details.length ? ' · ' + details.join(' ') : '');
+}
 function kanbanCard(t, leg, label, dispatchable, decide) {
   const card = el('div', 'card');
   if (t.status !== label && !CLASH_LABEL.test(t.status)) card.appendChild(el('span', 'chip', t.status));
@@ -727,6 +748,28 @@ function kanbanCard(t, leg, label, dispatchable, decide) {
     run.appendChild(el('div', '', (decide.agent || '—') + ' · ' + decide.action));
     card.appendChild(run);
   }
+  const replay = el('div', 'replay');
+  card.appendChild(replay);
+  card.addEventListener('click', async () => {
+    const opened = replay.classList.toggle('open');
+    if (!opened || replay.dataset.loaded) return;
+    replay.dataset.loaded = '1';
+    replay.textContent = '載入中…';
+    try {
+      const resp = await fetch('/api/ticket_replay?ticket=' + encodeURIComponent(t.ticket), {cache: 'no-store'});
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      const data = await resp.json();
+      replay.replaceChildren();
+      if (!data.events || !data.events.length) {
+        replay.appendChild(el('div', 'replay-line', '（無紀錄）'));
+        return;
+      }
+      data.events.forEach((ev) => replay.appendChild(el('div', 'replay-line', formatReplayEvent(ev))));
+    } catch (_) {
+      delete replay.dataset.loaded;
+      replay.replaceChildren(el('div', 'replay-line', '載入失敗'));
+    }
+  });
   return card;
 }
 function renderKanban(snap) {
@@ -1016,6 +1059,17 @@ class Handler(BaseHTTPRequestHandler):
         elif path == '/api/codex_quota':
             self._send(200, json.dumps(codex_quota_payload(), ensure_ascii=False).encode(),
                        'application/json; charset=utf-8')
+        elif path == '/api/ticket_replay':
+            query = self.path.split('?', 1)[1] if '?' in self.path else ''
+            ticket = (parse_qs(query).get('ticket') or [''])[0]
+            try:
+                payload = board_model.ticket_replay(ticket, repo=board_model.REPO)
+            except ValueError:
+                self._send(400, json.dumps({'error': 'invalid ticket'}, ensure_ascii=False).encode(),
+                           'application/json; charset=utf-8')
+            else:
+                self._send(200, json.dumps(payload, ensure_ascii=False).encode(),
+                           'application/json; charset=utf-8')
         elif path == '/boards.json':
             own = self.server.board_record
             state_dir = self.server.board_state_dir
