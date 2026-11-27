@@ -198,6 +198,9 @@ class Scheduler:
                       GENERAL: int(os.environ.get('DECIDER_LOOP_GENERAL_SLOTS', '2'))}
         self.claims_dir = runtime_dir() / 'claims'
 
+    def is_idle(self) -> bool:
+        return not self.turns and not self.replays and not self.backlog
+
     def _env(self, owner: str, claims: Path, snapshot: Path) -> dict[str, str]:
         return {**os.environ, 'DECIDER_TURN_OWNER': owner, 'DECIDER_CLAIMS_FILE': str(claims),
                 'DECIDER_SNAPSHOT_FILE': str(snapshot), 'DECIDER_CLAIMS_DIR': str(self.claims_dir)}
@@ -710,6 +713,59 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
                     undo=lambda key=key: processed.discard(key))
 
 
+def _source_fingerprints() -> dict[Path, str]:
+    """Snapshot loaded tools; transient read failures never request a restart."""
+    tools = Path(__file__).resolve().parent
+    paths = {Path(__file__).resolve()}
+    for module in list(sys.modules.values()):
+        filename = getattr(module, '__file__', None)
+        if filename:
+            path = Path(filename).resolve()
+            if path.is_relative_to(tools):
+                paths.add(path)
+    result = {}
+    for path in paths:
+        try:
+            result[path] = hashlib.sha256(path.read_bytes()).hexdigest()
+        except OSError:
+            pass
+    return result
+
+
+def _mounted_entry() -> Path | None:
+    """Follow the consumer mount only when it moved from the loaded core."""
+    mount = REPO / '.protocol'
+    if mount.exists() and mount.resolve() != CORE:
+        return mount / 'tools' / Path(__file__).name
+    return None
+
+
+def _changed_sources(original: dict[Path, str]) -> list[str]:
+    changed = ['.protocol'] if _mounted_entry() is not None else []
+    for path, digest in original.items():
+        try:
+            if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+                changed.append(path.name)
+        except OSError:
+            pass
+    return sorted(changed)
+
+
+def _reexec(remaining: float) -> None:
+    # Preserve every option, replacing any spelling of the lifetime option.
+    args = []
+    skip = False
+    for arg in sys.argv[1:]:
+        if skip:
+            skip = False
+        elif arg == '--for':
+            skip = True
+        elif not arg.startswith('--for='):
+            args.append(arg)
+    args.extend(['--for', str(remaining)])
+    os.execv(sys.executable, [sys.executable, str(_mounted_entry() or Path(__file__).resolve()), *args])
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     mode = parser.add_mutually_exclusive_group(required=True)
@@ -732,6 +788,7 @@ def main() -> int:
         global _scheduler
         # DECIDER_LOOP_SERIAL=1: the old one-turn-at-a-time, main-tree behavior (debugging fallback).
         _scheduler = None if os.environ.get('DECIDER_LOOP_SERIAL') else Scheduler()
+        fingerprints = _source_fingerprints()
         deadline = time.monotonic() + args.duration
         processed: set[InboxKey] = set()
         red_processed: set[str] = set()
@@ -743,6 +800,12 @@ def main() -> int:
                 if _scheduler is not None:
                     _scheduler.drain()
                 return 0
+            remaining = deadline - time.monotonic()
+            changed = _changed_sources(fingerprints)
+            if changed and remaining > 0 and (_scheduler is None or _scheduler.is_idle()):
+                print(f'decider_loop: 原始檔變了，重新載入（{", ".join(changed)}）', flush=True)
+                handle.close()  # Python descriptors close on exec; release before re-locking.
+                _reexec(remaining)
             time.sleep(max(0, min(args.interval, deadline - time.monotonic())))
 
 
