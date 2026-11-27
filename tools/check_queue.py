@@ -387,6 +387,67 @@ def dangling_after_tickets() -> list[tuple[str, str, str]]:
     return out
 
 
+_PARKED_AFTER_STATUSES = frozenset({'ready-for-human', 'needs-info', 'draft'})
+
+
+def after_cycle_tickets() -> list[list[str]]:
+    """`issues/608`: `After:` cycles among open tickets in the same feature --
+    `board_model.after_blocker()` would block every ticket in the cycle forever.
+    Warning only."""
+    graph: dict[str, list[str]] = {}
+    for path in ISSUES:
+        if ticket_status(path) in CLOSED:
+            continue
+        try:
+            text = path.read_text(encoding='utf-8', errors='replace')
+        except OSError:
+            continue
+        rel = str(path.relative_to(REPO))
+        targets: list[str] = []
+        for number in [n.strip() for n in _header_raw(text, 'After').split(',') if n.strip()]:
+            other = next(iter(sorted(path.parent.glob(f'{number}-*.md'))), None)
+            if other is None or ticket_status(other) in CLOSED:
+                continue
+            target_rel = str(other.relative_to(REPO))
+            if target_rel not in targets:
+                targets.append(target_rel)
+        graph[rel] = targets
+
+    found: set[tuple[str, ...]] = set()
+    for start in sorted(graph):
+        stack: list[tuple[str, list[str]]] = [(start, [start])]
+        while stack:
+            node, chain = stack.pop()
+            for nxt in graph.get(node, ()):
+                if nxt == start:
+                    found.add(tuple(chain))
+                elif nxt > start and nxt not in chain:
+                    stack.append((nxt, [*chain, nxt]))
+    return [list(cycle) for cycle in sorted(found)]
+
+
+def parked_after_tickets() -> list[tuple[str, str, str]]:
+    """`issues/608`: `ready-for-agent` ticket whose `After:` points to an
+    unlanded parked ticket (`ready-for-human`, `needs-info`, or `draft` without
+    a `## Resolution` heading). Warning only."""
+    out: list[tuple[str, str, str]] = []
+    for path, text in _ready_ticket_texts():
+        for number in [n.strip() for n in _header_raw(text, 'After').split(',') if n.strip()]:
+            other = next(iter(sorted(path.parent.glob(f'{number}-*.md'))), None)
+            if other is None:
+                continue
+            status = ticket_status(other)
+            if status not in _PARKED_AFTER_STATUSES:
+                continue
+            try:
+                other_text = other.read_text(encoding='utf-8', errors='replace')
+            except OSError:
+                continue
+            if re.search(r'^## Resolution', other_text, re.M) is None:
+                out.append((str(path.relative_to(REPO)), number, status))
+    return out
+
+
 def uncommitted_open_tickets() -> list[str]:
     """Open tickets git has never seen, which only this tree can therefore read.
 
@@ -621,6 +682,11 @@ def main() -> int:
         print(f'warning: Priority 認不出來，派工當作「中」：{rel}')
     for rel, number, why in dangling_after_tickets():
         print(f'warning: After 指向 {number}（{why}），這張票不會被派：{rel}')
+    for cycle in after_cycle_tickets():
+        chain = ' -> '.join([*cycle, cycle[0]])
+        print(f'warning: After 循環相依，這些票不會被派：{chain}')
+    for rel, number, status in parked_after_tickets():
+        print(f'warning: After 指向 {number}（{status}，尚未落地），這張票正被阻塞：{rel}')
 
     uncommitted = uncommitted_open_tickets()
     if uncommitted:
