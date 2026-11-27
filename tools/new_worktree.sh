@@ -288,6 +288,21 @@ else
       主樹十個 golden 場景曾有七個因此紅了一整天而沒有人看到（CLAUDE.md）。')
 fi
 
+# `issues/605` (gh#9): Codex 0.172.0 only creates a project layer and inherits
+# the main repo's `.codex/hooks.json` when the worktree itself has a local
+# `.codex/` directory. An empty directory suffices; never copy `hooks.json`.
+if [ -d "$WT/.codex" ]; then
+    STATUS_LINES+=('  ✓ .codex/（已存在，保留原內容）')
+elif [ -e "$WT/.codex" ] || [ -L "$WT/.codex" ]; then
+    STATUS_LINES+=('  ✗ .codex/   這棵樹裡已經有非目錄的 .codex（沒有覆蓋它）—— Codex 在缺本地 .codex/ 目錄的 worktree 不會載入主樹 hooks')
+    MISSING_HARD=1
+elif mkdir -p "$WT/.codex" 2>/dev/null; then
+    STATUS_LINES+=('  ✓ .codex/（空目錄，讓 Codex 探索主樹 hooks）')
+else
+    STATUS_LINES+=('  ✗ .codex/   建立目錄失敗 —— Codex 在缺本地 .codex/ 目錄的 worktree 不會載入主樹 hooks')
+    MISSING_HARD=1
+fi
+
 if [ "$MODE" = 'branch' ]; then
     HEAD_DESC="branch $BRANCH"
 else
