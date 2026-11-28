@@ -733,7 +733,7 @@ function kanbanCard(t, leg, label, dispatchable, decide) {
   cardnum.appendChild(link);
   card.appendChild(cardnum);
   card.appendChild(el('div', 'title', t.title || baseName(t.ticket).replace(/\.md$/, '')));
-  card.appendChild(el('div', 'meta', (t.agent ? t.agent + ' · ' : '') + t.owner + ' · ' + t.stage + ' · 停 ' + t.age));
+  card.appendChild(el('div', 'meta', (t.agent ? t.agent + ' · ' : '') + t.owner + ' · ' + stageLabel(t.stage) + ' · 停 ' + t.age));
   if (CLASH_LABEL.test(t.status)) card.appendChild(el('span', 'dispatch-tag red', t.status));
   if (label === '待派') {
     if (dispatchable.uncertain.some((rel) => ticketKey(rel) === ticketKey(t.ticket)))
