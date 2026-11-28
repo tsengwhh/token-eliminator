@@ -11,7 +11,7 @@ description: 遠端（Telegram）對話 turn 用：判斷意圖、確認寫入�
 
 任何寫入（改檔、commit、開票、改票頭）之前，意圖必須已被使用者明示。
 
-- `/idea`、`/open`、`/rule <票號>`、`/status` 的前綴本身就是明示，依下表直接做。
+- `/idea`、`/open`、`/rule <票號>`、`/status`、`/cost` 的前綴本身就是明示，依下表直接做。
 - 自然語言要寫入時，先用 notify.sh 回覆：「我理解為：<意圖>——<具體要做的動作，含會建立／修改的檔案>。回 Y 執行、N 取消，或直接改寫」。這一則不寫入任何東西，確認內容留在對話中。
 - 下一則 Y、「好」「對」「可以」等明確同意，才執行剛才確認的動作；N 取消。其他內容當新訊息重新判斷，不沿用舊授權。沒有可對應的確認時回問。
 - 訊息開頭是票號（可帶 #），且唯一對應票在 ready-for-human／needs-triage／needs-info，視為 `/rule`，依下節處理。
@@ -24,6 +24,7 @@ description: 遠端（Telegram）對話 turn 用：判斷意圖、確認寫入�
 | 開票 `/open` | 讀 [open-ticket](../open-ticket/SKILL.md)，規格不齊先回問；規格齊了才給 ready-for-agent，否則 needs-triage |
 | 裁示 `/rule <票號>` | 依下節處理；需要裁決流程時讀 [decide](../decide/SKILL.md) |
 | 狀態 `/status` | 執行 `./.protocol/tools/board.py` 並摘要 |
+| 成本 `/cost`（或自然語言查成本） | 執行 `./.protocol/tools/cost_report.py` 並摘要回覆（不寫入）；如需深度分析則載入 [cost-audit](../cost-audit/SKILL.md) skill |
 | trunk 紅燈／自動鏈卡住 | 先跑 `./.protocol/tools/trunk_red_report.py` 查 culprit 與 `red_handler`；若無票接手（或 `dl-red` 卡在異常 agent），主動提議依 [open-ticket](../open-ticket/SKILL.md) 與 [trunk-red](../trunk-red/SKILL.md) 開一張 `Status: ready-for-agent / Owner: push / Stage: implement`、票頭帶 `Red: <culprit 前 7 碼>` 並指名健康 `Agent:`（例如 `claude`）的修紅或 revert 票；待使用者同意後建票、認領並 commit，由 `remote_chat` 經 `land.sh` 落地交給 `push_driver`。trunk 紅燈，且符合「PUSH 鏈受損」或「使用者要求立即退回 culprit」任一情形時，依下節〈緊急 revert〉處理 |
 | 啟停指定常駐服務 | 允許透過 `./.protocol/tools/services.sh start\|stop <service>` 操作 `push_driver`、`trunk_verify`、`decider_loop`、`import_issues`、`board_serve`；每次用單一簡單指令，啟停不得帶任何旗標（含 `--all`）、殼層串接或替換字元，且須明列至少一個白名單服務（不得無參數整組啟停、不得操作 `telegram` 或 `remote_chat`）；執行前須經使用者明示確認，執行後以 `services.sh status <service>` 驗證並用 `notify.sh` 回報 |
 | 超出範圍：派棒、整合、關票、改程式碼 | 回覆該怎麼做，不執行；要改碼就回覆「這要開票」 |

@@ -39,6 +39,7 @@ tools/lib/codex_session.py
 tools/lib/fastlane_session.py
 tools/hooks/codex_stop_dispatch.sh
 tools/context_profile.py
+tools/cost_report.py
 tools/dead_tool_scan.py
 tools/deadref.py
 tools/decider_loop.py
