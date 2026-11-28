@@ -10,6 +10,7 @@ description: 審票——審一張 needs-review 的票（自己審或當審票�
 ## 最低動作：重新量，不是讀一遍
 
 照 `.protocol/docs/agents/cross-session-decisions.md`〈② 審票的最低動作：重新量，不是讀一遍〉：自己跑覆蓋測試、自己重算報告裡的數字、自己重跑突變（skill `reverse-mutation`）。
+同時核對新增測試是否實例化既有資料結構的正式型別（dataclass／NamedTuple）：若測試用 `SimpleNamespace`／`dict` 假冒既有型別而可能掩蓋欄位契約錯誤，歸入第 2 種退回理由（守衛擋不住該擋的東西，`issues/617`、`620`）。
 要人為製造負載重現 flake 時，照 skill [`dispatch`](../dispatch/SKILL.md)〈壓力重現的負載上限〉：worker 加人造負載 ≤ `$(nproc)`、`timeout` ≤ 600 秒。
 **「覆蓋測試」＝票的驗收條件列的測試檔**，不含相關測試清單：相關測試由實作棒的 `integrate.sh` 整合時已跑過（綠才能合進 master），審票棒**不重跑**，改在 Review 引用實作棒 `## Resolution` 裡貼的那一行 `相關測試：N 個檔，M 秒`（或「整份延後交給 trunk_verify.sh」「沒有需要加跑的相關測試」）。找不到那行就寫「沒找到整合的相關測試紀錄」列進「只列不擋」，**不因此自己補跑**。
 每一發突變寫一行 `重現：./.protocol/tools/mutate.sh …`（**不要包反引號**，`close_reproduced.py` 會照這行重跑），下面貼紅綠輸出。**沒被殺的突變不要用 `重現：` 前綴**（改寫 `未殺：`）——關票會重跑每一行 `重現：`，全被殺才關（issues/410）。

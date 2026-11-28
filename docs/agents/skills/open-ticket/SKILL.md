@@ -32,14 +32,14 @@ description: 開票——把一件要做的事寫成實作端不必問就能做�
    - 要派 PUSH 棒、或不是這個 turn 當場做 → `push`；這個 turn 當場派 subagent 做完（CLAUDE.md〈規格完整的票走快車道〉）→ `decider`。
    - 若工具以 release clone 訊息拒絕（exit 2），回到消費者 repo 操作；要送 GitHub 仍須使用者說「回報上游GITHUB」，再走上面的分支。
 2. header（第 1–3 行機器讀）：`Status: ready-for-agent`、`Owner:`、`Stage: implement`；接著 `Priority:`（開頭寫 `高`／`中`／`低`，driver 依它排派工順序，同級照票號；後面一句：為什麼現在、代價是什麼）、`After:`（依賴的票號；那張落地之前 driver 不派這張。Touches 只擋在飛的票，擋不住兩棒之間的）、`Touches:`、`Agent:`（使用者有指定才寫；空著交給 `push_agent_weights`）、`Level:`、`Risk:`。
-3. **前提查證**：以行首 `## 前提查證` 作標題（後面可加日期），寫你親手查過的事實——檔名與行號、現在的行為、實際輸出。實作端不會再查一次，這裡錯了整張票錯。
+3. **前提查證**：以行首 `## 前提查證` 作標題（後面可加日期），寫你親手查過的事實——檔名與行號、現在的行為、實際輸出。實作端不會再查一次，這裡錯了整張票錯。凡 Decision 會引用既有 class 欄位（如 dataclass／NamedTuple）或函式簽名時，必須先讀定義行並寫明實際欄位名，不得憑印象填寫（`issues/617`、`620`）。
    `check_queue.py` 對 `ready-for-agent / push / implement` 與 `push_one.sh implement` 共用 `.protocol/tools/premise_gate.py` 的標題判準；其他標題如「獨立查證」不算。閘門只檢查標題，查證內容仍由開票者負責。
 4. **Decision**：每一個設計選擇都在這裡裁掉。實作端還要選的東西，就是會變成 `escalate` 的東西。
    **票要加守衛時，先回答：它擋的是性質，還是寫法？** 性質是有上限的量（時間、成本、負載、資源）；寫法是列舉出來的幾種指令或字串。
    只擋寫法的守衛，Decision 裡要另外有一個以性質為界的兜底，或者寫明為什麼不需要——下一種沒列到的寫法照樣會過。
    **Decision 要改一類呼叫端時**，寫出**不變式**與一條列出全部命中的 grep，並預設授權「同一不變式的漏網呼叫端照同一規則改，列進 Resolution」，不必只列不裁；只有改法與 Decision 不同時才只列不裁。
 5. **驗收條件**：
-   - 測試寫在哪個檔、每一條斷言什麼（a、b、c…）。
+   - 測試寫在哪個檔、每一條斷言什麼（a、b、c…）。測試既有資料型別（dataclass／NamedTuple）時，必須實例化正式型別，禁止用 `SimpleNamespace`／`dict` 假冒真實型別，避免欄位錯誤被假物件掩蓋（`issues/617`、`620`）。
    - **反向突變表**：每一發改什麼、哪一條會紅（見 skill `reverse-mutation`）。純文件可以不要突變，但要寫明。
    - 覆蓋測試檔：只列**這張票自己的**測試檔（與突變）。相關測試不寫進驗收、不要求棒手跑：`integrate.sh` 整合時依同一來源（`related_tests`，即 `ticket_preflight.py` 列的那份）自動跑，印出 `相關測試：N 個檔，M 秒`；實作棒把那一行（或延後、沒有需要加跑的那行）貼進 `## Resolution`（審票棒引用它，見 skill `review-ticket`）。只有消費者把 `premerge_related_tests` 設成 `false` 時，才在驗收列出要手跑的相關測試。
 6. **前端視覺的票**：版面或元素開始複雜時，先照 skill `svg-mockup` 畫設計稿、給使用者確認，把路徑寫進 Decision。
