@@ -479,6 +479,10 @@ button { font: inherit; border: 1px solid var(--line); background: var(--bg); co
 .decision-result { font-weight: 600; }
 .decision-ticket, .decision-action, .decision-result, .decision-note, .decision-time { white-space: nowrap; }
 .decision-time { text-align: right; }
+.decision-running-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.decision-running-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
+  border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--blue);
+  border: 1px solid var(--blue); background: color-mix(in srgb, var(--blue) 10%, var(--card)); }
 footer { margin-top: 28px; font-size: 13px; color: var(--muted); }
 @media (max-width: 700px) {
   main, #bar { padding-left: 16px; padding-right: 16px; }
@@ -811,16 +815,21 @@ function ago(time) {
   if (!Number.isFinite(minutes)) return '—';
   return minutes < 1 ? '剛剛' : minutes < 60 ? minutes + ' 分鐘前' : Math.floor(minutes / 60) + ' 小時前';
 }
-function renderDecisions(loop) {
+function renderDecisions(loop, openTickets = []) {
   const root = $('recent-decisions');
   root.replaceChildren();
-  const inFlight = loop.in_flight || [];
-  inFlight.forEach((d) => {
-    const run = el('div', 'running');
-    run.appendChild(el('b', '', '● 進行中 · ' + (d.action || '裁決') + ' · 已跑 ' + (d.minutes ?? '?') + ' 分'));
-    run.appendChild(el('div', '', (d.agent || '—') + (d.ticket ? ' · #' + shortTicket(d.ticket) : '')));
-    root.appendChild(run);
-  });
+  const openKeys = new Set((openTickets || []).map((t) => ticketKey(t.ticket)));
+  const orphanInFlight = (loop.in_flight || []).filter((d) => !(d.ticket && openKeys.has(ticketKey(d.ticket))));
+  if (orphanInFlight.length) {
+    const row = el('div', 'decision-running-row');
+    orphanInFlight.forEach((d) => {
+      const parts = ['● ' + (d.action || '裁決'), d.agent || '—'];
+      if (d.ticket) parts.push('#' + shortTicket(d.ticket));
+      parts.push((d.minutes ?? '?') + ' 分');
+      row.appendChild(el('span', 'decision-running-chip', parts.join(' · ')));
+    });
+    root.appendChild(row);
+  }
   const outcomes = {resolved: ['已關', 'green'], 'needs-review': ['送審', 'blue'],
     'needs-close': ['待關', 'amber'], 'ready-for-human': ['停給使用者', 'amber']};
   const tbl = el('table', 'decisions');
@@ -847,7 +856,7 @@ function renderDecisions(loop) {
     tbl.appendChild(row);
   });
   if (loop.turns.length) root.appendChild(tbl);
-  else if (!inFlight.length) root.appendChild(el('div', 'muted', '（沒有）'));
+  else if (!orphanInFlight.length) root.appendChild(el('div', 'muted', '（沒有）'));
 }
 
 function tokensText(tokens) {
@@ -914,9 +923,13 @@ function render(snap) {
   if (snap.waiting_on_user.length) pills.appendChild(el('span', 'pill amber', '等使用者 ' + snap.waiting_on_user.length));
   if (snap.dirty_trees > 0) pills.appendChild(el('span', 'pill amber', '未提交改動 ' + snap.dirty_trees));
   if (snap.unmerged_branches > 0) pills.appendChild(el('span', 'pill amber', '未併回 ' + snap.unmerged_branches));
-  const decidingCount = (snap.decider_loop.in_flight || []).length;
+  const decidingInFlight = snap.decider_loop.in_flight || [];
+  const decidingCount = decidingInFlight.length;
+  const decidingActions = [...new Set(decidingInFlight.map((d) => d.action).filter(Boolean))];
   const deciderText = snap.decider_loop.running
-    ? (decidingCount ? '裁決：處理中 ' + decidingCount : '裁決：閒置')
+    ? (decidingCount
+      ? '裁決：處理中 ' + decidingCount + (decidingActions.length ? '（' + decidingActions.join('、') + '）' : '')
+      : '裁決：閒置')
     : '裁決服務停了';
   pills.appendChild(el('span', 'pill' + (snap.decider_loop.running ? '' : ' red'), deciderText));
   const overLimit = (snap.sessions || []).filter(s => s.tokens !== null && s.tokens >= snap.context_clear_tokens).length;
@@ -956,7 +969,7 @@ function render(snap) {
     progress.appendChild(el('span', '', label));
   }
 
-  renderDecisions(snap.decider_loop);
+  renderDecisions(snap.decider_loop, snap.open || []);
 
   renderKanban(snap);
 
