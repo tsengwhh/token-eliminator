@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -22,8 +23,39 @@ ALLOWED_DIRS = ('.scratch', 'docs')
 WRITE_TOOLS = {'Write', 'Edit', 'MultiEdit', 'NotebookEdit'}
 BASH_DENIED = (
     'push_one.sh', 'integrate.sh', 'close_ticket.sh', 'close_reproduced.py',
-    'services.sh start', 'services.sh stop', 'seize.sh', 'land.sh',
+    'seize.sh', 'land.sh',
 )
+REMOTE_ALLOWED_SERVICES = frozenset({
+    'push_driver', 'trunk_verify', 'decider_loop', 'import_issues', 'board_serve',
+})
+_SHELL_CHAIN_TOKENS = (';', '&&', '||', '|', '\n', '`', '$(')
+
+
+def _services_denial(command: str) -> str | None:
+    if 'services.sh' not in command:
+        return None
+    if any(tok in command for tok in _SHELL_CHAIN_TOKENS) and ('start' in command or 'stop' in command):
+        return '遠端對話執行 services.sh start/stop 不得包含殼層串接或替換字元'
+    try:
+        tokens = shlex.split(command)
+    except ValueError:
+        return '遠端對話執行 services.sh 指令無法解析，拒絕放行'
+    idx = next((i for i, tok in enumerate(tokens) if os.path.basename(tok) == 'services.sh'), None)
+    if idx is None:
+        return None
+    args = tokens[idx + 1:]
+    action_idx, action = next(((i, a) for i, a in enumerate(args) if not a.startswith('-')), (None, None))
+    if action not in ('start', 'stop'):
+        return None
+    if any(a.startswith('-') for a in args):
+        return '遠端對話執行 services.sh start/stop 不得帶旗標（含 --all）'
+    targets = args[action_idx + 1:]
+    if not targets:
+        return '遠端對話執行 services.sh start/stop 必須指定服務名稱，禁止整組啟停'
+    disallowed = [t for t in targets if t not in REMOTE_ALLOWED_SERVICES]
+    if disallowed:
+        return f"遠端對話不允許啟停服務：{', '.join(disallowed)}"
+    return None
 
 
 def _toplevel(cwd: str) -> Path | None:
@@ -60,6 +92,7 @@ def reason_for(payload: dict) -> str | None:
         for word in BASH_DENIED:
             if word in command:
                 return f'遠端對話不能自己跑 {word}：落地由 remote_chat 在 turn 結束後做'
+        return _services_denial(command)
     return None
 
 
