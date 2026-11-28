@@ -695,6 +695,11 @@ function columnOf(status, stage) {
   return /^等 .* 落地$/.test(status) ? KANBAN_COLUMNS[0] : status;
 }
 function ticketKey(rel) { return String(rel).replace(/^\.scratch\//, ''); }
+const STAGE_LABELS = {implement: '開發', review: '審核', close: '關票'};
+function stageLabel(stage) {
+  if (!stage) return '';
+  return Object.prototype.hasOwnProperty.call(STAGE_LABELS, stage) ? STAGE_LABELS[stage] : stage;
+}
 function replayTime(ts) {
   const at = new Date(ts);
   if (Number.isNaN(at.getTime())) return '--:--';
@@ -749,14 +754,14 @@ function kanbanCard(t, leg, label, dispatchable, decide) {
   if (leg) {
     const run = el('div', 'running');
     run.appendChild(el('b', '', '● 在跑 · 已跑 ' + (leg.minutes === null ? '?' : leg.minutes) + ' 分'));
-    run.appendChild(el('div', '', (leg.agent || '—') + ' · ' + (leg.model || '—') + ' · ' + leg.stage));
+    run.appendChild(el('div', '', (leg.agent || '—') + ' · ' + (leg.model || '—') + ' · ' + stageLabel(leg.stage)));
     if (leg.progress) run.appendChild(el('div', 'progress', leg.progress));
     card.appendChild(run);
   }
   if (decide) {
     const run = el('div', 'running');
     run.appendChild(el('b', '', '● 裁決中 · 已跑 ' + (decide.minutes === null ? '?' : decide.minutes) + ' 分'));
-    run.appendChild(el('div', '', (decide.agent || '—') + ' · ' + decide.action));
+    run.appendChild(el('div', '', (decide.agent || '—') + (decide.model ? ' · ' + decide.model : '') + ' · ' + decide.action));
     card.appendChild(run);
   }
   const replay = el('div', 'replay');
@@ -824,6 +829,7 @@ function renderDecisions(loop, openTickets = []) {
     const row = el('div', 'decision-running-row');
     orphanInFlight.forEach((d) => {
       const parts = ['● ' + (d.action || '裁決'), d.agent || '—'];
+      if (d.model) parts.push(d.model);
       if (d.ticket) parts.push('#' + shortTicket(d.ticket));
       parts.push((d.minutes ?? '?') + ' 分');
       row.appendChild(el('span', 'decision-running-chip', parts.join(' · ')));

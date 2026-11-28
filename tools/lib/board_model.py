@@ -862,7 +862,8 @@ def decider_in_flight(runtime: Path, repo: Path, now: float) -> list[dict]:
         except (KeyError, ValueError):
             minutes = None
         found.append({'ticket': fields.get('ticket', ''), 'agent': fields.get('agent', ''),
-                      'action': fields.get('action', ''), 'minutes': minutes})
+                      'action': fields.get('action', ''), 'minutes': minutes,
+                      'model': fields.get('model', '')})
     return found
 
 

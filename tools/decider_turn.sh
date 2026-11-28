@@ -61,10 +61,15 @@ case "$MARKER_EVENT" in
     info-*) MARKER_ACTION='重查條件' ;;
     *) MARKER_ACTION='裁決' ;;
 esac
+case "$AGENT" in
+    agy) MARKER_MODEL="${DECIDER_AGY_MODEL:-gemini-4-neon-medium}" ;;
+    claude) MARKER_MODEL="${DECIDER_CLAUDE_MODEL:-cli-default}" ;;
+    *) MARKER_MODEL="${DECIDER_CODEX_MODEL:-cli-default}" ;;
+esac
 if mkdir -p "$MARKER_DIR" 2>/dev/null && { exec 8>"$MARKER"; } 2>/dev/null; then
     flock -n 8 || true
-    printf 'started=%s\tagent=%s\taction=%s\tticket=%s\tevent=%s\n' \
-        "$(date -Is)" "$AGENT" "$MARKER_ACTION" "$MARKER_TICKET" "$MARKER_EVENT" >&8
+    printf 'started=%s\tagent=%s\taction=%s\tticket=%s\tevent=%s\tmodel=%s\n' \
+        "$(date -Is)" "$AGENT" "$MARKER_ACTION" "$MARKER_TICKET" "$MARKER_EVENT" "$MARKER_MODEL" >&8
 fi
 if [ "$AGENT" = claude ]; then
     SESSION_UUID="$(python3 -c 'import uuid; print(uuid.uuid4())')"
