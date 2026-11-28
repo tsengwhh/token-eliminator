@@ -87,7 +87,6 @@ from board_model import (  # noqa: E402  -- only what board.py uses or a consume
     CLOSED,
     ISSUES,
     REPO,
-    STATUS_LABELS,
     last_touched,
     Ticket,
     MAX_LANDED_LEGS,

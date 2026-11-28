@@ -414,8 +414,10 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
             if ! ( cd "$WT" && PROTOCOL_REPO_ROOT="$WT" python3 "$WT_CORE/tools/lib/related_tests.py" --enabled ); then  # mount-literal
                 printf '\n（premerge_related_tests 設為 false，略過相關測試）\n'
             else
-                RELATED="$(PROTOCOL_REPO_ROOT="$WT" python3 "$WT_CORE/tools/lib/related_tests.py" "$MASTER_SHA" HEAD)" \
-                    || die "related_tests.py 失敗：$WT"
+                if ! RELATED="$(PROTOCOL_REPO_ROOT="$WT" python3 "$WT_CORE/tools/lib/related_tests.py" --ranked "$MASTER_SHA" HEAD 2>/dev/null)"; then
+                    RELATED="$(PROTOCOL_REPO_ROOT="$WT" python3 "$WT_CORE/tools/lib/related_tests.py" "$MASTER_SHA" HEAD)" \
+                        || die "related_tests.py 失敗：$WT"
+                fi
                 while IFS= read -r REL; do
                     [ -n "$REL" ] || continue
                     for T in "${TEST_CMD[@]}"; do
@@ -424,8 +426,8 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
                     REL_FILES+=("$REL")
                 done <<< "$RELATED"
                 if [ "${#REL_FILES[@]}" -gt 0 ]; then
-                    local REL_DEFER_REASON
-                    REL_DEFER_REASON="$(python3 - "$TOOLS_DIR" "${REL_FILES[@]}" <<'PYEOF'
+                    local REL_LIMIT
+                    REL_LIMIT="$(python3 - "$TOOLS_DIR" "${REL_FILES[@]}" <<'PYEOF'
 import os
 import sys
 sys.path.insert(0, sys.argv[1] + '/hooks')
@@ -441,14 +443,20 @@ if suite_too_large is None:
 else:
     reason = suite_too_large(sys.argv[2:], os.environ)
     if reason:
-        print(reason)
+        print(getattr(push_suite_guard, 'PUSH_TEST_FILE_LIMIT', 30))
 PYEOF
 )" || die '自動相關測試上限判斷失敗，停止整合。'
-                    if [ -n "$REL_DEFER_REASON" ]; then
-                        printf '\n自動相關測試整份延後交給 trunk_verify.sh：%s\n' "$REL_DEFER_REASON"
-                        printf '延後：%s\n' "${REL_FILES[@]}"
-                    else
-                        printf '\n== 相關測試（%s 個檔，issues/278）（在 %s）==\n' "${#REL_FILES[@]}" "$WT"
+                    local RUN_FILES=("${REL_FILES[@]}")
+                    local DEFERRED_FILES=()
+                    if [ -n "$REL_LIMIT" ]; then
+                        RUN_FILES=("${REL_FILES[@]:0:$REL_LIMIT}")
+                        DEFERRED_FILES=("${REL_FILES[@]:$REL_LIMIT}")
+                        printf '\n自動相關測試超過上限（共 %s 個檔，上限 %s）：先跑前 %s 個高優先檔，其餘 %s 個延後交給 trunk_verify.sh\n' \
+                            "${#REL_FILES[@]}" "$REL_LIMIT" "${#RUN_FILES[@]}" "${#DEFERRED_FILES[@]}"
+                        printf '延後：%s\n' "${DEFERRED_FILES[@]}"
+                    fi
+                    if [ "${#RUN_FILES[@]}" -gt 0 ]; then
+                        printf '\n== 相關測試（%s 個檔，issues/278）（在 %s）==\n' "${#RUN_FILES[@]}" "$WT"
                         local T0=$SECONDS
                         # Parallel like `make verify-steps` (`issues/194`): a module many
                         # tests mention (`push_one` -> 41 files, 531 tests) ran 247-357 s
@@ -464,7 +472,7 @@ PYEOF
                         fi
                         local REL_OUT REL_RC
                         REL_OUT="$(mktemp)"
-                        ( cd "$WT" && "$RPY" -m pytest -q "${XDIST[@]}" "${REL_FILES[@]}" ) 7>&- 9>&- 2>&1 | tee "$REL_OUT"
+                        ( cd "$WT" && "$RPY" -m pytest -q "${XDIST[@]}" "${RUN_FILES[@]}" ) 7>&- 9>&- 2>&1 | tee "$REL_OUT"
                         REL_RC="${PIPESTATUS[0]}"
                         if [ "$REL_RC" -ne 0 ]; then
                             # `issues/506`: a load flake costs one node, not the file --
@@ -476,7 +484,7 @@ PYEOF
                             fi
                         fi
                         rm -f "$REL_OUT"
-                        printf '相關測試：%s 個檔，%s 秒\n' "${#REL_FILES[@]}" "$(( SECONDS - T0 ))"
+                        printf '相關測試：%s 個檔，%s 秒\n' "${#RUN_FILES[@]}" "$(( SECONDS - T0 ))"
                     fi
                 else
                     printf '\n（沒有需要加跑的相關測試）\n'
