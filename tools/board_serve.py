@@ -383,12 +383,11 @@ main { margin: 0 auto; padding: 0 24px 32px; }
   border-radius: 6px; border: 1px solid var(--line); }
 #boards a[aria-current="page"] { color: var(--on-color); background: var(--blue); border-color: var(--blue); }
 #bar { padding: 12px 24px; border-bottom: 1px solid var(--line); background: var(--card); }
-#bar.red { background: var(--red); color: var(--on-color); border-color: var(--red); }
 #bar .inner { display: flex; flex-wrap: wrap; gap: 8px; }
 .pill { padding: 4px 12px; border-radius: 999px; font-weight: 600; border: 1px solid var(--line);
   background: var(--card); color: var(--fg); }
 .pill.green { background: var(--green); color: var(--on-color); border-color: var(--green); }
-.pill.red { background: var(--on-color); color: var(--red); border-color: var(--on-color); }
+.pill.red { background: var(--red); color: var(--on-color); border-color: var(--red); }
 .pill.amber { background: var(--amber); color: var(--on-color); border-color: var(--amber); }
 #sessions .sess { display: grid; grid-template-columns: minmax(0, 200px) 1fr auto; align-items: center;
   gap: 12px; padding: 4px 0 4px 10px; border-left: 3px solid transparent; }
@@ -404,11 +403,10 @@ main { margin: 0 auto; padding: 0 24px 32px; }
 #sessions .sess-num { text-align: right; min-width: 6.5em; font-variant-numeric: tabular-nums; }
 #sessions .sess.over .sess-num { color: var(--amber); font-weight: 700; }
 #sessions .sess-hint { margin-left: 6px; color: var(--amber); font-weight: 600; }
-#culprit { margin: 8px 0 0; font-weight: 600; word-break: break-word; }
+#culprit { margin: 8px 0 0; font-weight: 600; word-break: break-word; color: var(--red); }
 #trunk-details, #verify-progress { margin: 8px 0 0; word-break: break-word; }
 #verify-progress progress { width: min(100%, 360px); margin-right: 8px; accent-color: var(--amber); }
 #trunk-compare, #quota { margin: 6px 0 0; font-size: 13px; word-break: break-word; }
-#bar.red #trunk-compare, #bar.red #quota { color: var(--on-color); opacity: 0.9; }
 #quota { font-size: 12px; line-height: 20px; }
 #bar .left { min-width: 0; }
 .qrow, .qhead { display: grid; grid-template-columns: 52px 194px 194px; align-items: center; }
@@ -425,14 +423,9 @@ main { margin: 0 auto; padding: 0 24px 32px; }
 .qerr { grid-column: 2 / span 2; font-size: 12px; }
 .qnote { line-height: 16px; }
 .qlegend { display: none; line-height: 16px; }
-#bar.red .qbar { background: rgba(255,255,255,0.3); }
-#bar.red .qfill, #bar.red .qpct { background: var(--on-color); color: var(--on-color); }
-#bar.red .qpct { background: none; }
-#bar.red .qreset, #bar.red .qnote, #bar.red .qlegend, #bar.red .qerr, #bar.red .qhead, #bar.red .qname { color: var(--on-color); }
 @media (min-width: 1101px) {
   #bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; min-height: 112px; }
   #bar .left { padding-right: 24px; border-right: 1px solid var(--line); }
-  #bar.red .left { border-right-color: color-mix(in srgb, var(--on-color) 35%, transparent); }
   #bar #quota { margin: 0 0 0 24px; width: 440px; }
 }
 #banner { display: none; margin: 12px 0 0; padding: 6px 12px; border-radius: 8px; font-size: 13px;
@@ -887,15 +880,15 @@ function renderSessions(snap) {
 function render(snap) {
   const trunk = snap.trunk;
   const bar = $('bar');
-  bar.className = trunk.state === 'red' || trunk.culprit ? 'red' : '';
+  bar.className = '';
   const pills = $('pills');
   pills.replaceChildren();
-  let trunkText = '● trunk 綠', trunkCls = 'green';
-  if (trunk.culprit) { trunkText = '✗ trunk 紅'; trunkCls = 'red'; }
-  else if (trunk.state === 'verifying') { trunkText = trunk.expected_seconds ? '◐ trunk 驗證中' : '◐ trunk 驗證中（' + (trunk.running_minutes ?? '?') + ' 分）'; trunkCls = 'amber'; }
-  else if (trunk.state === 'disabled') { trunkText = '· trunk 未啟用'; trunkCls = ''; }
+  let trunkText = '● 主線綠', trunkCls = 'green';
+  if (trunk.culprit) { trunkText = '✗ 主線紅'; trunkCls = 'red'; }
+  else if (trunk.state === 'verifying') { trunkText = trunk.expected_seconds ? '◐ 主線驗證中' : '◐ 主線驗證中（' + (trunk.running_minutes ?? '?') + ' 分）'; trunkCls = 'amber'; }
+  else if (trunk.state === 'disabled') { trunkText = '· 主線未啟用'; trunkCls = ''; }
   if (trunk.verifier_armed === false) {
-    trunkText += ' · 驗證者沒在跑';
+    trunkText += ' · 驗證服務停了';
     if (trunkCls !== 'red') trunkCls = 'amber';
   }
   pills.appendChild(el('span', 'pill ' + trunkCls, trunkText));
@@ -903,12 +896,12 @@ function render(snap) {
   const maybe = snap.dispatchable.uncertain.length;
   pills.appendChild(el('span', 'pill', '可派 ' + snap.dispatchable.ok.length + (maybe ? '（' + maybe + ' 缺 Touches 不派）' : '') + Object.entries(snap.paused_agents || {}).map(([a, t]) => '（' + (a === '*' ? '全部' : a) + ' 停派到 ' + new Date(t * 1000).toTimeString().slice(0, 5) + '：用量上限）').join('')));
   if (snap.waiting_on_user.length) pills.appendChild(el('span', 'pill amber', '等使用者 ' + snap.waiting_on_user.length));
-  if (snap.dirty_trees > 0) pills.appendChild(el('span', 'pill amber', '髒 worktree ' + snap.dirty_trees));
+  if (snap.dirty_trees > 0) pills.appendChild(el('span', 'pill amber', '未提交改動 ' + snap.dirty_trees));
   if (snap.unmerged_branches > 0) pills.appendChild(el('span', 'pill amber', '未併回 ' + snap.unmerged_branches));
   const decidingCount = (snap.decider_loop.in_flight || []).length;
   const deciderText = snap.decider_loop.running
-    ? (decidingCount ? '裁決 loop：處理中 ' + decidingCount : '裁決 loop：閒置')
-    : '裁決 loop 停了';
+    ? (decidingCount ? '裁決：處理中 ' + decidingCount : '裁決：閒置')
+    : '裁決服務停了';
   pills.appendChild(el('span', 'pill' + (snap.decider_loop.running ? '' : ' red'), deciderText));
   const overLimit = (snap.sessions || []).filter(s => s.tokens !== null && s.tokens >= snap.context_clear_tokens).length;
   if (overLimit) pills.appendChild(el('span', 'pill amber', '該 /clear ' + overLimit));

@@ -99,27 +99,55 @@ class ConfigError(Exception):
 
 
 _cache: dict[str, Any] | None = None
+_cache_doc: dict[str, Any] | None = None
+_cache_key: tuple[Path, int, int] | tuple[Path, None] | None = None
 _error: str | None = None
 
 
 def _document() -> dict[str, Any]:
-    global _cache
-    if _cache is None:
-        try:
-            text = (ROOT / CONFIG_NAME).read_text(encoding='utf-8')
-        except FileNotFoundError:
-            _cache = {}
-            return _cache
-        try:
-            parsed = json.loads(text)
-        except json.JSONDecodeError as exc:
-            raise ConfigError(f'{CONFIG_NAME} is not valid JSON: {exc}') from exc
-        if not isinstance(parsed, dict):
-            raise ConfigError(
-                f'{CONFIG_NAME} must be a JSON object at the top level, '
-                f'got {type(parsed).__name__}'
-            )
-        _cache = parsed
+    global _cache, _cache_doc, _cache_key, _error
+    if _cache is not None and _cache is not _cache_doc:
+        return _cache
+    path = ROOT / CONFIG_NAME
+    try:
+        st = path.stat()
+    except FileNotFoundError:
+        key: tuple[Path, int, int] | tuple[Path, None] = (path, None)
+    else:
+        key = (path, st.st_mtime_ns, st.st_size)
+    if _cache is not None and _cache_key == key:
+        return _cache
+    if key == (path, None):
+        _cache = {}
+        _cache_doc = _cache
+        _cache_key = key
+        _error = None
+        return _cache
+    try:
+        text = path.read_text(encoding='utf-8')
+    except FileNotFoundError:
+        _cache = {}
+        _cache_doc = _cache
+        _cache_key = (path, None)
+        _error = None
+        return _cache
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError as exc:
+        _cache = None
+        _cache_doc = None
+        _cache_key = None
+        raise ConfigError(f'{CONFIG_NAME} is not valid JSON: {exc}') from exc
+    if not isinstance(parsed, dict):
+        _cache = None
+        _cache_doc = None
+        _cache_key = None
+        raise ConfigError(
+            f'{CONFIG_NAME} must be a JSON object at the top level, '
+            f'got {type(parsed).__name__}'
+        )
+    _cache, _cache_key, _error = parsed, key, None
+    _cache_doc = _cache
     return _cache
 
 

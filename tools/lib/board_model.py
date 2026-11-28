@@ -2244,6 +2244,19 @@ def session_contexts(*, repo: Path = REPO, sessions: list[dict] | None = None,
     return rows
 
 
+def _active_worktree_names(flying, decider_facts, trunk_facts, repo: Path,
+                           runtime: Path | None) -> set[str]:
+    """Worktree directory names currently owned by an active worker or service (issues/617)."""
+    names = {run.run_id for run in flying if getattr(run, 'run_id', None)}
+    if trunk_facts.get('running_sha'):
+        names.add('trunk-verify')
+    rt = runtime or Path(os.environ.get('XDG_RUNTIME_DIR') or '/tmp')
+    remote_lock = rt / f'claude-remote-chat-{repo_scope.repo_scope_id(repo)}' / 'loop.lock'
+    if _lock_is_held(remote_lock):
+        names.add('remote-chat')
+    return names
+
+
 def snapshot(*, repo: Path = REPO, now: float, runtime: Path | None = None,
              state: Path | None = None, tickets: list | None = None,
              runs: list[PushRun] | None | str = 'scan', unmerged: list | None = None,
@@ -2295,9 +2308,18 @@ def snapshot(*, repo: Path = REPO, now: float, runtime: Path | None = None,
             groups['after'].append({'ticket': row.ticket.full_path, 'blocker': row.blocker[0]})
         else:
             groups['ok' if row.kind == 'ok' else 'uncertain'].append(row.ticket.full_path)
+    trunk_facts = _trunk_facts(repo, now=now, runtime=runtime, state=state)
+    decider_facts = decider_loop_facts(repo=repo, runtime=runtime)
+    active_worktrees = _active_worktree_names(flying, decider_facts, trunk_facts, repo, runtime)
+    decider_busy = bool(decider_facts.get('in_flight'))
+    dirty_trees = sum(
+        1 for item in dirty
+        if item.path.name not in active_worktrees
+        and not (decider_busy and item.path.name.startswith(('dl-', 'close-')))
+    )
     return {
-        'trunk': _trunk_facts(repo, now=now, runtime=runtime, state=state),
-        'decider_loop': decider_loop_facts(repo=repo, runtime=runtime),
+        'trunk': trunk_facts,
+        'decider_loop': decider_facts,
         'paused_until': paused,
         'paused_agents': paused_agents,
         'runs_known': plan.runs_known,
@@ -2318,7 +2340,7 @@ def snapshot(*, repo: Path = REPO, now: float, runtime: Path | None = None,
                   'agent': getattr(t, 'agent', None)}
                  for t in sorted(tickets, key=lambda t: t.rel) if t.status not in CLOSED],
         'unmerged_branches': len(_dedupe_by_branch(unmerged)),
-        'dirty_trees': len(dirty),
+        'dirty_trees': dirty_trees,
         'sessions': session_contexts(repo=repo),
         'context_clear_tokens': CONTEXT_CLEAR_TOKENS,
     }

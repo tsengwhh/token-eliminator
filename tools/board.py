@@ -1031,13 +1031,13 @@ def _short_ticket(rel: str) -> str:
 def _summary_parts(snap: dict) -> list[tuple[str, str]]:
     trunk = snap['trunk']
     if trunk['state'] == 'red':
-        head = f"✗ trunk 紅：{(trunk['culprit'] or '')[:12]} {trunk['culprit_subject']}"
+        head = f"✗ 主線紅：{(trunk['culprit'] or '')[:12]} {trunk['culprit_subject']}"
     elif trunk['state'] == 'verifying':
-        head = f"◐ trunk 驗證中（{(trunk['running_sha'] or '')[:12]}，{trunk['running_minutes']} 分）"
+        head = f"◐ 主線驗證中（{(trunk['running_sha'] or '')[:12]}，{trunk['running_minutes']} 分）"
     elif trunk['state'] == 'disabled':
-        head = '· trunk 未啟用'
+        head = '· 主線未啟用'
     else:
-        head = '● trunk 綠'
+        head = '● 主線綠'
     flying = snap['in_flight']
     running = f"在跑 {len(flying)}/{snap['cap']}"
     if flying:
@@ -1053,14 +1053,14 @@ def _summary_parts(snap: dict) -> list[tuple[str, str]]:
     loop = snap['decider_loop']
     deciding = len(loop.get('in_flight', []))
     if not loop['running']:
-        loop_text = '裁決 loop 停了'
+        loop_text = '裁決服務停了'
     elif deciding:
-        loop_text = f'裁決 loop：處理中 {deciding}'
+        loop_text = f'裁決：處理中 {deciding}'
     else:
-        loop_text = '裁決 loop：閒置'
+        loop_text = '裁決：閒置'
     return [('trunk', head), ('在跑', running), ('可派', can),
             ('等使用者', f"等使用者 {len(snap['waiting_on_user'])}"),
-            ('裁決 loop', loop_text),
+            ('裁決', loop_text),
             ('未併回', f"未併回 {snap['unmerged_branches']}")]
 
 
