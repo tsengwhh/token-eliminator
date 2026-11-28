@@ -12,6 +12,7 @@ description: 統計並分析近期各類票與各 model 的成本消費，給出
 1. **收集固定口徑資料**：
    - 執行 `./.protocol/tools/cost_report.py --days 7`（使用者有指定天數則改用指定天數，例如 `--days 14` 或 `--days 0`）。
    - 執行 `./.protocol/tools/agent_scorecard.py`。
+   - 回報兩份資料的範圍：成本報表依指定天數統計所有階段；scorecard 的 Model／Agent 表取全歷史、每票一筆實作棒樣本，沒有日期篩選。跨表比較時明示期間與樣本不同，保留「樣本不足」標記；無法對應的模型不合併推論。
    - **禁止手寫臨時 Python／shell 腳本重算 `legs.tsv`**——口徑一律以這兩支工具為準。
 
 2. **依三個固定維度輸出分析（每點附具體數字與票號）**：
