@@ -1071,22 +1071,35 @@ _LINK_RE = re.compile(r'\[([^\]]+)\]\(([^)\s]+)\)')
 
 def _render_inline_markdown(text: str) -> str:
     """Escape raw HTML and render inline code, bold, and safe links."""
-    out: list[str] = []
-    pos = 0
-    for match in _INLINE_CODE_RE.finditer(text):
-        out.append(_render_inline_plain(text[pos:match.start()]))
-        out.append(f'<code>{escape(match.group(1), quote=True)}</code>')
-        pos = match.end()
-    out.append(_render_inline_plain(text[pos:]))
-    return ''.join(out)
+    if '`' not in text:
+        return _render_inline_plain(text)
+    sentinel = '\x00'
+    while sentinel in text:
+        sentinel += '\x00'
+    code_spans: list[tuple[str, str]] = []
+
+    def _stash_code(match: re.Match[str]) -> str:
+        token = f'{sentinel}CODE{len(code_spans)}{sentinel}'
+        code_spans.append((token, f'<code>{escape(match.group(1), quote=True)}</code>'))
+        return token
+
+    stashed = _INLINE_CODE_RE.sub(_stash_code, text)
+    if not code_spans:
+        return _render_inline_plain(text)
+    rendered = _render_inline_plain(stashed, forbidden_url_token=sentinel)
+    for token, code_html in code_spans:
+        rendered = rendered.replace(token, code_html, 1)
+    return rendered
 
 
-def _render_inline_plain(text: str) -> str:
+def _render_inline_plain(text: str, *, forbidden_url_token: str = '') -> str:
     escaped = escape(text, quote=True)
     escaped = _BOLD_RE.sub(r'<strong>\1</strong>', escaped)
 
     def _replace_link(match: re.Match[str]) -> str:
         label, url = match.group(1), match.group(2)
+        if forbidden_url_token and forbidden_url_token in url:
+            return match.group(0)
         if url.startswith(('http://', 'https://', '/')):
             return f'<a href="{url}" target="_blank" rel="noopener">{label}</a>'
         return match.group(0)
