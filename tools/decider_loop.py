@@ -35,6 +35,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from typing import IO
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import decider_select
@@ -63,26 +64,46 @@ def runtime_dir() -> Path:
     return Path(os.environ.get('XDG_RUNTIME_DIR') or '/tmp') / f'claude-decider-loop-{repo_scope_id(REPO)}'
 
 
-@contextlib.contextmanager
-def in_flight_marker(ticket: str):
-    """`turns/<id>.running`, flock-held for the duration; the board reads only held ones (issues/461)."""
+def _open_running_marker(prefix: str, *, agent: str, action: str, ticket: str,
+                         event: str = '') -> tuple[Path, IO] | None:
+    """Open and flock `turns/<prefix>-<pid>-<ns>.running`; returns `(path, handle)` or `None` on OSError."""
     directory = runtime_dir() / 'turns'
-    path = directory / f'close-{os.getpid()}-{time.time_ns()}.running'
+    path = directory / f'{prefix}-{os.getpid()}-{time.time_ns()}.running'
     try:
         directory.mkdir(parents=True, exist_ok=True)
         handle = open(path, 'w')
     except OSError:
-        yield
-        return
+        return None
     try:
         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         started = datetime.now().astimezone().isoformat(timespec='seconds')
-        handle.write(f'started={started}\tagent=script\taction=關票\tticket={ticket}\tevent=\n')
+        handle.write(f'started={started}\tagent={agent}\taction={action}\tticket={ticket}\tevent={event}\n')
         handle.flush()
-        yield
-    finally:
+    except OSError:
         path.unlink(missing_ok=True)
         handle.close()
+        return None
+    return path, handle
+
+
+def _close_running_marker(marker: tuple[Path, IO] | None) -> None:
+    if marker is None:
+        return
+    path, handle = marker
+    try:
+        path.unlink(missing_ok=True)
+    finally:
+        handle.close()
+
+
+@contextlib.contextmanager
+def in_flight_marker(ticket: str):
+    """`turns/<id>.running`, flock-held for the duration; the board reads only held ones (issues/461)."""
+    marker = _open_running_marker('close', agent='script', action='關票', ticket=ticket)
+    try:
+        yield
+    finally:
+        _close_running_marker(marker)
 
 
 MESSAGE_STYLE = (
@@ -208,9 +229,10 @@ class Turn:
 class Replay:
     """A close's mutation replay running in a detached worktree (issues/495); holds one general slot."""
 
-    def __init__(self, proc, tree, out, started, done, owner, claims):
+    def __init__(self, proc, tree, out, started, done, owner, claims, marker: tuple[Path, IO] | None = None):
         self.proc, self.tree, self.out, self.started, self.done = proc, tree, out, started, done
         self.owner, self.claims = owner, claims
+        self.marker = marker
 
 
 class Scheduler:
@@ -285,8 +307,9 @@ class Scheduler:
             self._release(owner, claims)
             self._remove_replay_files(claims)
             return FAILED
+        marker = _open_running_marker('replay', agent='script', action='重現突變', ticket=ticket)
         print(f'關票 {ticket}：突變重現在 {tree} 背景進行', flush=True)
-        self.replays.append(Replay(proc, tree, out, time.monotonic(), done, owner, claims))
+        self.replays.append(Replay(proc, tree, out, time.monotonic(), done, owner, claims, marker=marker))
         return STARTED
 
     @staticmethod
@@ -309,6 +332,7 @@ class Scheduler:
             try:
                 job.done(rc, output, '', time.monotonic() - job.started)
             finally:
+                _close_running_marker(job.marker)
                 self._release(job.owner, job.claims)
                 self._remove_replay_files(job.claims)
 

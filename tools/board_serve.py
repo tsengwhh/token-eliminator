@@ -807,6 +807,13 @@ function ago(time) {
 function renderDecisions(loop) {
   const root = $('recent-decisions');
   root.replaceChildren();
+  const inFlight = loop.in_flight || [];
+  inFlight.forEach((d) => {
+    const run = el('div', 'running');
+    run.appendChild(el('b', '', '● 進行中 · ' + (d.action || '裁決') + ' · 已跑 ' + (d.minutes ?? '?') + ' 分'));
+    run.appendChild(el('div', '', (d.agent || '—') + (d.ticket ? ' · #' + shortTicket(d.ticket) : '')));
+    root.appendChild(run);
+  });
   const outcomes = {resolved: ['已關', 'green'], 'needs-review': ['送審', 'blue'],
     'needs-close': ['待關', 'amber'], 'ready-for-human': ['停給使用者', 'amber']};
   const tbl = el('table', 'decisions');
@@ -831,7 +838,7 @@ function renderDecisions(loop) {
     tbl.appendChild(row);
   });
   if (loop.turns.length) root.appendChild(tbl);
-  else root.appendChild(el('div', 'muted', '（沒有）'));
+  else if (!inFlight.length) root.appendChild(el('div', 'muted', '（沒有）'));
 }
 
 function tokensText(tokens) {

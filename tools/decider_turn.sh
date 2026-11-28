@@ -52,8 +52,15 @@ trap cleanup EXIT
 MARKER_TICKET="$(sed -n '/^票：/{s/^票：[[:space:]]*//p;q;}' <<< "$EVENT")"
 MARKER_TICKET="${MARKER_TICKET//[$'\t\r\n']/ }"
 MARKER_EVENT="$(basename -- "$EVENT_FILE")"
-MARKER_ACTION=裁決
-[[ "$MARKER_EVENT" != close-* ]] || MARKER_ACTION=關票
+case "$MARKER_EVENT" in
+    close-*) MARKER_ACTION='關票' ;;
+    skills-*) MARKER_ACTION='技能維護' ;;
+    red-*) MARKER_ACTION='紅燈開票' ;;
+    flake-*) MARKER_ACTION='flake 開票' ;;
+    review-*) MARKER_ACTION='審核' ;;
+    info-*) MARKER_ACTION='重查條件' ;;
+    *) MARKER_ACTION='裁決' ;;
+esac
 if mkdir -p "$MARKER_DIR" 2>/dev/null && { exec 8>"$MARKER"; } 2>/dev/null; then
     flock -n 8 || true
     printf 'started=%s\tagent=%s\taction=%s\tticket=%s\tevent=%s\n' \
