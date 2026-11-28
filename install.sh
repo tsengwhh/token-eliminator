@@ -609,6 +609,12 @@ if git -C "$TARGET" show-ref --verify --quiet refs/heads/verified; then
 else
     printf '  ✗ verified：./.protocol/tools/trunk_verify.sh --once（綠了才建立），接著 ./.protocol/tools/services.sh start\n'
 fi
+if { [ -f "$TARGET/.ignore" ] && grep -Eq '^[[:space:]]*/?\.scratch/?[[:space:]]*$' "$TARGET/.ignore"; } ||
+   { [ -f "$TARGET/.rgignore" ] && grep -Eq '^[[:space:]]*/?\.scratch/?[[:space:]]*$' "$TARGET/.rgignore"; }; then
+    printf '  ✓ .ignore（已排除 .scratch/）\n'
+else
+    printf '  ✗ .ignore：建議於目標根目錄建立 .ignore 加入 .scratch/，避免 rg／agent 搜尋程式碼時灌入歷史票雜訊\n'
+fi
 BOOTSTRAP_CONFIG="$TARGET/.protocol/tools/lib/protocol_config.py"
 [ "$DRY_RUN" -eq 1 ] && BOOTSTRAP_CONFIG="$HERE/tools/lib/protocol_config.py"
 if [ -f "$BOOTSTRAP_CONFIG" ] && BOOTSTRAP_LINKS="$(PROTOCOL_REPO_ROOT="$TARGET" python3 "$BOOTSTRAP_CONFIG" get worktree_links 2>/dev/null)"; then

@@ -134,6 +134,8 @@ GC 保留最新兩版、有消費者釘選或有行程在用的版本。
 
 協定工具的執行權限來自版本目錄中的 Git archive；消費者不需把協定工具加入自己的 index。
 
+建議在消費者 repo 根目錄建立 `.ignore`（或 `.rgignore`）並寫入 `.scratch/`，讓 `rg`、Claude Code、Codex、VS Code 預設搜尋程式碼時跳過歷史票紀錄，避免佔用 context；git 追蹤、明確讀檔、`board.py` 與 `check_queue.py` 均不受影響。安裝器結尾的檢查清單會唯讀檢查這項並印出提醒，不會自動建立或修改該檔。
+
 ## 4. 安裝後冒煙測試
 
 在消費者 repo 裡執行安裝結尾印出的三條指令，三條都應該是 exit 0：
