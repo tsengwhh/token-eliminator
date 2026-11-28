@@ -43,6 +43,7 @@ from board_model import _trunk_facts, header_value, legs_tsv_path, trunk_state_d
 from inbox_scan import header
 from inbox_wait import hits
 import loop_lock
+import protocol_config
 
 from repo_scope import repo_scope_id
 from session_role import _decider_holder
@@ -732,6 +733,59 @@ def _is_red_ticket(ticket: str) -> bool:
     return bool(header_value(text, 'Red'))
 
 
+def _audit_due(repo: Path, *, interval_days: int, now: datetime | None = None) -> bool:
+    if interval_days <= 0:
+        return False
+    dates = []
+    for path in (repo / '.scratch/session-workflow/audits').glob('????-??-??-audit.md'):
+        if not path.is_file():
+            continue
+        try:
+            dates.append(datetime.strptime(path.name, '%Y-%m-%d-audit.md').date())
+        except ValueError:
+            continue
+    return not dates or ((now or datetime.now()).date() - max(dates)).days >= interval_days
+
+
+# Process-local reservation; a deferred/failed launch releases it for the next round.
+audit_started_date = None
+
+
+def maybe_start_periodic_audit(*, trunk_red: bool, inbox_nonempty: bool) -> None:
+    global audit_started_date
+    if not (not trunk_red and not inbox_nonempty):
+        return
+    now = datetime.now()
+    today = now.date()
+    interval_days = int(protocol_config.configured('audit_interval_days', 7))
+    if audit_started_date == today or not _audit_due(REPO, interval_days=interval_days, now=now):
+        return
+    report = f'.scratch/session-workflow/audits/{today}-audit.md'
+    config = REPO / '.protocol.json'
+    snapshot = config.read_text(encoding='utf-8') if config.exists() else '走預設值'
+    prompt = (f'事件：定期協定健康檢核（最近 {interval_days} 天）\n'
+              '依 skill `cost-audit`（.protocol/docs/agents/skills/cost-audit/SKILL.md）執行：\n'
+              f'./.protocol/tools/cost_report.py --days {interval_days}\n'
+              f'./.protocol/tools/agent_scorecard.py --days {interval_days}\n'
+              './.protocol/tools/rule_anchor_scan.py\n'
+              f'本次 .protocol.json 權重與模型設定快照：\n{snapshot}\n'
+              f'將完整報告寫入 {report} 並 commit；報告包含上述設定快照、成本與品質根因、'
+              'rule_anchor_scan 結果，與上一份 audits/*-audit.md（若有）對照。\n'
+              '禁止自動修改 .protocol.json、權重或程式碼，禁止自動開票；'
+              '只產出 2–4 項可執行調整建議交由使用者裁決。\n'
+              './.protocol/tools/notify.sh 推播 5 行以內中文摘要到 Telegram：'
+              '含本期總額、弄紅／漏網重點、1–2 項最值得裁決的建議與報告路徑。\n')
+
+    def undo() -> None:
+        global audit_started_date
+        if audit_started_date == today:
+            audit_started_date = None
+
+    audit_started_date = today
+    if start_event('audit-', prompt, lane=GENERAL, undo=undo) in (FAILED, DEFERRED):
+        undo()
+
+
 def run_round(processed: set[InboxKey], red_processed: set[str],
               failed_closes: dict[str, tuple[str, float]],
               info_checks: dict[str, tuple[str, float]] | None = None) -> None:
@@ -856,6 +910,8 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
         processed.add(key)
         start_event(prefix, f'事件：{status} 交回\n票：{ticket}\n{HANDBACK_BOUNDARY}\n', subject=ticket,
                     undo=lambda key=key: processed.discard(key))
+
+    maybe_start_periodic_audit(trunk_red=trunk_red, inbox_nonempty=bool(current))
 
 
 def _source_fingerprints() -> dict[Path, str]:
