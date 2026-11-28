@@ -101,7 +101,7 @@
 | 哪一支工具沒有任何人會呼叫 | `dead_tool_scan.py` |
 | 文件裡有沒有指向不存在檔案的引用 | `deadref.py` |
 | `CLAUDE.md` 每一節改了幾次、被還原過幾次、引用的事故查不查得到（手動跑，不會出現在 board） | `rulebook_churn.py [--repo <path>] [--file <name>]` |
-| 每組 agent＋model＋Level 的一次通過率、弄紅 trunk 的次數、越界、成本與牆鐘（唯讀報表）；另外列出裁決端每個 agent 的次數、逾時、停下來等人的次數與牆鐘 | `agent_scorecard.py [--repo <path>] [--legs <f>] [--red-history <f>]` |
+| 每組 agent＋model＋Level 的一次通過率、弄紅 trunk 的次數、越界、成本與牆鐘（唯讀報表）；另列審核端品質與開發 → 審核交叉表（放行票數、漏網弄紅率），以及裁決端每個 agent 的次數、逾時、停下來等人的次數與牆鐘 | `agent_scorecard.py [--days N] [--repo <path>] [--legs <f>] [--red-history <f>]`（`N > 0` 只計近 N 天的紀錄，預設 `0` 為全歷史） |
 | 區間成本報表：今天／近 24h／近 N 天總額、每日趨勢、依 model／票類／階段拆解、最貴票排行與異常值揭露（唯讀報表） | `cost_report.py [--days N] [--top N] [--json]` |
 | 某個 decider transcript 的成本，是不是主要來自「前綴 × turns」，而不是工具 I/O | `context_profile.py <transcript.jsonl>` |
 

@@ -7,7 +7,9 @@ leg (the last one with commits rebuilt from `Merge master (x) into push/<branch>
 count, first-pass rate (`Bounces: 0` and last review verdict `pass`), tickets
 whose commit turned trunk red, tickets that touched non-doc files outside their
 `Touches:`, median cost, median wall. Groups under 5 tickets are marked.
-A second table groups finished decider-turn/decider-close rows from legs.tsv by agent.
+Review and implement/review cross tables count verdicts and leaked trunk reds.
+A final table groups finished decider-turn/decider-close rows from legs.tsv by agent.
+Use --days N for a recent window (0, the default, includes all history).
 """
 from __future__ import annotations
 
@@ -28,6 +30,7 @@ import statistics
 import subprocess
 import sys
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -135,11 +138,43 @@ def _implement_run(runs: dict[str, dict], commits_of: dict[str, set[str]]) -> tu
 MODEL_ALIASES = {'sonnet': 'claude-sonnet-5-5', 'opus': 'claude-opus-5-5', 'haiku': 'claude-haiku-5-5'}
 
 
-def build(repo: Path, legs: Path, red_history: Path) -> list[Row]:
+def _ticket_red(repo: Path, ticket: str, commits: set[str], culprits: dict[str, list[str]]) -> bool:
+    hit = bool(commits & set(culprits))
+    m = re.search(r'/issues/(\d+)-', ticket)
+    if m and not hit:
+        feat = ticket.split('/')[1] if ticket.startswith('.scratch/') else ''
+        pat = re.compile(rf'(?<![\w/-])(?:{re.escape(feat)}/)?issues/0*{int(m.group(1))}(?!\d)')
+        hit = any(pat.search(git(repo, 'log', '-1', '--format=%B', c) or '') or any(pat.search(t) for t in texts)
+                  for c, texts in culprits.items())
+    return hit
+
+
+def _window_rows(legs: Path, days: int, now: datetime | None):
+    """Filter log rows before aggregation; preserve unparseable legacy rows at days=0."""
+    if days < 0:
+        raise ValueError('--days must be >= 0')
+    now = now or datetime.now().astimezone()
+    if now.tzinfo is None:
+        now = now.astimezone()
+    cutoff = now - timedelta(days=days)
+    for leg in legs_tsv.rows(legs, first=True):
+        if days > 0:
+            try:
+                ts = datetime.fromisoformat(leg.ts)
+            except ValueError:
+                continue
+            if ts.tzinfo is None:
+                ts = ts.replace(tzinfo=now.tzinfo)
+            if ts < cutoff:
+                continue
+        yield leg
+
+
+def build(repo: Path, legs: Path, red_history: Path, *, days: int = 0, now: datetime | None = None) -> list[Row]:
     repo = Path(repo)
     runs: dict[str, dict[str, dict]] = {}   # ticket -> run -> finished fields
     verdict: dict[str, str] = {}
-    for leg in legs_tsv.rows(legs, first=True):
+    for leg in _window_rows(legs, days, now):
         ticket, stage, event = leg.run, leg.stage, leg.event
         f = leg.kv
         if stage == 'implement' and event == 'finished' and f.get('run'):
@@ -165,13 +200,7 @@ def build(repo: Path, legs: Path, red_history: Path) -> list[Row]:
         bounces = head.get('Bounces', '0')
         row._firsts.append((int(bounces) if bounces.isdigit() else 0) == 0
                            and verdict.get(ticket) == 'pass')
-        hit = bool(commits & set(culprits))
-        m = re.search(r'/issues/(\d+)-', ticket)
-        if m and not hit:
-            feat = ticket.split('/')[1] if ticket.startswith('.scratch/') else ''
-            pat = re.compile(rf'(?<![\w/-])(?:{re.escape(feat)}/)?issues/0*{int(m.group(1))}(?!\d)')
-            hit = any(pat.search(git(repo, 'log', '-1', '--format=%B', c) or '') or any(pat.search(t) for t in texts)
-                      for c, texts in culprits.items())
+        hit = _ticket_red(repo, ticket, commits, culprits)
         row.reds += hit
         decl = touches.declared(repo, ticket)
         if commits and decl:
@@ -205,6 +234,139 @@ def render(rows: list[Row]) -> str:
 
 
 @dataclass
+class ReviewRow:
+    agent: str
+    runs: int = 0
+    passed: int = 0
+    bounced: int = 0
+    escalated: int = 0
+    unknown: int = 0
+    pass_tickets: int = 0
+    leaked_red: int = 0
+    wall_median: float | None = None
+    cost_median: float | None = None
+
+
+@dataclass
+class CrossRow:
+    impl_agent: str
+    review_agent: str
+    runs: int = 0
+    passed: int = 0
+    bounced: int = 0
+    escalated: int = 0
+    pass_tickets: int = 0
+    leaked_red: int = 0
+
+
+def _review_samples(repo: Path, legs: Path, red_history: Path, days: int, now: datetime | None):
+    """Share ticket attribution and red detection across both review tables."""
+    commits_of = run_commits(repo)
+    culprits = red_culprits(repo, red_history)
+    runs: dict[str, dict[str, dict]] = {}
+    reviews = []
+    ticket_commits: dict[str, set[str]] = {}
+    for i, leg in enumerate(_window_rows(legs, days, now)):
+        if leg.event != 'finished':
+            continue
+        ticket_commits.setdefault(leg.run, set()).update(commits_of.get(leg.kv.get('run'), set()))
+        if leg.stage == 'implement':
+            runs.setdefault(leg.run, {})[leg.kv.get('run') or f'missing-{i}'] = leg.kv
+        elif leg.stage == 'review':
+            reviews.append(leg)
+    context = {}
+    for leg in reviews:
+        ticket = leg.run
+        if ticket not in context:
+            by_run = runs.get(ticket, {})
+            chosen, _ = _implement_run(by_run, commits_of)
+            commits = ticket_commits.get(ticket, set())
+            context[ticket] = ((chosen or {}).get('agent') or '?',
+                               _ticket_red(repo, ticket, commits, culprits))
+        impl_agent, red = context[ticket]
+        yield leg, impl_agent, red
+
+
+def _count_review(row: ReviewRow | CrossRow, verdict: str | None) -> None:
+    row.runs += 1
+    row.passed += verdict == 'pass'
+    row.bounced += verdict == 'bounce'
+    row.escalated += verdict == 'escalate'
+    if isinstance(row, ReviewRow):
+        row.unknown += verdict not in ('pass', 'bounce', 'escalate')
+
+
+def build_review(repo: Path, legs: Path, red_history: Path, *, days: int = 0,
+                 now: datetime | None = None) -> list[ReviewRow]:
+    groups: dict[str, ReviewRow] = {}
+    passes: dict[str, set[str]] = {}
+    leaked: dict[str, set[str]] = {}
+    walls: dict[str, list[float]] = {}
+    costs: dict[str, list[float]] = {}
+    for leg, _, red in _review_samples(Path(repo), legs, red_history, days, now):
+        f = leg.kv
+        agent = f.get('agent') or '?'
+        row = groups.setdefault(agent, ReviewRow(agent))
+        _count_review(row, f.get('verdict'))
+        if f.get('verdict') == 'pass':
+            passes.setdefault(agent, set()).add(leg.run)
+            if red:
+                leaked.setdefault(agent, set()).add(leg.run)
+        for values, key in ((walls, 'wall'), (costs, 'total_cost_usd')):
+            value = _num(f.get(key))
+            if value is not None:
+                values.setdefault(agent, []).append(value)
+    for agent, row in groups.items():
+        row.pass_tickets = len(passes.get(agent, set()))
+        row.leaked_red = len(leaked.get(agent, set()))
+        row.wall_median = statistics.median(walls[agent]) if walls.get(agent) else None
+        row.cost_median = statistics.median(costs[agent]) if costs.get(agent) else None
+    return sorted(groups.values(), key=lambda r: r.agent)
+
+
+def build_cross(repo: Path, legs: Path, red_history: Path, *, days: int = 0,
+                now: datetime | None = None) -> list[CrossRow]:
+    groups: dict[tuple[str, str], CrossRow] = {}
+    passes: dict[tuple[str, str], set[str]] = {}
+    leaked: dict[tuple[str, str], set[str]] = {}
+    for leg, impl_agent, red in _review_samples(Path(repo), legs, red_history, days, now):
+        review_agent = leg.kv.get('agent') or '?'
+        key = (impl_agent, review_agent)
+        row = groups.setdefault(key, CrossRow(impl_agent, review_agent))
+        _count_review(row, leg.kv.get('verdict'))
+        if leg.kv.get('verdict') == 'pass':
+            passes.setdefault(key, set()).add(leg.run)
+            if red:
+                leaked.setdefault(key, set()).add(leg.run)
+    for key, row in groups.items():
+        row.pass_tickets = len(passes.get(key, set()))
+        row.leaked_red = len(leaked.get(key, set()))
+    return sorted(groups.values(), key=lambda r: (r.impl_agent, r.review_agent))
+
+
+def _leak_rate(row: ReviewRow | CrossRow) -> str:
+    return f'{row.leaked_red / row.pass_tickets:.1%}' if row.pass_tickets else '—'
+
+
+def render_review(rows: list[ReviewRow]) -> str:
+    out = ['agent\t審核棒\tpass\tbounce\tescalate\tunknown\t放行票數\t漏網弄紅\t漏網率\t牆鐘中位數']
+    for r in rows:
+        wall = '—' if r.wall_median is None else f'{r.wall_median:.0f}s'
+        out.append('\t'.join([r.agent, str(r.runs), str(r.passed), str(r.bounced), str(r.escalated),
+                              str(r.unknown), str(r.pass_tickets), str(r.leaked_red), _leak_rate(r), wall]))
+    return '\n'.join(out)
+
+
+def render_cross(rows: list[CrossRow]) -> str:
+    out = ['開發→審核\t審核棒\tpass\tbounce\tescalate\t放行票數\t漏網弄紅\t漏網率']
+    for r in rows:
+        out.append('\t'.join([f'{r.impl_agent}→{r.review_agent}', str(r.runs), str(r.passed),
+                              str(r.bounced), str(r.escalated), str(r.pass_tickets),
+                              str(r.leaked_red), _leak_rate(r)]))
+    return '\n'.join(out)
+
+
+@dataclass
 class DeciderRow:
     agent: str
     turns: int = 0
@@ -215,9 +377,9 @@ class DeciderRow:
     _walls: list[float] = field(default_factory=list, repr=False)
 
 
-def build_decider(legs: Path) -> list[DeciderRow]:
+def build_decider(legs: Path, *, days: int = 0, now: datetime | None = None) -> list[DeciderRow]:
     groups: dict[str, DeciderRow] = {}
-    for leg in legs_tsv.rows(legs, first=True):
+    for leg in _window_rows(legs, days, now):
         if leg.stage not in ('decider-turn', 'decider-close') or leg.event != 'finished':
             continue
         f = leg.kv
@@ -250,16 +412,26 @@ def main() -> int:
     ap.add_argument('--repo', default=str(repo_root()))
     ap.add_argument('--legs')
     ap.add_argument('--red-history')
+    ap.add_argument('--days', type=int, default=0, help='look back N days; 0 = all history')
     a = ap.parse_args()
+    if a.days < 0:
+        ap.error('--days must be >= 0')
+    now = datetime.now().astimezone()
     repo = Path(a.repo)
     state = Path(os.environ.get('XDG_STATE_HOME') or Path.home() / '.local' / 'state')
     scope = repo_scope.repo_scope_id(repo)
     legs = Path(a.legs) if a.legs else legs_tsv.legs_path(repo)
     red = Path(a.red_history or state / f'claude-trunk-verify-{scope}' / 'red-history.tsv')
-    print(render(build(repo, legs, red)))
+    print(render(build(repo, legs, red, days=a.days, now=now)))
+    print()
+    print('審核端（review）')
+    print(render_review(build_review(repo, legs, red, days=a.days, now=now)))
+    print()
+    print('開發 → 審核交叉表')
+    print(render_cross(build_cross(repo, legs, red, days=a.days, now=now)))
     print()
     print('裁決端（decider-turn／decider-close）')
-    print(render_decider(build_decider(legs)))
+    print(render_decider(build_decider(legs, days=a.days, now=now)))
     return 0
 
 
