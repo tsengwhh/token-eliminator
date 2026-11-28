@@ -385,6 +385,16 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
                 exit 12
             fi
         done <<< "$FAST_CHECKS"
+        # `issues/628`: repo-local static guards entry (skipped in consumer
+        # repos without `tests/run_static_guards.py`; never deferred by
+        # PUSH_TEST_FILE_LIMIT).
+        if [ "$SKIP_TESTS" -eq 0 ] && [ -f "$WT/tests/run_static_guards.py" ]; then
+            printf '\n== tests/run_static_guards.py（在 %s）==\n' "$WT"
+            if ! ( cd "$WT" && python3 tests/run_static_guards.py ) 7>&- 9>&-; then
+                printf '\n靜態守衛紅：tests/run_static_guards.py\nmerge commit 留著，master 沒動。\n' >&2
+                exit 12
+            fi
+        fi
         if [ "$SKIP_TESTS" -eq 0 ] && [ "${#TEST_CMD[@]}" -gt 0 ]; then
             printf '\n== %s（在 %s）==\n' "${TEST_CMD[*]}" "$WT"
             if ! ( cd "$WT" && "${TEST_CMD[@]}" ) 7>&- 9>&-; then
