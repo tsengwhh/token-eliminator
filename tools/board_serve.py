@@ -26,6 +26,7 @@ import errno
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -443,6 +444,8 @@ h2 { font-size: 16px; margin: 24px 0 8px; }
 .replay.open { display: block; }
 .replay-line { line-height: 1.45; overflow-wrap: anywhere; }
 .cardnum { font-size: 12px; font-weight: 700; color: var(--muted); }
+.ticket-link { color: inherit; text-decoration: none; }
+.ticket-link:hover { color: var(--blue); text-decoration: underline; }
 .chip { float: right; font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; background: var(--bg); }
 .title { font-weight: 700; font-size: 13.5px; line-height: 1.4; overflow-wrap: anywhere;
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
@@ -705,10 +708,21 @@ function formatReplayEvent(ev) {
   ].filter(Boolean);
   return t + ' · ' + ev.stage + ' ' + ev.event + (details.length ? ' · ' + details.join(' ') : '');
 }
+function ticketLink(rel) {
+  const link = el('a', 'ticket-link', '#' + shortTicket(rel));
+  link.href = '/ticket?ticket=' + encodeURIComponent(rel);
+  link.target = '_blank';
+  link.rel = 'noopener';
+  return link;
+}
 function kanbanCard(t, leg, label, dispatchable, decide) {
   const card = el('div', 'card');
   if (t.status !== label && !CLASH_LABEL.test(t.status)) card.appendChild(el('span', 'chip', t.status));
-  card.appendChild(el('div', 'cardnum', '#' + shortTicket(t.ticket)));
+  const cardnum = el('div', 'cardnum');
+  const link = ticketLink(t.ticket);
+  link.addEventListener('click', (e) => e.stopPropagation());
+  cardnum.appendChild(link);
+  card.appendChild(cardnum);
   card.appendChild(el('div', 'title', t.title || baseName(t.ticket).replace(/\.md$/, '')));
   card.appendChild(el('div', 'meta', (t.agent ? t.agent + ' · ' : '') + t.owner + ' · ' + t.stage + ' · 停 ' + t.age));
   if (CLASH_LABEL.test(t.status)) card.appendChild(el('span', 'dispatch-tag red', t.status));
@@ -822,7 +836,9 @@ function renderDecisions(loop) {
   });
   groups.forEach(({t, failed, result, count}) => {
     const row = el('tr');
-    row.appendChild(el('td', 'decision-ticket muted', t.ticket ? '#' + shortTicket(t.ticket) : ''));
+    const ticketCell = el('td', 'decision-ticket muted');
+    if (t.ticket) ticketCell.appendChild(ticketLink(t.ticket));
+    row.appendChild(ticketCell);
     row.appendChild(el('td', 'decision-title', t.title || ''));
     row.appendChild(el('td', 'decision-action muted', t.action || '裁決'));
     row.appendChild(el('td', 'decision-result ' + result[1], result[0] + (count > 1 ? ' ×' + count : '')));
@@ -992,6 +1008,281 @@ def _ticket_paths() -> list[Path]:
     return sorted((board_model.REPO / '.scratch').glob('*/issues/*.md'))
 
 
+def _resolve_ticket_file(repo: Path, raw: str) -> Path:
+    """Validate and resolve a ticket path strictly inside `<repo>/.scratch/*/issues/*.md`."""
+    text = (raw or '').strip()
+    if not text or '\\' in text:
+        raise ValueError('invalid ticket path')
+    rel = Path(text)
+    if rel.is_absolute() or '..' in rel.parts:
+        raise ValueError('invalid ticket path')
+    parts = rel.parts
+    if parts and parts[0] == '.scratch':
+        parts = parts[1:]
+    if len(parts) != 3 or parts[1] != 'issues' or not parts[2].endswith('.md'):
+        raise ValueError('invalid ticket path')
+    scratch_root = (repo / '.scratch').resolve()
+    candidate = (scratch_root / Path(*parts)).resolve()
+    try:
+        rel_resolved = candidate.relative_to(scratch_root)
+    except ValueError as exc:
+        raise ValueError('ticket path escapes .scratch') from exc
+    if (
+        len(rel_resolved.parts) != 3
+        or rel_resolved.parts[1] != 'issues'
+        or not rel_resolved.name.endswith('.md')
+    ):
+        raise ValueError('invalid ticket path')
+    return candidate
+
+
+_HEADER_RE = re.compile(r'^([A-Za-z][A-Za-z0-9_-]*):\s*(.*)$')
+_FENCE_RE = re.compile(r'^\s*(`{3,})')
+_HEADING_RE = re.compile(r'^(#{1,4})\s+(.*)$')
+_HR_RE = re.compile(r'^\s*(?:-{3,}|\*{3,})\s*$')
+_UL_RE = re.compile(r'^\s*[-*]\s+(.*)$')
+_OL_RE = re.compile(r'^\s*\d+\.\s+(.*)$')
+_TABLE_SEP_RE = re.compile(r'^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$')
+_TABLE_SEP_SINGLE_RE = re.compile(r'^\s*\|\s*:?-{3,}:?\s*\|\s*$')
+_INLINE_CODE_RE = re.compile(r'`([^`]+)`')
+_BOLD_RE = re.compile(r'\*\*([^*\n]+)\*\*')
+_LINK_RE = re.compile(r'\[([^\]]+)\]\(([^)\s]+)\)')
+
+
+def _render_inline_markdown(text: str) -> str:
+    """Escape raw HTML and render inline code, bold, and safe links."""
+    out: list[str] = []
+    pos = 0
+    for match in _INLINE_CODE_RE.finditer(text):
+        out.append(_render_inline_plain(text[pos:match.start()]))
+        out.append(f'<code>{escape(match.group(1), quote=True)}</code>')
+        pos = match.end()
+    out.append(_render_inline_plain(text[pos:]))
+    return ''.join(out)
+
+
+def _render_inline_plain(text: str) -> str:
+    escaped = escape(text, quote=True)
+    escaped = _BOLD_RE.sub(r'<strong>\1</strong>', escaped)
+
+    def _replace_link(match: re.Match[str]) -> str:
+        label, url = match.group(1), match.group(2)
+        if url.startswith(('http://', 'https://', '/')):
+            return f'<a href="{url}" target="_blank" rel="noopener">{label}</a>'
+        return match.group(0)
+
+    return _LINK_RE.sub(_replace_link, escaped)
+
+
+def _is_table_start(lines: list[str], idx: int) -> bool:
+    if idx + 1 >= len(lines) or '|' not in lines[idx]:
+        return False
+    sep = lines[idx + 1]
+    return bool(_TABLE_SEP_RE.match(sep) or _TABLE_SEP_SINGLE_RE.match(sep))
+
+
+def _split_table_row(line: str) -> list[str]:
+    stripped = line.strip()
+    if stripped.startswith('|'):
+        stripped = stripped[1:]
+    if stripped.endswith('|'):
+        stripped = stripped[:-1]
+    return [cell.strip() for cell in stripped.split('|')]
+
+
+def _render_markdown_html(md_text: str) -> str:
+    """Lightweight, stdlib-only Markdown to safe HTML renderer for ticket files."""
+    lines = md_text.replace('\r\n', '\n').replace('\r', '\n').split('\n')
+    n = len(lines)
+    idx = 0
+    parts: list[str] = []
+
+    # Leading ticket header `Key: Value` lines before first blank line or heading.
+    header_rows: list[tuple[str, str]] = []
+    while idx < n:
+        line = lines[idx]
+        if not line.strip() or line.startswith('#'):
+            break
+        m = _HEADER_RE.match(line)
+        if not m:
+            break
+        header_rows.append((m.group(1), m.group(2)))
+        idx += 1
+    if header_rows:
+        items = ''.join(
+            f'<dt>{escape(k, quote=True)}</dt><dd>{escape(v, quote=True)}</dd>'
+            for k, v in header_rows
+        )
+        parts.append(f'<dl class="ticket-meta">{items}</dl>')
+
+    while idx < n:
+        line = lines[idx]
+        if not line.strip():
+            idx += 1
+            continue
+
+        fence_match = _FENCE_RE.match(line)
+        if fence_match:
+            fence_len = len(fence_match.group(1))
+            close_re = re.compile(rf'^\s*`{{{fence_len},}}\s*$')
+            idx += 1
+            code_lines: list[str] = []
+            while idx < n and not close_re.match(lines[idx]):
+                code_lines.append(lines[idx])
+                idx += 1
+            if idx < n:
+                idx += 1
+            code_body = escape('\n'.join(code_lines), quote=True)
+            parts.append(f'<pre><code>{code_body}</code></pre>')
+            continue
+
+        heading_match = _HEADING_RE.match(line)
+        if heading_match:
+            level = len(heading_match.group(1))
+            parts.append(f'<h{level}>{_render_inline_markdown(heading_match.group(2).strip())}</h{level}>')
+            idx += 1
+            continue
+
+        if _HR_RE.match(line):
+            parts.append('<hr>')
+            idx += 1
+            continue
+
+        if line.lstrip().startswith('>'):
+            quote_lines: list[str] = []
+            while idx < n and lines[idx].lstrip().startswith('>'):
+                quote_lines.append(re.sub(r'^\s*>\s?', '', lines[idx]))
+                idx += 1
+            rendered_quote = '<br>'.join(_render_inline_markdown(q) for q in quote_lines)
+            parts.append(f'<blockquote><p>{rendered_quote}</p></blockquote>')
+            continue
+
+        if _is_table_start(lines, idx):
+            headers = _split_table_row(lines[idx])
+            idx += 2
+            body_rows: list[list[str]] = []
+            while idx < n and lines[idx].strip() and '|' in lines[idx]:
+                body_rows.append(_split_table_row(lines[idx]))
+                idx += 1
+            thead = ''.join(f'<th>{_render_inline_markdown(cell)}</th>' for cell in headers)
+            tbody = ''.join(
+                '<tr>' + ''.join(f'<td>{_render_inline_markdown(cell)}</td>' for cell in row) + '</tr>'
+                for row in body_rows
+            )
+            parts.append(f'<table><thead><tr>{thead}</tr></thead><tbody>{tbody}</tbody></table>')
+            continue
+
+        if _UL_RE.match(line):
+            items_html: list[str] = []
+            while idx < n:
+                um = _UL_RE.match(lines[idx])
+                if not um:
+                    break
+                items_html.append(f'<li>{_render_inline_markdown(um.group(1))}</li>')
+                idx += 1
+            parts.append('<ul>' + ''.join(items_html) + '</ul>')
+            continue
+
+        if _OL_RE.match(line):
+            items_html = []
+            while idx < n:
+                om = _OL_RE.match(lines[idx])
+                if not om:
+                    break
+                items_html.append(f'<li>{_render_inline_markdown(om.group(1))}</li>')
+                idx += 1
+            parts.append('<ol>' + ''.join(items_html) + '</ol>')
+            continue
+
+        para_lines: list[str] = []
+        while idx < n and lines[idx].strip():
+            cur = lines[idx]
+            if (
+                _FENCE_RE.match(cur)
+                or _HEADING_RE.match(cur)
+                or _HR_RE.match(cur)
+                or cur.lstrip().startswith('>')
+                or _is_table_start(lines, idx)
+                or _UL_RE.match(cur)
+                or _OL_RE.match(cur)
+            ):
+                break
+            para_lines.append(_render_inline_markdown(cur))
+            idx += 1
+        parts.append('<p>' + '\n'.join(para_lines) + '</p>')
+
+    return '\n'.join(parts)
+
+
+_TICKET_PAGE_TEMPLATE = """<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title} · board</title>
+<style>
+:root {{
+  --bg: #f6f7f9; --fg: #1d2330; --muted: #667085; --card: #ffffff; --line: #dde1e8;
+  --green: #1a7f4b; --red: #c0342b; --amber: #b7791f; --blue: #2b6cb0; --on-color: #ffffff;
+}}
+@media (prefers-color-scheme: dark) {{
+  :root {{
+    --bg: #12151b; --fg: #e6e9ef; --muted: #98a2b3; --card: #1b2029; --line: #2c3340;
+    --green: #3fb27f; --red: #e5584d; --amber: #e0a43a; --blue: #63a4e8; --on-color: #0e1116;
+  }}
+}}
+* {{ box-sizing: border-box; }}
+body {{ margin: 0; background: var(--bg); color: var(--fg);
+  font: 15px/1.65 system-ui, -apple-system, "Segoe UI", "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", "Noto Sans CJK TC", sans-serif; }}
+header.ticket-path {{ padding: 10px 24px; border-bottom: 1px solid var(--line); background: var(--card);
+  color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px;
+  word-break: break-all; }}
+main {{ max-width: 900px; margin: 0 auto; padding: 24px 24px 48px; }}
+article.md {{ background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 24px 28px; }}
+.ticket-meta {{ display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 0 0 20px; padding: 12px 14px;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }}
+.ticket-meta dt {{ font-weight: 700; color: var(--muted); }}
+.ticket-meta dd {{ margin: 0; overflow-wrap: anywhere; }}
+h1, h2, h3, h4 {{ margin: 22px 0 10px; line-height: 1.35; }}
+h1 {{ font-size: 22px; margin-top: 0; padding-bottom: 8px; border-bottom: 1px solid var(--line); }}
+h2 {{ font-size: 18px; padding-bottom: 4px; border-bottom: 1px solid var(--line); }}
+h3 {{ font-size: 16px; }}
+h4 {{ font-size: 15px; }}
+p {{ margin: 10px 0; overflow-wrap: anywhere; }}
+ul, ol {{ margin: 10px 0; padding-left: 24px; }}
+li {{ margin: 4px 0; overflow-wrap: anywhere; }}
+blockquote {{ margin: 12px 0; padding: 6px 14px; border-left: 3px solid var(--blue);
+  background: var(--bg); color: var(--muted); border-radius: 0 6px 6px 0; }}
+blockquote p {{ margin: 0; }}
+code {{ font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9em;
+  background: var(--bg); padding: 1px 5px; border-radius: 4px; border: 1px solid var(--line); }}
+pre {{ margin: 12px 0; padding: 12px 14px; background: var(--bg); border: 1px solid var(--line);
+  border-radius: 8px; overflow-x: auto; line-height: 1.45; }}
+pre code {{ background: none; padding: 0; border: 0; font-size: 13px; }}
+table {{ width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 14px; }}
+th, td {{ text-align: left; padding: 6px 10px; border: 1px solid var(--line); vertical-align: top; word-break: break-word; }}
+th {{ background: var(--bg); color: var(--muted); font-weight: 600; }}
+hr {{ border: 0; border-top: 1px solid var(--line); margin: 20px 0; }}
+a {{ color: var(--blue); text-decoration: none; }}
+a:hover {{ text-decoration: underline; }}
+</style>
+</head>
+<body>
+<header class="ticket-path">{rel_path}</header>
+<main><article class="md">{body}</article></main>
+</body>
+</html>
+"""
+
+
+def _render_ticket_page(rel_path: str, md_text: str) -> str:
+    return _TICKET_PAGE_TEMPLATE.format(
+        title=escape(Path(rel_path).name, quote=True),
+        rel_path=escape(rel_path, quote=True),
+        body=_render_markdown_html(md_text),
+    )
+
+
 def register_board(state_dir: Path, record: dict) -> None:
     """Publish only a complete record; readers never see a partial JSON file."""
     state_dir.mkdir(parents=True, exist_ok=True)
@@ -1070,6 +1361,21 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self._send(200, json.dumps(payload, ensure_ascii=False).encode(),
                            'application/json; charset=utf-8')
+        elif path == '/ticket':
+            query = self.path.split('?', 1)[1] if '?' in self.path else ''
+            ticket = (parse_qs(query).get('ticket') or [''])[0]
+            try:
+                ticket_file = _resolve_ticket_file(board_model.REPO, ticket)
+            except ValueError:
+                self._send(400, b'invalid ticket path', 'text/plain; charset=utf-8')
+            else:
+                if not ticket_file.is_file():
+                    self._send(404, b'not found', 'text/plain; charset=utf-8')
+                else:
+                    rel_path = ticket_file.relative_to(board_model.REPO.resolve()).as_posix()
+                    md_text = ticket_file.read_text(encoding='utf-8', errors='replace')
+                    page = _render_ticket_page(rel_path, md_text)
+                    self._send(200, page.encode('utf-8'), 'text/html; charset=utf-8')
         elif path == '/boards.json':
             own = self.server.board_record
             state_dir = self.server.board_state_dir
