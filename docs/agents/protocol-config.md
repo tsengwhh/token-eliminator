@@ -29,6 +29,7 @@
 | 鍵 | 誰讀它 | 意思 | 本 repo 的預設 |
 |---|---|---|---|
 | `push_agent_weights` | `agent_pick.py` | PUSH 預設 agent 權重；支援 claude、codex、agy，值為正整數；無效設定整份退回預設。票頭指定優先，driver 的 implement 先繼承同票上一棒，否則按最近 20 棒的赤字 × 剩餘額度加權選；額度未知仍可派 | `{"codex": 8, "claude": 2}` |
+| `claude_implement_model` | `push_one.sh` | Claude 實作棒的預設模型覆寫；接受 `sonnet`／`opus`／`haiku`／`fable` 或 `claude-*`。優先順序：`--model` → 票頭 `Model:` → 此鍵 → 原有預設；不影響其他階段或 agent。非法值或讀取失敗會拒絕派工 | 留空／未設走原預設：`L0/L1` 為 `claude-haiku-5-5`，其餘 `sonnet` |
 | `agy_fallback_model` | `agent_pick.py`、`push_driver.py` | agy Gemini 額度不足時 implement 棒使用的第三方池模型；空字串關閉。review、裁決端與票頭指定 Model 的棒不啟用。 | `"claude-sonnet-5-5-medium"` |
 | `review_agent_weights` | `agent_pick.py` | `review` 階段專用的 agent 權重（格式與驗證同 `push_agent_weights`）；空物件 `{}` 代表沿用 `push_agent_weights` | `{}` |
 | `review_cross_agent` | `agent_pick.py` | 布林值。`review` 選派時是否軟排除實作端 agent（其他家皆不可用時仍會退回實作端，不因此卡票） | `true` |
@@ -55,9 +56,9 @@
 | `queue_stall_seconds` | `push_driver.py` | 整條 queue 有 `ready-for-agent`（`Owner: push`）待派票且無在飛棒時，連續零進展超過幾秒後透過 `notify.sh` 主動告警（`issues/609`）；設 `<= 0` 停用 | `1800` |
 | `queue_stall_cooldown_seconds` | `push_driver.py` | `push_driver` 全域 queue 停滯通知的冷卻秒數，避免連續洗版（`issues/609`） | `3600` |
 
-`domain_doc_note`、`max_concurrent`、`worktree_links`、`premerge_fast_checks`、`trunk_flake_rerun`、`push_pytest_addopts` 這六個鍵只有 shell 端會讀，
+`domain_doc_note`、`max_concurrent`、`worktree_links`、`premerge_fast_checks`、`trunk_flake_rerun`、`push_pytest_addopts`、`claude_implement_model` 這七個鍵只有 shell 端會讀，
 讀法是 `protocol_config.py get <key>`。shell 介面只能用鍵名查詢，程式裡沒有預設值可以讓這個守衛拿來比對，
-所以這六列刻意只檢查鍵名，不加 Python 預設值的標記。
+所以這七列刻意只檢查鍵名，不加 Python 預設值的標記。
 
 **設了 `verify_prefilter_words` 的 repo，會失去 `pipeline_guard.sh` 的便宜前置過濾。**
 那支 shell 不會去 parse JSON，因為那等於多一份解析器，而它存在的理由正是避免 spawn python。

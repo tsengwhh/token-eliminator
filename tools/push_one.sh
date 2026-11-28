@@ -429,6 +429,20 @@ if [ "$STAGE" = 'implement' ] && [ -z "$MODEL" ]; then
             *) die "票頭 Model: 不認得，收到：$HEADER_MODEL（票頭只接受 claude- 開頭的完整模型名稱，例如 claude-haiku-5-5）" ;;
         esac
     fi
+    # `issues/624`: consumer configuration overrides only the implicit Claude
+    # implement default; explicit CLI and committed header models still win.
+    if [ "$AGENT" = 'claude' ] && [ -z "$HEADER_MODEL" ]; then
+        if ! CONFIGURED_CLAUDE_IMPLEMENT_MODEL="$("$PY" "$PROTOCOL_CORE_ROOT/tools/lib/protocol_config.py" get claude_implement_model)"; then
+            die 'protocol 設定檔無法讀取 claude_implement_model。'
+        fi
+        if [ -n "$CONFIGURED_CLAUDE_IMPLEMENT_MODEL" ]; then
+            case "$CONFIGURED_CLAUDE_IMPLEMENT_MODEL" in
+                sonnet|opus|haiku|fable|claude-*) ;;
+                *) die "不認得的 claude_implement_model 值，收到：$CONFIGURED_CLAUDE_IMPLEMENT_MODEL（認得的別名是 sonnet／opus／haiku／fable，或 claude- 開頭的完整模型名稱）" ;;
+            esac
+            DEFAULT_MODEL="$CONFIGURED_CLAUDE_IMPLEMENT_MODEL"
+        fi
+    fi
 fi
 # `session-workflow/issues/260`: `--model` / `--effort` are validated per agent.
 # codex takes any non-claude name as `-m` and `--effort` as a `-c` override;
