@@ -46,6 +46,7 @@ tools/decider_select.py
 tools/decider_turn.sh
 tools/remote_chat.py
 tools/remote_chat_turn.sh
+tools/remote_revert.sh
 tools/land.sh
 tools/claim_ticket.sh
 tools/internal/inbox_scan.py

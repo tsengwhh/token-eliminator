@@ -24,7 +24,7 @@ description: 遠端（Telegram）對話 turn 用：判斷意圖、確認寫入�
 | 開票 `/open` | 讀 [open-ticket](../open-ticket/SKILL.md)，規格不齊先回問；規格齊了才給 ready-for-agent，否則 needs-triage |
 | 裁示 `/rule <票號>` | 依下節處理；需要裁決流程時讀 [decide](../decide/SKILL.md) |
 | 狀態 `/status` | 執行 `./.protocol/tools/board.py` 並摘要 |
-| trunk 紅燈／自動鏈卡住 | 先跑 `./.protocol/tools/trunk_red_report.py` 查 culprit 與 `red_handler`；若無票接手（或 `dl-red` 卡在異常 agent），主動提議依 [open-ticket](../open-ticket/SKILL.md) 與 [trunk-red](../trunk-red/SKILL.md) 開一張 `Status: ready-for-agent / Owner: push / Stage: implement`、票頭帶 `Red: <culprit 前 7 碼>` 並指名健康 `Agent:`（例如 `claude`）的修紅或 revert 票；待使用者同意後建票、認領並 commit，由 `remote_chat` 經 `land.sh` 落地交給 `push_driver` |
+| trunk 紅燈／自動鏈卡住 | 先跑 `./.protocol/tools/trunk_red_report.py` 查 culprit 與 `red_handler`；若無票接手（或 `dl-red` 卡在異常 agent），主動提議依 [open-ticket](../open-ticket/SKILL.md) 與 [trunk-red](../trunk-red/SKILL.md) 開一張 `Status: ready-for-agent / Owner: push / Stage: implement`、票頭帶 `Red: <culprit 前 7 碼>` 並指名健康 `Agent:`（例如 `claude`）的修紅或 revert 票；待使用者同意後建票、認領並 commit，由 `remote_chat` 經 `land.sh` 落地交給 `push_driver`。若 PUSH 鏈受損或使用者要求立即退回 culprit，可走逃生門：先確認 culprit 在 `verified..master` 區間內，向使用者明示 `<sha>` 與 commit 主旨並取得明確確認（回 Y），再執行 `./.protocol/tools/remote_revert.sh <sha>` 並用 `notify.sh` 回報結果；失敗（衝突、merge commit、整合紅）就照實回報，不手動改碼 |
 | 啟停指定常駐服務 | 允許透過 `./.protocol/tools/services.sh start\|stop <service>` 操作 `push_driver`、`trunk_verify`、`decider_loop`、`import_issues`、`board_serve`；每次用單一簡單指令，啟停不得帶任何旗標（含 `--all`）、殼層串接或替換字元，且須明列至少一個白名單服務（不得無參數整組啟停、不得操作 `telegram` 或 `remote_chat`）；執行前須經使用者明示確認，執行後以 `services.sh status <service>` 驗證並用 `notify.sh` 回報 |
 | 超出範圍：派棒、整合、關票、改程式碼 | 回覆該怎麼做，不執行；要改碼就回覆「這要開票」 |
 
