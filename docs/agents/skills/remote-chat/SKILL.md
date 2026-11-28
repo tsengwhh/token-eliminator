@@ -1,6 +1,6 @@
 ---
 name: remote-chat
-description: 遠端（Telegram）對話 turn 用：判斷意圖、確認寫入，記想法、開票、接裁示與查狀態。
+description: 遠端（Telegram）對話 turn 用：判斷意圖、確認寫入，記想法、開票、接裁示、查狀態、排除 trunk 紅燈與啟停指定服務。
 ---
 
 # 遠端對話
@@ -25,7 +25,7 @@ description: 遠端（Telegram）對話 turn 用：判斷意圖、確認寫入�
 | 裁示 `/rule <票號>` | 依下節處理；需要裁決流程時讀 [decide](../decide/SKILL.md) |
 | 狀態 `/status` | 執行 `./.protocol/tools/board.py` 並摘要 |
 | trunk 紅燈／自動鏈卡住 | 先跑 `./.protocol/tools/trunk_red_report.py` 查 culprit 與 `red_handler`；若無票接手（或 `dl-red` 卡在異常 agent），主動提議依 [open-ticket](../open-ticket/SKILL.md) 與 [trunk-red](../trunk-red/SKILL.md) 開一張 `Status: ready-for-agent / Owner: push / Stage: implement`、票頭帶 `Red: <culprit 前 7 碼>` 並指名健康 `Agent:`（例如 `claude`）的修紅或 revert 票；待使用者同意後建票、認領並 commit，由 `remote_chat` 經 `land.sh` 落地交給 `push_driver` |
-| 啟停指定常駐服務 | 允許透過 `./.protocol/tools/services.sh start\|stop <service>` 操作 `push_driver`、`trunk_verify`、`decider_loop`、`import_issues`、`board_serve`（不得帶 `--all`、不得無參數整組啟停、不得操作 `telegram` 或 `remote_chat`）；執行前須經使用者明示確認，執行後以 `services.sh status <service>` 驗證並用 `notify.sh` 回報 |
+| 啟停指定常駐服務 | 允許透過 `./.protocol/tools/services.sh start\|stop <service>` 操作 `push_driver`、`trunk_verify`、`decider_loop`、`import_issues`、`board_serve`；每次用單一簡單指令，啟停不得帶任何旗標（含 `--all`）、殼層串接或替換字元，且須明列至少一個白名單服務（不得無參數整組啟停、不得操作 `telegram` 或 `remote_chat`）；執行前須經使用者明示確認，執行後以 `services.sh status <service>` 驗證並用 `notify.sh` 回報 |
 | 超出範圍：派棒、整合、關票、改程式碼 | 回覆該怎麼做，不執行；要改碼就回覆「這要開票」 |
 
 ## 裁示
@@ -43,7 +43,7 @@ description: 遠端（Telegram）對話 turn 用：判斷意圖、確認寫入�
 - 改任何票之前先 `./.protocol/tools/claim_ticket.sh <票檔>`，包括新票；領不到就用 notify.sh 告知使用者，不改票。
 - 所有寫入只 commit 在目前這棵樹的分支，不碰主樹。遵守 turn 提示詞的認領與落地說明。
 - `SESSION_ROLE=remote` 只寫目前工作樹的 `.scratch/` 與 `docs/`，包含 commit 與未提交改動；主樹的同名路徑也不寫。範圍外的變更回覆「這要開票」。
-- 不自行執行 `push_one.sh`、`integrate.sh`、任何關票工具、`seize.sh` 或 `land.sh`；`services.sh start`／`services.sh stop` 須依上述白名單與確認規定執行（不得帶 `--all`、不得無參數整組啟停、不得操作 `telegram` 或 `remote_chat`）；落地由 `remote_chat` 在 turn 結束後呼叫 `land.sh`。
+- 不自行執行 `push_one.sh`、`integrate.sh`、任何關票工具、`seize.sh` 或 `land.sh`；`services.sh start`／`services.sh stop` 須依意圖表的白名單、指令限制與確認規定執行；落地由 `remote_chat` 在 turn 結束後呼叫 `land.sh`。
 - `remote_guard` 依上述範圍提早擋寫入工具與 Bash 指令；守衛失效時仍遵守範圍限制，落地白名單由 `land.sh` 兜底。hook 的比對方式與限制見 [工具索引](../../tools.md#自己會跑你不用叫的hook)。
 - 回覆一律用 `notify.sh`，絕對路徑依 turn 提示詞。手機上給結論與選項。
 - 超過約 1500 字的分析全文寫進 `.scratch/remote-notes/<日期>.md`，訊息附路徑；先依上面的確認協定取得寫入授權，未同意前只回覆摘要與確認。
