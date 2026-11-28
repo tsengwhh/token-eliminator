@@ -1060,8 +1060,8 @@ _FENCE_RE = re.compile(r'^\s*(`{3,})\s*(.*)$')
 _FENCE_LANG_ALLOW_RE = re.compile(r'[^A-Za-z0-9_+-]')
 _HEADING_RE = re.compile(r'^(#{1,4})\s+(.*)$')
 _HR_RE = re.compile(r'^\s*(?:-{3,}|\*{3,})\s*$')
-_UL_RE = re.compile(r'^\s*[-*]\s+(.*)$')
-_OL_RE = re.compile(r'^\s*\d+\.\s+(.*)$')
+_UL_RE = re.compile(r'^(\s*)[-*]\s+(.*)$')
+_OL_RE = re.compile(r'^(\s*)(\d+)\.\s+(.*)$')
 _TABLE_SEP_RE = re.compile(r'^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$')
 _TABLE_SEP_SINGLE_RE = re.compile(r'^\s*\|\s*:?-{3,}:?\s*\|\s*$')
 _INLINE_CODE_RE = re.compile(r'`([^`]+)`')
@@ -1164,6 +1164,52 @@ def _classify_h2(heading_text: str) -> str:
     if 'resolution' in lower or 'close' in lower:
         return 'sec-close'
     return 'sec-default'
+
+
+def _match_list_item(line: str) -> tuple[int, str, int | None, str] | None:
+    um = _UL_RE.match(line)
+    if um:
+        return (len(um.group(1).expandtabs(4)), 'ul', None, um.group(2))
+    om = _OL_RE.match(line)
+    if om:
+        return (len(om.group(1).expandtabs(4)), 'ol', int(om.group(2)), om.group(3))
+    return None
+
+
+def _render_list_block(lines: list[str], idx: int) -> tuple[str, int]:
+    n = len(lines)
+    first = _match_list_item(lines[idx])
+    assert first is not None
+    base_indent, list_tag, start_num, _ = first
+    items_html: list[str] = []
+    while idx < n:
+        m = _match_list_item(lines[idx])
+        if not m:
+            break
+        indent, tag, _num, text = m
+        if indent < base_indent:
+            break
+        if indent == base_indent and tag != list_tag:
+            break
+        if indent > base_indent:
+            break
+        item_parts = [_render_inline_markdown(text)]
+        idx += 1
+        while idx < n:
+            sub = _match_list_item(lines[idx])
+            if sub is None:
+                break
+            sub_indent = sub[0]
+            if sub_indent > base_indent:
+                sub_html, idx = _render_list_block(lines, idx)
+                item_parts.append(sub_html)
+            else:
+                break
+        items_html.append('<li>' + ''.join(item_parts) + '</li>')
+    if list_tag == 'ol':
+        open_tag = f'<ol start="{start_num}">' if start_num != 1 else '<ol>'
+        return open_tag + ''.join(items_html) + '</ol>', idx
+    return '<ul>' + ''.join(items_html) + '</ul>', idx
 
 
 def _render_markdown_parts(md_text: str) -> tuple[str, list[tuple[str, str, str]], dict[str, str]]:
@@ -1287,26 +1333,9 @@ def _render_markdown_parts(md_text: str) -> tuple[str, list[tuple[str, str, str]
             parts.append(f'<table><thead><tr>{thead}</tr></thead><tbody>{tbody}</tbody></table>')
             continue
 
-        if _UL_RE.match(line):
-            items_html: list[str] = []
-            while idx < n:
-                um = _UL_RE.match(lines[idx])
-                if not um:
-                    break
-                items_html.append(f'<li>{_render_inline_markdown(um.group(1))}</li>')
-                idx += 1
-            parts.append('<ul>' + ''.join(items_html) + '</ul>')
-            continue
-
-        if _OL_RE.match(line):
-            items_html = []
-            while idx < n:
-                om = _OL_RE.match(lines[idx])
-                if not om:
-                    break
-                items_html.append(f'<li>{_render_inline_markdown(om.group(1))}</li>')
-                idx += 1
-            parts.append('<ol>' + ''.join(items_html) + '</ol>')
+        if _match_list_item(line) is not None:
+            list_html, idx = _render_list_block(lines, idx)
+            parts.append(list_html)
             continue
 
         para_lines: list[str] = []
@@ -1427,6 +1456,7 @@ h3 {{ font-size: 15.5px; }}
 h4 {{ font-size: 14.5px; }}
 p {{ margin: 10px 0; overflow-wrap: anywhere; }}
 ul, ol {{ margin: 10px 0; padding-left: 24px; }}
+li > ul, li > ol {{ margin: 4px 0; }}
 li {{ margin: 4px 0; overflow-wrap: anywhere; }}
 blockquote {{ margin: 12px 0; padding: 8px 14px; border-left: 4px solid var(--quote-bar);
   background: var(--quote-bg); color: var(--quote-fg); border-radius: 0 6px 6px 0; }}
