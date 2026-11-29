@@ -44,6 +44,7 @@ CORE = core_root()
 
 import agy_quota  # noqa: E402
 import board_model  # noqa: E402
+import board_registry  # noqa: E402
 import claude_quota  # noqa: E402
 import codex_quota  # noqa: E402
 import unmerged_work  # noqa: E402
@@ -1680,23 +1681,7 @@ def unregister_board(state_dir: Path) -> None:
 
 
 def discover_boards(state_dir: Path) -> list[dict]:
-    boards = []
-    for path in state_dir.parent.glob('claude-services-*/board.json'):
-        try:
-            record = json.loads(path.read_text())
-            if not isinstance(record, dict) or not all(isinstance(record.get(k), str) for k in ('repo', 'name', 'url')):
-                continue
-            pid = record.get('pid')
-            if type(pid) is not int or pid <= 0:
-                continue
-            try:
-                os.kill(pid, 0)
-            except PermissionError:
-                pass  # The process exists, but belongs to another user.
-            boards.append(record)
-        except (OSError, ValueError):
-            continue
-    return sorted(boards, key=lambda b: b['name'])
+    return board_registry.discover_boards(state_dir.parent)
 
 
 class Handler(BaseHTTPRequestHandler):

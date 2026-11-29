@@ -25,7 +25,9 @@ tools/hooks/agy_hook_adapter.py
 tools/agy_quota.py
 tools/auto_reinstall.sh
 tools/board.py
+tools/board_hub.py
 tools/lib/board_model.py
+tools/lib/board_registry.py
 tools/lib/legs_tsv.py
 tools/board_serve.py
 tools/check_queue.py

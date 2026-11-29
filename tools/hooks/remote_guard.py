@@ -26,7 +26,7 @@ BASH_DENIED = (
     'seize.sh', 'land.sh',
 )
 REMOTE_ALLOWED_SERVICES = frozenset({
-    'push_driver', 'trunk_verify', 'decider_loop', 'import_issues', 'board_serve',
+    'push_driver', 'trunk_verify', 'decider_loop', 'import_issues', 'board_serve', 'board_hub',
 })
 _SHELL_CHAIN_TOKENS = (';', '&&', '||', '|', '\n', '`', '$(')
 

@@ -21,9 +21,9 @@ if [ "${1:-}" = --all ]; then MANAGE_ALL=1; shift; fi
 ACTION="${1:-}"
 case "$ACTION" in start|stop|status) ;; *) echo '用法：./.protocol/tools/services.sh [--all] start|stop|status [<service>...]' >&2; exit 2 ;; esac
 shift
-GLOBAL_SERVICES=(telegram)
+GLOBAL_SERVICES=(telegram board_hub)
 REPO_SERVICES=(push_driver trunk_verify board_serve remote_chat decider_loop import_issues)
-ALL_SERVICES=(push_driver trunk_verify board_serve telegram remote_chat decider_loop import_issues)
+ALL_SERVICES=(push_driver trunk_verify board_serve board_hub telegram remote_chat decider_loop import_issues)
 for ARG in "$@"; do
     case " ${ALL_SERVICES[*]} " in *" $ARG "*) ;; *)
         echo "不認得的服務：$ARG；可用：${ALL_SERVICES[*]}" >&2; exit 2 ;;
@@ -111,9 +111,13 @@ running() {
     fi
     owned
 }
-# The dashboard URL board_serve printed after its latest start marker (empty when none yet).
+# The dashboard URL service $1 printed after its latest start marker (empty when none yet).
 board_url() {
-    awk '/^== services\.sh start /{url=""; next} /^dashboard: /{url=$2} END{print url}' "$STATE/$NAME.log" 2>/dev/null || true
+    awk '/^== services\.sh start /{url=""; next} /^dashboard: /{url=$2} END{print url}' "$STATE/$1.log" 2>/dev/null || true
+}
+# Services whose start/status lines carry the URL they printed.
+prints_url() {
+    case "$1" in board_serve|board_hub) return 0 ;; *) return 1 ;; esac
 }
 # Check the entire repo even when only one service was selected.
 if [ "$ACTION" = start ]; then
@@ -146,6 +150,10 @@ for NAME in "${SELECTED[@]}"; do
             # Each repo gets a fixed 10-port block (8800-9799) derived from its scope; if it is busy,
             # board_serve itself probes upward through the block (PORT_ATTEMPTS = 10).
             CMD=(flock -n "$LOCK" "$PY" "$TOOLS/board_serve.py" --port "$BOARD_PORT" --state-dir "$STATE" --for "$DURATION") ;;
+        board_hub)
+            # One per machine, not per repo: the lock has no scope and the port is fixed (issues/649).
+            LOCK="$RUNTIME/claude-board-hub.lock"
+            CMD=(flock -n "$LOCK" "$PY" "$TOOLS/board_hub.py" --port 8765 --for "$DURATION") ;;
         telegram)
             LOCK="$RUNTIME/claude-telegram-watch.lock"
             CMD=("$TOOLS/telegram_watch.sh" --follow)
@@ -166,7 +174,7 @@ for NAME in "${SELECTED[@]}"; do
             if [ "$ENABLED" = 0 ]; then echo "$NAME 停用"; continue; fi
             if running; then
                 URL=''
-                [ "$NAME" != board_serve ] || URL="$(board_url)"
+                ! prints_url "$NAME" || URL="$(board_url "$NAME")"
                 echo "$NAME 已在跑${URL:+ $URL}"
                 continue
             fi
@@ -185,18 +193,18 @@ for NAME in "${SELECTED[@]}"; do
                 sleep .02
             done
             URL=''
-            if [ "$NAME" = board_serve ]; then
-                # The URL appears only after board_serve binds a port; wait up to 3 s for it.
+            if prints_url "$NAME"; then
+                # The URL appears only after the service binds a port; wait up to 3 s for it.
                 for ((i=0; i<60; i++)); do
-                    URL="$(board_url)"
+                    URL="$(board_url "$NAME")"
                     [ -z "$URL" ] || break
                     start_ticks "$PID" >/dev/null || break
                     sleep .05
                 done
             fi
             echo "$NAME 已啟動 pid=$PID${URL:+ $URL}"
-            if [ "$NAME" = board_serve ] && [ -z "$URL" ]; then
-                echo "  網址還沒出來：./.protocol/tools/services.sh status board_serve"
+            if prints_url "$NAME" && [ -z "$URL" ]; then
+                echo "  網址還沒出來：./.protocol/tools/services.sh status $NAME"
             fi ;;
         status)
             LAST="$(awk '/^== services\.sh start /{last=""; next} {last=$0} END{print last}' "$STATE/$NAME.log" 2>/dev/null || true)"
@@ -208,8 +216,8 @@ for NAME in "${SELECTED[@]}"; do
             else LABEL=沒在跑; RESULT=1
             fi
             URL=''
-            if [ "$NAME" = board_serve ]; then
-                URL="$(board_url)"
+            if prints_url "$NAME"; then
+                URL="$(board_url "$NAME")"
             fi
             echo "$NAME $LABEL pid=$PID${URL:+ $URL} log=$LAST" ;;
         stop)
