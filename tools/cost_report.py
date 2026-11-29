@@ -360,7 +360,7 @@ def build_report(
 def _fmt_usd(val: float | None) -> str:
     if val is None:
         return '-'
-    return f'${val:.4f}'
+    return f'${val:.2f}'
 
 
 def format_text(report: dict[str, object]) -> str:

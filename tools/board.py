@@ -650,15 +650,15 @@ def render_stats(named: dict[str, list[int]], unnamed: dict[str, int],
         total_cost = sum(sample.cost for sample in push_costs)
         exhausted = sum(sample.reason == 'budget_exhausted' for sample in push_costs)
         lines += ['', f'  PUSH 執行成本（{len(push_costs)} 次；下界）',
-                   f'    總額       ${total_cost:.4f}',
-                   f'    中位數     ${statistics.median(sample.cost for sample in push_costs):.4f}',
+                   f'    總額       ${total_cost:.2f}',
+                   f'    中位數     ${statistics.median(sample.cost for sample in push_costs):.2f}',
                    f'    撞到預算上限 {exhausted} 次',
                    '    此段與 Protocol Overhead Ratio 不可比（不同單位、不同分母）']
     if decider_costs:
         decider_total = sum(sample.cost for sample in decider_costs)
         lines += ['', f'  裁決端執行成本（{len(decider_costs)} 次；下界）',
-                   f'    總額       ${decider_total:.4f}',
-                   f'    中位數     ${statistics.median(sample.cost for sample in decider_costs):.4f}']
+                   f'    總額       ${decider_total:.2f}',
+                   f'    中位數     ${statistics.median(sample.cost for sample in decider_costs):.2f}']
     legs_push_costs = push_legs_cost_samples()
     if legs_push_costs or decider_costs:
         # PUSH side reads `legs.tsv`, not `push_costs` (tmpfs) -- the two
@@ -685,14 +685,14 @@ def render_stats(named: dict[str, list[int]], unnamed: dict[str, int],
         # not "$0" -- whether that's because `legs.tsv` has no PUSH line in
         # this window, or every PUSH line here is a codex leg whose
         # `total_cost_usd` is the named unknown `?` (`CLAUDE.md`).
-        push_line = (f'    PUSH 棒     ${push_total:.4f}' if legs_push_costs
+        push_line = (f'    PUSH 棒     ${push_total:.2f}' if legs_push_costs
                      else '    PUSH 棒     尚未記錄')
-        decider_line = (f'    裁決端       ${decider_total:.4f}' if decider_costs
+        decider_line = (f'    裁決端       ${decider_total:.2f}' if decider_costs
                          else '    裁決端       尚未記錄')
         lines += ['', '  協定總成本（PUSH + 裁決端，legs.tsv 同一個檔案、同一個時間窗；下界）',
                    push_line,
                    decider_line,
-                   f'    合計         ${push_total + decider_total:.4f}']
+                   f'    合計         ${push_total + decider_total:.2f}']
     token_runs = push_token_runs()
     if token_runs:
         lines += ['', f'  PUSH token 使用（{token_runs} 次；Codex token 單位）',

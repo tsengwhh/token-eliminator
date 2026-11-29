@@ -713,7 +713,7 @@ function formatReplayEvent(ev) {
   const details = [
     ev.agent || '',
     ev.model || '',
-    ev.wall ? ev.wall + 's' : '',
+    ev.wall ? (Number.isNaN(Number(ev.wall)) ? ev.wall : Math.round(Number(ev.wall))) + 's' : '',
     ev.exit !== '' && ev.exit !== undefined && ev.exit !== null ? 'exit=' + ev.exit : '',
     ev.reason || '',
   ].filter(Boolean);

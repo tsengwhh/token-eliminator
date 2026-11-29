@@ -148,11 +148,12 @@ def measure(path: Path, number: str, start: datetime, stop: datetime) -> dict:
         else:
             sub_cost += cost
         intervals.append((rows[0]['_time'], rows[-1]['_time']))
-    return dict(model=model or 'unknown', main_cost_usd=main if main_known else '?',
-                subagent_cost_usd=sub_cost if sub_known else '?',
-                total_cost_usd=main + sub_cost if main_known and sub_known else '?',
-                main_unattributed_cost_usd=unattributed if unassigned_known else '?',
-                subagents=subagents, wall=union_seconds(intervals))
+    # Stored precision: whole seconds, USD rounded to 6 places (strips float noise only).
+    return dict(model=model or 'unknown', main_cost_usd=round(main, 6) if main_known else '?',
+                subagent_cost_usd=round(sub_cost, 6) if sub_known else '?',
+                total_cost_usd=round(main + sub_cost, 6) if main_known and sub_known else '?',
+                main_unattributed_cost_usd=round(unattributed, 6) if unassigned_known else '?',
+                subagents=subagents, wall=round(union_seconds(intervals)))
 
 
 def main(argv: list[str]) -> int:
