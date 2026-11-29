@@ -400,15 +400,20 @@ esac
 # carries into the chain, which is how issues/232's first sample ended up
 # reviewing haiku's work with haiku. An explicit `--model` still wins.
 HEADER_MODEL=''
+# `issues/641`: `Level:` is read once from the committed header for the two
+# stages that pick a model by it (implement and review); only claude uses it.
+LEVEL=''
+if [ "$AGENT" = 'claude' ] && [ -z "$MODEL" ] && { [ "$STAGE" = 'implement' ] || [ "$STAGE" = 'review' ]; }; then
+    LEVEL="$(git -C "$REPO" show "master:$TICKET" 2>/dev/null \
+        | sed -n '/^[[:space:]]*$/q; s/^Level:[[:space:]]*//p' | head -1 \
+        | tr -d '\r' | sed 's/[[:space:]]*$//')"
+fi
 if [ "$STAGE" = 'implement' ] && [ -z "$MODEL" ]; then
     # `session-workflow/issues/290`: `Level:` in the same committed header picks
     # the implement default. L0/L1 are the levels issues/232's haiku trial
     # covered; anything else, or no header at all, keeps sonnet. Only claude
     # reads it -- codex has its own model policy.
     if [ "$AGENT" = 'claude' ]; then
-        LEVEL="$(git -C "$REPO" show "master:$TICKET" 2>/dev/null \
-            | sed -n '/^[[:space:]]*$/q; s/^Level:[[:space:]]*//p' | head -1 \
-            | tr -d '\r' | sed 's/[[:space:]]*$//')"
         case "$(printf '%s' "$LEVEL" | tr '[:lower:]' '[:upper:]')" in
             L0|L1) DEFAULT_MODEL=claude-haiku-5-5 ;;
         esac
@@ -432,7 +437,7 @@ if [ "$STAGE" = 'implement' ] && [ -z "$MODEL" ]; then
     # `issues/624`: consumer configuration overrides only the implicit Claude
     # implement default; explicit CLI and committed header models still win.
     if [ "$AGENT" = 'claude' ] && [ -z "$HEADER_MODEL" ]; then
-        if ! CONFIGURED_CLAUDE_IMPLEMENT_MODEL="$("$PY" "$PROTOCOL_CORE_ROOT/tools/lib/protocol_config.py" get claude_implement_model)"; then
+        if ! CONFIGURED_CLAUDE_IMPLEMENT_MODEL="$("$PY" "$PROTOCOL_CORE_ROOT/tools/lib/protocol_config.py" get claude_implement_model "$LEVEL")"; then
             die 'protocol 設定檔無法讀取 claude_implement_model。'
         fi
         if [ -n "$CONFIGURED_CLAUDE_IMPLEMENT_MODEL" ]; then
@@ -442,6 +447,21 @@ if [ "$STAGE" = 'implement' ] && [ -z "$MODEL" ]; then
             esac
             DEFAULT_MODEL="$CONFIGURED_CLAUDE_IMPLEMENT_MODEL"
         fi
+    fi
+fi
+# `issues/641`: the review leg has its own configurable default, optionally per
+# `Level:`. The header `Model:` deliberately never reaches here (issues/236);
+# `close`/`triage` and other agents keep opus / their own policy.
+if [ "$STAGE" = 'review' ] && [ -z "$MODEL" ] && [ "$AGENT" = 'claude' ]; then
+    if ! CONFIGURED_CLAUDE_REVIEW_MODEL="$("$PY" "$PROTOCOL_CORE_ROOT/tools/lib/protocol_config.py" get claude_review_model "$LEVEL")"; then
+        die 'protocol 設定檔無法讀取 claude_review_model。'
+    fi
+    if [ -n "$CONFIGURED_CLAUDE_REVIEW_MODEL" ]; then
+        case "$CONFIGURED_CLAUDE_REVIEW_MODEL" in
+            sonnet|opus|haiku|fable|claude-*) ;;
+            *) die "不認得的 claude_review_model 值，收到：$CONFIGURED_CLAUDE_REVIEW_MODEL（認得的別名是 sonnet／opus／haiku／fable，或 claude- 開頭的完整模型名稱）" ;;
+        esac
+        DEFAULT_MODEL="$CONFIGURED_CLAUDE_REVIEW_MODEL"
     fi
 fi
 # `session-workflow/issues/260`: `--model` / `--effort` are validated per agent.

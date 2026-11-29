@@ -240,6 +240,32 @@ def _print_lines(value: Any) -> None:
                 print(item)
 
 
+USAGE = 'usage: protocol_config.py {get <key> [<level>]|exemption-regex}'
+
+
+def _print_level_choice(key: str, mapping: dict, level: str) -> int:
+    """Pick the value for `level` out of a per-`Level:` object (`issues/641`).
+
+    Keys are matched case-insensitively; `default` is the fallback. A malformed
+    object is an error, never a silent fall back to the built-in default.
+    Empty / unmatched prints nothing so the caller keeps its own default.
+    """
+    normalised: dict[str, str] = {}
+    for name, val in mapping.items():
+        if not isinstance(name, str) or not name.strip() or not isinstance(val, str):
+            print(f'protocol_config.py: {key} 的 Level 物件每個鍵須為非空字串、每個值須為字串，'
+                  f'收到：{name!r}: {val!r}', file=sys.stderr)
+            return 1
+        normalised[name.strip().upper()] = val.strip()
+    wanted = level.strip().upper()
+    chosen = normalised.get(wanted, '') if wanted else ''
+    if wanted not in normalised:
+        chosen = normalised.get('DEFAULT', '')
+    if chosen:
+        print(chosen)
+    return 0
+
+
 def main(argv: list[str]) -> int:
     """Print an override, or nothing at all.
 
@@ -249,7 +275,7 @@ def main(argv: list[str]) -> int:
     message on stderr rather than being folded into "no override" (`issues/95`).
     """
     if not argv:
-        print(f'usage: protocol_config.py {{get <key>|exemption-regex}}', file=sys.stderr)
+        print(USAGE, file=sys.stderr)
         return 2
     try:
         if argv[0] == 'exemption-regex':
@@ -257,13 +283,20 @@ def main(argv: list[str]) -> int:
             if isinstance(entries, list) and entries:
                 print(exemption_regex(entries))
             return 0
-        if argv[0] == 'get' and len(argv) == 2:
-            _print_lines(_document().get(argv[1]))
+        if argv[0] == 'get' and len(argv) in (2, 3):
+            value = _document().get(argv[1])
+            if isinstance(value, dict):
+                return _print_level_choice(argv[1], value, argv[2] if len(argv) == 3 else '')
+            if len(argv) == 3 and value is not None and not isinstance(value, str):
+                print(f'protocol_config.py: {argv[1]} 必須是字串或 Level 物件，收到：{type(value).__name__}',
+                      file=sys.stderr)
+                return 1
+            _print_lines(value)
             return 0
     except ConfigError as exc:
         print(f'protocol_config.py: {exc}', file=sys.stderr)
         return 1
-    print(f'usage: protocol_config.py {{get <key>|exemption-regex}}', file=sys.stderr)
+    print(USAGE, file=sys.stderr)
     return 2
 
 
