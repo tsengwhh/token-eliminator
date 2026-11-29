@@ -42,6 +42,7 @@ description: 開票——把一件要做的事寫成實作端不必問就能做�
    - 測試寫在哪個檔、每一條斷言什麼（a、b、c…）。測試既有資料型別（dataclass／NamedTuple）時，必須實例化正式型別，禁止用 `SimpleNamespace`／`dict` 假冒真實型別，避免欄位錯誤被假物件掩蓋（`issues/617`、`620`）。
    - **反向突變表**：每一發改什麼、哪一條會紅（見 skill `reverse-mutation`）。純文件可以不要突變，但要寫明。
    - **效能／成本優化票**（結論是「變快了」「變便宜了」）：在驗收條件點名實作端與審票端逐項過 `.protocol/docs/agents/checklists/benchmark-checklist.md`；它不是 skill，不點名就沒有人會讀。
+   - **`Level: L2`／`L3` 或高風險的票**：同樣在驗收條件點名實作端自檢、審票端對照 `.protocol/docs/agents/checklists/l2-l3-quality-checklist.md`；清單裡的精簡／結構建議只能進「只列不擋」，不是新的退回理由。
    - 覆蓋測試檔：只列**這張票自己的**測試檔（與突變）。相關測試不寫進驗收、不要求棒手跑：`integrate.sh` 整合時依同一來源（`related_tests`，即 `ticket_preflight.py` 列的那份）自動跑，印出 `相關測試：N 個檔，M 秒`；實作棒把那一行（或「先跑前 N 個高優先檔，其餘 M 個延後」連同逐行的 `延後：<檔名>`、或沒有需要加跑的那行）貼進 `## Resolution`（審票棒引用它，見 skill `review-ticket`）。只有消費者把 `premerge_related_tests` 設成 `false` 時，才在驗收列出要手跑的相關測試。
 6. **前端視覺的票**：版面或元素開始複雜時，先照 skill `svg-mockup` 畫設計稿、給使用者確認，把路徑寫進 Decision。
 7. **明確不要做的**：實作端會順手做的事，具名寫出來。沒有這一節就還不是 `ready-for-agent`。
