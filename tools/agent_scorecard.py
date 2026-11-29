@@ -96,8 +96,11 @@ def red_culprits(repo: Path, red_history: Path) -> dict[str, list[str]]:
     for msg in (git(repo, 'log', '--all', '--format=%B%x1e') or '').split('\x1e'):
         candidates += [(sha, msg) for sha in re.findall(r'trunk red at ([0-9a-f]{7,40})\b', msg)]
     found: dict[str, list[str]] = {}
+    resolved: dict[str, str] = {}   # one rev-parse per distinct candidate, not per mention
     for c, msg in candidates:
-        full = (git(repo, 'rev-parse', '--verify', '-q', c + '^{commit}') or '').strip()
+        if c not in resolved:
+            resolved[c] = (git(repo, 'rev-parse', '--verify', '-q', c + '^{commit}') or '').strip()
+        full = resolved[c]
         if full:
             found.setdefault(full, []).append(msg)
     return found
@@ -138,13 +141,46 @@ def _implement_run(runs: dict[str, dict], commits_of: dict[str, set[str]]) -> tu
 MODEL_ALIASES = {'sonnet': 'claude-sonnet-5-5', 'opus': 'claude-opus-5-5', 'haiku': 'claude-haiku-5-5'}
 
 
-def _ticket_red(repo: Path, ticket: str, commits: set[str], culprits: dict[str, list[str]]) -> bool:
+@dataclass
+class Ctx:
+    """What the three ticket-based tables share: computed once per `main()`, from git."""
+    commits_of: dict[str, set[str]]
+    culprits: dict[str, list[str]]
+    own_msgs: dict[str, str]   # culprit sha -> its own commit message
+    show_names: dict[str, list[str]] = field(default_factory=dict)   # commit -> files it touched
+
+
+def _own_messages(repo: Path, shas: list[str]) -> dict[str, str]:
+    """Each sha's own commit message, read with one `git log --no-walk` instead of one call per sha."""
+    out: dict[str, str] = {}
+    if not shas:
+        return out
+    log = git(repo, 'log', '--no-walk=unsorted', '--format=%H%x1f%B%x1e', *shas) or ''
+    for rec in log.split('\x1e'):
+        sha, sep, msg = rec.lstrip('\n').partition('\x1f')
+        if sep:
+            out[sha] = msg
+    return out
+
+
+def _load(repo: Path, red_history: Path) -> Ctx:
+    """Compute the shared git-derived inputs once. Looks `run_commits`/`red_culprits` up by module name at call time."""
+    repo = Path(repo)
+    commits_of = run_commits(repo)
+    culprits = red_culprits(repo, red_history)
+    return Ctx(commits_of, culprits, _own_messages(repo, sorted(culprits)))
+
+
+def _ticket_red(repo: Path, ticket: str, commits: set[str], culprits: dict[str, list[str]],
+                own_msgs: dict[str, str] | None = None) -> bool:
     hit = bool(commits & set(culprits))
     m = re.search(r'/issues/(\d+)-', ticket)
     if m and not hit:
         feat = ticket.split('/')[1] if ticket.startswith('.scratch/') else ''
         pat = re.compile(rf'(?<![\w/-])(?:{re.escape(feat)}/)?issues/0*{int(m.group(1))}(?!\d)')
-        hit = any(pat.search(git(repo, 'log', '-1', '--format=%B', c) or '') or any(pat.search(t) for t in texts)
+        hit = any(pat.search((own_msgs[c] if own_msgs is not None and c in own_msgs
+                              else git(repo, 'log', '-1', '--format=%B', c)) or '')
+                  or any(pat.search(t) for t in texts)
                   for c, texts in culprits.items())
     return hit
 
@@ -170,8 +206,10 @@ def _window_rows(legs: Path, days: int, now: datetime | None):
         yield leg
 
 
-def build(repo: Path, legs: Path, red_history: Path, *, days: int = 0, now: datetime | None = None) -> list[Row]:
+def build(repo: Path, legs: Path, red_history: Path, *, days: int = 0, now: datetime | None = None,
+          ctx: Ctx | None = None) -> list[Row]:
     repo = Path(repo)
+    ctx = ctx or _load(repo, red_history)
     runs: dict[str, dict[str, dict]] = {}   # ticket -> run -> finished fields
     verdict: dict[str, str] = {}
     for leg in _window_rows(legs, days, now):
@@ -181,8 +219,7 @@ def build(repo: Path, legs: Path, red_history: Path, *, days: int = 0, now: date
             runs.setdefault(ticket, {})[f['run']] = f
         elif stage == 'review' and event == 'finished' and 'verdict' in f:
             verdict[ticket] = f['verdict']
-    culprits = red_culprits(repo, red_history)
-    commits_of = run_commits(repo)
+    culprits, commits_of = ctx.culprits, ctx.commits_of
     groups: dict[tuple[str, str, str], Row] = {}
     for ticket, by_run in runs.items():
         head = header(repo, ticket)
@@ -200,13 +237,15 @@ def build(repo: Path, legs: Path, red_history: Path, *, days: int = 0, now: date
         bounces = head.get('Bounces', '0')
         row._firsts.append((int(bounces) if bounces.isdigit() else 0) == 0
                            and verdict.get(ticket) == 'pass')
-        hit = _ticket_red(repo, ticket, commits, culprits)
+        hit = _ticket_red(repo, ticket, commits, culprits, ctx.own_msgs)
         row.reds += hit
         decl = touches.declared(repo, ticket)
         if commits and decl:
             names: set[str] = set()
             for c in commits:
-                names.update((git(repo, 'show', '--name-only', '--format=', c) or '').split())
+                if c not in ctx.show_names:
+                    ctx.show_names[c] = (git(repo, 'show', '--name-only', '--format=', c) or '').split()
+                names.update(ctx.show_names[c])
             code = [n for n in names if not re.match(DOC_EXEMPT_PATTERN, n)]
             row.out_of_scope += any(not any(touches.overlaps(n, d) for d in decl) for n in code)
         for lst, key in ((row._costs, 'total_cost_usd'), (row._walls, 'wall')):
@@ -259,10 +298,11 @@ class CrossRow:
     leaked_red: int = 0
 
 
-def _review_samples(repo: Path, legs: Path, red_history: Path, days: int, now: datetime | None):
+def _review_samples(repo: Path, legs: Path, red_history: Path, days: int, now: datetime | None,
+                    ctx: Ctx | None = None):
     """Share ticket attribution and red detection across both review tables."""
-    commits_of = run_commits(repo)
-    culprits = red_culprits(repo, red_history)
+    ctx = ctx or _load(repo, red_history)
+    commits_of, culprits = ctx.commits_of, ctx.culprits
     runs: dict[str, dict[str, dict]] = {}
     reviews = []
     ticket_commits: dict[str, set[str]] = {}
@@ -282,7 +322,7 @@ def _review_samples(repo: Path, legs: Path, red_history: Path, days: int, now: d
             chosen, _ = _implement_run(by_run, commits_of)
             commits = ticket_commits.get(ticket, set())
             context[ticket] = ((chosen or {}).get('agent') or '?',
-                               _ticket_red(repo, ticket, commits, culprits))
+                               _ticket_red(repo, ticket, commits, culprits, ctx.own_msgs))
         impl_agent, red = context[ticket]
         yield leg, impl_agent, red
 
@@ -297,13 +337,13 @@ def _count_review(row: ReviewRow | CrossRow, verdict: str | None) -> None:
 
 
 def build_review(repo: Path, legs: Path, red_history: Path, *, days: int = 0,
-                 now: datetime | None = None) -> list[ReviewRow]:
+                 now: datetime | None = None, ctx: Ctx | None = None) -> list[ReviewRow]:
     groups: dict[str, ReviewRow] = {}
     passes: dict[str, set[str]] = {}
     leaked: dict[str, set[str]] = {}
     walls: dict[str, list[float]] = {}
     costs: dict[str, list[float]] = {}
-    for leg, _, red in _review_samples(Path(repo), legs, red_history, days, now):
+    for leg, _, red in _review_samples(Path(repo), legs, red_history, days, now, ctx):
         f = leg.kv
         agent = f.get('agent') or '?'
         row = groups.setdefault(agent, ReviewRow(agent))
@@ -325,11 +365,11 @@ def build_review(repo: Path, legs: Path, red_history: Path, *, days: int = 0,
 
 
 def build_cross(repo: Path, legs: Path, red_history: Path, *, days: int = 0,
-                now: datetime | None = None) -> list[CrossRow]:
+                now: datetime | None = None, ctx: Ctx | None = None) -> list[CrossRow]:
     groups: dict[tuple[str, str], CrossRow] = {}
     passes: dict[tuple[str, str], set[str]] = {}
     leaked: dict[tuple[str, str], set[str]] = {}
-    for leg, impl_agent, red in _review_samples(Path(repo), legs, red_history, days, now):
+    for leg, impl_agent, red in _review_samples(Path(repo), legs, red_history, days, now, ctx):
         review_agent = leg.kv.get('agent') or '?'
         key = (impl_agent, review_agent)
         row = groups.setdefault(key, CrossRow(impl_agent, review_agent))
@@ -422,13 +462,14 @@ def main() -> int:
     scope = repo_scope.repo_scope_id(repo)
     legs = Path(a.legs) if a.legs else legs_tsv.legs_path(repo)
     red = Path(a.red_history or state / f'claude-trunk-verify-{scope}' / 'red-history.tsv')
-    print(render(build(repo, legs, red, days=a.days, now=now)))
+    ctx = _load(repo, red)
+    print(render(build(repo, legs, red, days=a.days, now=now, ctx=ctx)))
     print()
     print('審核端（review）')
-    print(render_review(build_review(repo, legs, red, days=a.days, now=now)))
+    print(render_review(build_review(repo, legs, red, days=a.days, now=now, ctx=ctx)))
     print()
     print('開發 → 審核交叉表')
-    print(render_cross(build_cross(repo, legs, red, days=a.days, now=now)))
+    print(render_cross(build_cross(repo, legs, red, days=a.days, now=now, ctx=ctx)))
     print()
     print('裁決端（decider-turn／decider-close）')
     print(render_decider(build_decider(legs, days=a.days, now=now)))
