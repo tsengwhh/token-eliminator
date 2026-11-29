@@ -21,8 +21,8 @@ if [ "${1:-}" = --all ]; then MANAGE_ALL=1; shift; fi
 ACTION="${1:-}"
 case "$ACTION" in start|stop|status) ;; *) echo '用法：./.protocol/tools/services.sh [--all] start|stop|status [<service>...]' >&2; exit 2 ;; esac
 shift
-GLOBAL_SERVICES=(board_serve telegram)
-REPO_SERVICES=(push_driver trunk_verify remote_chat decider_loop import_issues)
+GLOBAL_SERVICES=(telegram)
+REPO_SERVICES=(push_driver trunk_verify board_serve remote_chat decider_loop import_issues)
 ALL_SERVICES=(push_driver trunk_verify board_serve telegram remote_chat decider_loop import_issues)
 for ARG in "$@"; do
     case " ${ALL_SERVICES[*]} " in *" $ARG "*) ;; *)
@@ -137,8 +137,9 @@ for NAME in "${SELECTED[@]}"; do
             CMD=("$TOOLS/trunk_verify.sh" --watch --for "$DURATION")
             git rev-parse -q --verify refs/heads/verified >/dev/null || ENABLED=0 ;;
         board_serve)
-            LOCK="$RUNTIME/claude-board-serve.lock"
-            CMD=(flock -n "$LOCK" "$PY" "$TOOLS/board_serve.py" --state-dir "$STATE" --for "$DURATION") ;;
+            LOCK="$RUNTIME/claude-board-serve-$SCOPE.lock"
+            # --port 0: each repo runs its own board, so the OS picks a free port per repo.
+            CMD=(flock -n "$LOCK" "$PY" "$TOOLS/board_serve.py" --port 0 --state-dir "$STATE" --for "$DURATION") ;;
         telegram)
             LOCK="$RUNTIME/claude-telegram-watch.lock"
             CMD=("$TOOLS/telegram_watch.sh" --follow)
