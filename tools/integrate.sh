@@ -1,53 +1,14 @@
 #!/usr/bin/env bash
 source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
 #: role: cli
-# tools/integrate.sh -- automate the two hand-typed halves of CLAUDE.md's
-# integration sequence (`session-workflow/issues/120`).
-#
-#   tools/integrate.sh <worktree path | run id>
-#   tools/integrate.sh --prune [--dry-run] [--yes]
-#
-# The middle third (merge master into the worktree, decide whether a rerun of
-# `make verify` is owed, `--ff-only` into master) is `needs_reverify.sh
-# --integrate` -- this script calls it rather than re-deriving the same
-# boolean a second time (`issues/120`, design point 1: "這個 repo 對第二份
-# 會分岔的拷貝付過太多次"). What this script adds is the front half
-# (`make verify`, only run when `needs_reverify.sh` actually says a rerun is
-# owed) and the back half (`git worktree remove` and `git branch -d`, neither
-# with any escape hatch -- git's own refusal to remove a dirty or unmerged
-# worktree/branch is the safety net, per CLAUDE.md).
-#
-# Every step that has an exit code gets its own, distinct one (listed in
-# `usage()` below) rather than folding five different failures into one
-# `exit 1` -- that is the shape CLAUDE.md calls out as hiding which step
-# broke.
-#
-# No `cd` anywhere in this file: every git call is `git -C <absolute path>`,
-# and `make verify` runs via `make -C <absolute path> verify` for the same
-# reason CLAUDE.md gives (`session-workflow/issues/21`/`35`: a
-# `merge --ff-only` typed from inside the worktree merged the branch into
-# itself and reported "Already up to date" -- the second way that message
-# happens, and it reads identically to "you forgot to commit").
 set -uo pipefail
 
-# Where *this script* lives -- used only to find its sibling tools
-# (`needs_reverify.sh`, `board.py`), never to guess which repo to operate on.
 TOOLS_DIR="$PROTOCOL_CORE_ROOT/tools"
 source "$PROTOCOL_CORE_ROOT/tools/lib/pytest_par.sh"
-# These calls run the worktree's own tools on the worktree: pin their root to it.
 NEEDS_REVERIFY="$TOOLS_DIR/needs_reverify.sh"
 PY="$PROTOCOL_REPO_ROOT/.venv/bin/python"
 [ -x "$PY" ] || PY=python3
 
-# The repo whose `.worktrees/` this run operates on: the one containing the
-# current directory, exactly like `new_worktree.sh` resolves its own repo.
-# Deliberately *not* `$TOOLS_DIR/..` -- a consumer can vendor this script
-# without also being the repo it stands in (`session-workflow/issues/94`'s
-# whole point), and pinning to the script's own install location would make
-# `--prune` silently scan the wrong tree for that consumer. It also has to
-# stay this way to be tested at all: a test cannot exercise "does --prune
-# leave the real repo's 22 worktrees alone" against the very worktrees it is
-# trying not to touch.
 target_repo_root() {
     local common
     common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" \
@@ -111,9 +72,6 @@ resolve_worktree() {  # resolve_worktree <arg> -- prints an absolute path, or di
     printf '%s\n' "$candidate"
 }
 
-# ============================================================================
-# main mode: integrate one worktree
-# ============================================================================
 integrate_one() {
     local arg="$1"
     local WT REPO COMMON BRANCH DIRTY
@@ -132,10 +90,6 @@ integrate_one() {
         exit 10
     fi
 
-    # Runs `needs_reverify.sh --integrate`, prints its output, and leaves the
-    # result in $ATTEMPT_OUT / $ATTEMPT_RC. Two module-level variables rather
-    # than a return value: bash functions cannot return a string and an exit
-    # code at once, and both are needed by every caller below.
     local ATTEMPT_OUT ATTEMPT_RC
     attempt_integrate() {  # attempt_integrate <label for the printed header>
         printf '\n== needs_reverify.sh --integrate（%s）==\n' "$1"
@@ -144,22 +98,12 @@ integrate_one() {
         printf '%s\n' "$ATTEMPT_OUT"
     }
 
-    # Anything that is not "0 (done)" or "1 with 要重跑 (needs the manual
-    # round)" ends the script here. Classified by the distinctive sentence
-    # `needs_reverify.sh` itself prints for each case, not by raw exit code --
-    # a git merge conflict and a lost `--ff-only` race can both come back as
-    # plain "1", so the number alone cannot tell them apart.
     classify_and_exit() {  # classify_and_exit <exit code> <captured output>
         if [ "$1" -eq 3 ]; then
             printf '\n什麼都沒有合併進去（Already up to date）——不清理，十之八九是忘了 commit：%s\n' \
                 "$WT" >&2
             exit 15
         fi
-        # Only reachable here on the *second* attempt (the first one's own
-        # 要重跑 is intercepted before this function is ever called) -- so this
-        # means master moved again, with more non-document files, during the
-        # `make verify` we just ran. Same bucket as a lost `--ff-only`: master
-        # would not hold still long enough to integrate against.
         if grep -q '要重跑' <<<"$2"; then
             printf '\nmaster 在你跑 make verify 期間又動了非文件檔案——第二次還是要重跑，\n' >&2
             printf '不會自動重試，重跑一次這支工具。\n' >&2
@@ -181,9 +125,6 @@ integrate_one() {
     if [ "$ATTEMPT_RC" -eq 0 ]; then
         : # master already advanced; fall through to cleanup below
     elif [ "$ATTEMPT_RC" -eq 1 ] && grep -q '要重跑' <<<"$ATTEMPT_OUT"; then
-        # The manual half of CLAUDE.md's sequence: merge, then verify, only
-        # because `needs_reverify.sh` just said the existing verify no longer
-        # covers what master carries.
         local MASTER_SHA
         MASTER_SHA="$(git -C "$REPO" rev-parse --verify master 2>/dev/null)" \
             || die "問不出 master：$REPO"
@@ -203,7 +144,6 @@ integrate_one() {
         classify_and_exit "$ATTEMPT_RC" "$ATTEMPT_OUT"
     fi
 
-    # --- cleanup: the back half, and neither step carries an escape hatch ---
     printf '\n== git -C %s worktree remove %s ==\n' "$REPO" "$WT"
     if ! git -C "$REPO" worktree remove "$WT"; then
         printf '\nworktree remove 被 git 拒絕——它自己的檢查就是安全網，這支工具不加旗標繞過。\n' >&2
@@ -221,19 +161,8 @@ integrate_one() {
         "$(git -C "$REPO" rev-parse master)" "$WT" "$BRANCH"
 }
 
-# ============================================================================
-# --post-merge mode (issues/223): the optimistic path
-# ============================================================================
-# No verify lock on the critical path: the full suite runs afterwards, once,
-# in `trunk_verify.sh` against master. That is also why a lost `--ff-only` race
-# is retried here (merge master in again, rerun the optional command) -- the
-# pre-merge path refuses to retry only because a retry means rerunning the whole
-# suite, and this path has none on its critical path.
 POST_MERGE_RETRIES=3
 
-# issues/243: a merge conflict confined to `.scratch/QUEUE.md` table rows is a
-# table lookup, not a judgment. Returns 0 only when the conflict was resolved
-# AND committed; any other outcome returns 1 with the conflict left untouched.
 resolve_queue_only_conflict() {  # resolve_queue_only_conflict <worktree>
     local WT="$1" UNMERGED
     local WT_CORE="$(protocol_companion_root "$WT")"
@@ -247,9 +176,6 @@ resolve_queue_only_conflict() {  # resolve_queue_only_conflict <worktree>
     printf 'QUEUE.md 列衝突已自動解\n'
 }
 
-# related_flake_confirmed <pytest-output>: 1-20 `FAILED` nodes that pass 3 solo
-# reruns are a flake (`issues/506`); logged to integrate-flakes.tsv, never to
-# trunk's flakes.tsv. Anything else returns 1.
 related_flake_confirmed() {
     local out="$1" node attempt scope state stamp
     local -a nodes
@@ -290,9 +216,6 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
         exit 10
     fi
 
-    # `issues/417`: queue first, then yield; retain the exclusive queue lock
-    # through all retries and the master update. Timeout preserves the old race
-    # path. Waiting in a child lets SIGTERM interrupt the bounded flock wait.
     local QLOCK QWAIT="${INTEGRATE_QUEUE_WAIT:-1800}" QSTART=$SECONDS QPID
     QLOCK="$(bash -c 'source "$1/lib/repo_lock_scope.sh"; integration_queue_lock "$2"' _ "$TOOLS_DIR" "$REPO")"
     if mkdir -p "$(dirname "$QLOCK")" 2>/dev/null && exec 9>"$QLOCK"; then
@@ -308,10 +231,6 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
         trap - TERM
     fi
 
-    # `issues/413`: hold `yield.lock` shared for the whole function (every race
-    # retry included) so `trunk_verify.sh` waits instead of contending for CPU.
-    # Several integrations may hold it at once. Bounded wait; on timeout run
-    # anyway. fd 7 is closed for children, the lock stays with this process.
     local YLOCK YWAIT="${INTEGRATE_YIELD_WAIT:-300}" YSTART=$SECONDS
     YLOCK="$(bash -c 'source "$1/lib/repo_lock_scope.sh"; integration_yield_lock "$2"' _ "$TOOLS_DIR" "$REPO")"
     if mkdir -p "$(dirname "$YLOCK")" 2>/dev/null && exec 7>"$YLOCK"; then
@@ -334,10 +253,6 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
                 exit 11
             fi
         fi
-        # `issues/285`: on a retry, if master only gained exempt (docs/ticket)
-        # files since the master the last round's tests passed against, those
-        # results still stand. The regex is `needs_reverify.sh`'s own; any
-        # non-exempt path, or no answer from it, means rerun as before.
         SKIP_TESTS=0
         if [ -n "$TESTED_MASTER" ] && [ "$TESTED_MASTER" != "$MASTER_SHA" ]; then
             local EXEMPT_RE CHANGED
@@ -350,13 +265,6 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
                     "$(grep -c '' <<< "$CHANGED")" "${TESTED_MASTER:0:7}"
             fi
         fi
-        # `issues/250`: a branch that touches `.scratch/` must leave ticket
-        # headers and QUEUE.md agreeing -- a hand-edited line 1 once put an
-        # inconsistent ticket on master and turned the trunk verifier red.
-        # `--rows-only` for the same reason as `issues/243`: the handoff being
-        # merged is by definition not on master yet. Never `--fix` here: which
-        # side is right is a judgment. Skipped when the consumer has no
-        # check_queue.py, and for branches that did not touch `.scratch/`.
         if git -c core.quotepath=off -C "$WT" diff --name-only "$MASTER_SHA...HEAD" | grep -q '^\.scratch/'; then
             if [ -f "$WT_CORE/tools/check_queue.py" ]; then
                 printf '\n== check_queue.py --rows-only（在 %s）==\n' "$WT"
@@ -368,10 +276,6 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
                 printf '\n（%s 沒有 .protocol/tools/check_queue.py，略過票頭與 QUEUE.md 的一致性檢查）\n' "$WT"
             fi
         fi
-        # `issues/237`: consumer-configured seconds-level static checks
-        # (`premerge_fast_checks` in `.protocol.json`, default none). Read from
-        # the merged worktree so the check list is the one master carries, and
-        # rerun on every retry. Same exit as a failing covering command.
         local FAST_CHECKS='' CHECK
         if [ -f "$WT_CORE/tools/lib/protocol_config.py" ]; then
             FAST_CHECKS="$(PROTOCOL_REPO_ROOT="$WT" python3 "$WT_CORE/tools/lib/protocol_config.py" get premerge_fast_checks)" \
@@ -385,9 +289,6 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
                 exit 12
             fi
         done <<< "$FAST_CHECKS"
-        # `issues/628`: repo-local static guards entry (skipped in consumer
-        # repos without `tests/run_static_guards.py`; never deferred by
-        # PUSH_TEST_FILE_LIMIT).
         if [ "$SKIP_TESTS" -eq 0 ] && [ -f "$WT/tests/run_static_guards.py" ]; then
             printf '\n== tests/run_static_guards.py（在 %s）==\n' "$WT"
             if ! ( cd "$WT" && python3 tests/run_static_guards.py ) 7>&- 9>&-; then
@@ -402,16 +303,6 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
                 exit 12
             fi
         fi
-        # `issues/278`: tests that mention a changed module, plus the inventory
-        # tests for an added file, on top of the covering command -- five trunk
-        # reds in one day were all "a test outside the leg's own list". Only
-        # when the worktree has `tests/` and a python that can import pytest;
-        # `premerge_related_tests` false in `.protocol.json` skips it. The cost
-        # is printed; oversized PUSH lists are deferred in full to trunk.
-        # The worktree's `.venv` first, then the main tree's: legs' worktrees
-        # carry no `.venv` symlink, and system python3 lacks xdist, so without
-        # the second step every leg ran its related tests serially (281:
-        # 41 files, 4-6 min a round, four rounds).
         local RPY=python3 CAND
         for CAND in "$WT/.venv/bin/python" "$REPO/.venv/bin/python" python3; do
             [ -x "$CAND" ] && { RPY="$CAND"; break; }
@@ -468,11 +359,6 @@ PYEOF
                     if [ "${#RUN_FILES[@]}" -gt 0 ]; then
                         printf '\n== 相關測試（%s 個檔，issues/278）（在 %s）==\n' "${#RUN_FILES[@]}" "$WT"
                         local T0=$SECONDS
-                        # Parallel like `make verify-steps` (`issues/194`): a module many
-                        # tests mention (`push_one` -> 41 files, 531 tests) ran 247-357 s
-                        # serially and every lost race paid it again. Worker count is
-                        # `pytest_par` (`issues/514`), not the Makefile's 6: legs and
-                        # the trunk verifier share the machine.
                         local -a XDIST=()
                         local PAR_RAW
                         if "$RPY" -c 'import xdist' >/dev/null 2>&1; then
@@ -485,8 +371,6 @@ PYEOF
                         ( cd "$WT" && "$RPY" -m pytest -q "${XDIST[@]}" "${RUN_FILES[@]}" ) 7>&- 9>&- 2>&1 | tee "$REL_OUT"
                         REL_RC="${PIPESTATUS[0]}"
                         if [ "$REL_RC" -ne 0 ]; then
-                            # `issues/506`: a load flake costs one node, not the file --
-                            # rerun the failed nodes alone 3 times, as trunk_verify.sh does.
                             if ! related_flake_confirmed "$REL_OUT"; then
                                 rm -f "$REL_OUT"
                                 printf '\n相關測試紅：merge commit 留著，master 沒動。\n' >&2
@@ -541,13 +425,9 @@ PYEOF
     printf '\n完成：master = %s，%s 與 branch %s 都清掉了。\n' \
         "$(git -C "$REPO" rev-parse master)" "$WT" "$BRANCH"
 
-    # Say (never start) whether anyone is verifying master after this merge.
     local lock
     lock="${XDG_RUNTIME_DIR:-/tmp}/claude-trunk-verify-$(bash -c \
         'source "$1/lib/repo_lock_scope.sh"; repo_scope_id "$2"' _ "$TOOLS_DIR" "$REPO")/trunk.lock"
-    # `issues/229`: consumers saw this line while a verifier *was* running, and
-    # could not tell why. Name the lock that was asked and what it answered, so
-    # a false report explains itself instead of teaching people to ignore it.
     if [ ! -e "$lock" ]; then
         printf '沒有驗證者在跑（%s 不存在）：./.protocol/tools/trunk_verify.sh --watch\n' "$lock"
     elif ( exec 8<"$lock" && flock -n 8 ); then
@@ -555,18 +435,7 @@ PYEOF
     fi
 }
 
-# ============================================================================
-# --prune mode
-# ============================================================================
 
-# Every push run's lock still standing, one run id per line. A worktree's
-# branch name *is* its run id by convention (`issues/120` design point 3), so
-# membership in this set answers "is a PUSH leg still inside this tree" for
-# free -- reusing `board.py`'s own lock probe (`roster._holders`, which walks
-# `/proc/[0-9]*/fd` rather than shelling out to `fuser`) instead of writing a
-# second one. Hand-opened worktrees (no `push-` run behind them) are simply
-# never a member, which is the correct answer for them: nothing holds a lock
-# for a tree nothing but a human ever opened.
 locked_run_ids() {
     "$PY" - "$TOOLS_DIR" <<'PYEOF'
 import sys
@@ -601,15 +470,6 @@ prune() {
     local LOCKED
     LOCKED="$(locked_run_ids)"
 
-    # `process_entry` runs once per worktree row, triggered by the *next*
-    # "worktree " line starting (or by the loop ending, for the last row) --
-    # not by a blank-line separator. A blank-line trigger looked simpler, but
-    # `listing="$(cmd; printf '\n')"` cannot carry a trailing blank line
-    # through: command substitution strips *all* trailing newlines from
-    # captured output, no matter how many are appended, which silently
-    # dropped the very last worktree in `git worktree list --porcelain`
-    # (found by testing against a fixture with exactly two worktrees, where
-    # the second -- and only the second -- never printed).
     process_entry() {  # process_entry <path> <branch, empty if detached>
         local path="$1" branch="$2"
         case "$path" in
@@ -658,7 +518,6 @@ prune() {
     fi
 }
 
-# ============================================================================
 case "${1:-}" in
     -h|--help) usage; exit 0 ;;
     --prune)

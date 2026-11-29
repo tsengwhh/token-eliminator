@@ -2,50 +2,16 @@
 source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
 #: usage: ./.protocol/tools/push_one.sh <票> <階段> [--model M]
 #: role: cli
-# Run **one** stage of **one** ticket in a one-shot session, then exit.
-# `push-lifecycle/issues/01` (P0 of docs/plans/2026-08-12-push-lifecycle-migration.md).
-#
-# PULL is untouched by this file. Nothing here reads or writes a slot, no
-# watcher is armed, and the seven PULL tools are not imported, edited or called.
-# Backing it out is `rm tools/push_one.sh tools/hooks/push_stop_gate.sh`.
-#
-# Exit 5: missing premise heading; exit 9: explicit agent conflicts with ticket.
-# Exit 10: no weighted agent has enough quota.
-# Exit 11: fresh driver implement dispatch was taken by an interactive session.
-#
-# Usage:
-#   ./tools/push_one.sh .scratch/<feature>/issues/<NN>-<slug>.md implement
-#   ./tools/push_one.sh <same> implement --budget 6.00 --model sonnet
-#   ./tools/push_one.sh <same> implement --agent codex
-#
-# The three flags the plan calls mandatory, and why each one is not optional:
-#
-#   --max-budget-usd   the last brake, not the only one. The gate is the first.
-#   < /dev/null        `claude -p` waits three seconds on stdin otherwise --
-#                      measured, and it is per session, so it is pure loss.
-#   --permission-mode  committing needs it. `kill_guard`'s PreToolUse hook is
-#                      unaffected by it, so the `app.db` guard still stands.
 
 main() {
 set -uo pipefail
 
 REPO="$PROTOCOL_REPO_ROOT"
-# Same two lines as `push_stop_gate.sh` and `inbox_watch.sh`. `record_finished`
-# parses the run's JSON with it, and an undefined `$PY` there would fail into
-# `|| true` and drop the three fields **silently** -- which is the failure shape
-# this ticket exists to remove.
 PY="$REPO/.venv/bin/python"
 [ -x "$PY" ] || PY=python3
 
 die() { printf '%s\n' "$*" >&2; exit 1; }
 
-# The default state dir is scoped by repo root (`session-workflow/issues/135`,
-# porting `issues/96`): without this, `${XDG_RUNTIME_DIR:-/tmp}/claude-push-one`
-# was one path per *machine*, so two repos with a same-named ticket path
-# (`.scratch/<feature>/issues/NN-*.md`) collided on one lock file. An explicit
-# `CLAUDE_PUSH_STATE_DIR` is scoped by whoever set it and is used as-is,
-# unchanged from before. `tools/board.py`'s `push_state_dir()` computes the
-# same default and must keep agreeing with this line.
 # shellcheck source=./repo_lock_scope.sh
 source "$PROTOCOL_CORE_ROOT/tools/lib/repo_lock_scope.sh"
 if [ -n "${CLAUDE_PUSH_STATE_DIR:-}" ]; then
@@ -53,55 +19,13 @@ if [ -n "${CLAUDE_PUSH_STATE_DIR:-}" ]; then
 else
     STATE_DIR="${XDG_RUNTIME_DIR:-/tmp}/claude-push-one-$(repo_scope_id "$REPO")"
 fi
-# `session-workflow/issues/148`: `STATE_DIR` above is `${XDG_RUNTIME_DIR:-/tmp}`,
-# which is tmpfs -- gone at the next reboot, so the 2026-08-13 ruling ("cost
-# stats accumulate, then set a cap from them") has nowhere to accumulate.
-# Same directory name, same scope id, only the base changes: this one is not
-# tmpfs. Deliberately **not** overridable by `CLAUDE_PUSH_STATE_DIR` -- that
-# variable scopes the lock/audit dir, and this is a second, independent
-# destination, not another name for the first one. Locks must not land here:
-# a lock that survives a reboot is a false "still in flight".
 LEGS_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/claude-push-one-$(repo_scope_id "$REPO")"
-# Three observed runs clustered at $2.8893 (completed), $3.0258 and $3.0474
-# (both budget-exhausted). With too few samples, 6.00 is a brake against runaway
-# work, not a cost estimate: 3.00 cuts off the work before it can produce data.
 DEFAULT_BUDGET='6.00'
 
-#: How many legs one chain may run before it stops and says so
-#: (`push-lifecycle/issues/03`, P2; raised for `session-workflow/issues/147`).
-#: Bounded because an unbounded gate already cost this repo a measured runaway
-#: -- 41 `Stop` hooks and $0.354 on haiku -- and a chain is that shape with a
-#: session boundary in the middle: each leg looks reasonable on its own.
-#:
-#: `issues/147` moved the real limit onto `Bounces` (see the `NEXT_STAGE`
-#: handling below): a review leg's first bounce back to implement continues the
-#: chain, its second stops it and routes to the decider instead. Under that
-#: rule the most legs one chain can ever reach is 4 -- implement, review
-#: (bounces once), implement, review -- so `MAX_CHAIN_LEGS=5` can never fire in
-#: normal operation. Reaching it means the `Bounces` counter itself is broken
-#: (most likely: a leg routed a bounce without incrementing it), which is why
-#: this stays as a mechanical backstop for that counter rather than a second
-#: policy limit.
 MAX_CHAIN_LEGS=5
 CHAIN_LEG="${CLAUDE_PUSH_CHAIN_LEG:-1}"
 WALL_CLOCK_TIMEOUT_SECONDS="${CLAUDE_PUSH_WALL_CLOCK_TIMEOUT_SECONDS:-900}"
 
-#: How many legs may be in flight at once (`session-workflow/issues/91`,
-#: rewritten `issues/149`: the old comment derived 3 from a `~89s` per-consumer
-#: `make verify` cost this protocol cannot know -- it came from one consumer's
-#: backend and had already drifted (that consumer measured 140s). Sampled
-#: 2026-08-22 across 6 real legs (`issues/148`'s data), `verify_wait` was
-#: 3-7s -- 0.4-1.3% of wall clock, not the "3 legs x ~89s" the old comment
-#: computed. So 3 is a hand-picked concurrency cap, not a derived one: it
-#: bounds this machine's load and the API cost of N legs running at once, not
-#: `verify_lock.sh`'s queue depth against the 900s timeout. Do not replace it
-#: with a different seconds-based number -- see `## 已否證` in `issues/149`
-#: for why a limit derived from queue depth was rejected.
-#:
-#: `0` disables the cap. The tests set `1` to make the bound reachable without
-#: sleeping. A consumer can override the default via `.protocol.json`'s
-#: `max_concurrent` key (`protocol_config.py`); `CLAUDE_PUSH_MAX_CONCURRENT`
-#: still wins over both.
 if [ -n "${CLAUDE_PUSH_MAX_CONCURRENT:-}" ]; then
     MAX_CONCURRENT="$CLAUDE_PUSH_MAX_CONCURRENT"
 else
@@ -114,15 +38,6 @@ else
     fi
 fi
 
-# --- issues/171 的兩個放行條件（session-workflow/issues/185）------------------
-#
-# `CLAUDE_PUSH_MAX_CONCURRENT` 上面直接生效，不問任何問題——那是它的正當用途
-# （`CLAUDE_PUSH_MAX_CONCURRENT=1`，使用者在旁邊看著時）。**這裡不擋，只印**：
-# 當覆寫把上限調高過協定本身會用的值時，把 `issues/171` 的兩個放行條件與當下
-# 量到的兩個佔比印出來——那三句話（含「一次調一格再重量」）原本只活在一張已
-# 關的票裡，命令列上一個都看不到。調低（例如 `=1`）或不覆寫都不觸發，因為那
-# 兩種都不是「調高」。只在 `CHAIN_LEG <= 1` 印一次，跟下面併發上限的豁免同一個
-# 理由：續棒是已經委派過的同一次調度，再印一次只是噪音。
 if [ -n "${CLAUDE_PUSH_MAX_CONCURRENT:-}" ] && [ "$CHAIN_LEG" -le 1 ]; then
     BASELINE_MAX_CONCURRENT=3
     if [ -f "$PROTOCOL_CORE_ROOT/tools/lib/protocol_config.py" ]; then
@@ -192,25 +107,9 @@ while [ $# -gt 0 ]; do
         *) die "不認得的參數：$1" ;;
     esac
 done
-# --- detach from the caller's session (`session-workflow/issues/378`) ---------
-#
-# A leg dispatched by hand from a conversation session used to hang off that
-# session's process tree and die with it (no `finished`, no merge). So a call
-# from anywhere but the driver / a chain continuation / `--dry-run` /
-# `--foreground` is only a shell: it re-runs this same script under `setsid -f`
-# and waits for a handoff file. The body runs every gate unchanged; it writes
-# `started` into the handoff file at the `record_started` point (or its exit
-# code, via the EXIT trap, if a gate refused first). The lock is taken and held
-# entirely inside the body -- this shell never opens it.
 if [ -n "${CLAUDE_PUSH_HANDOFF:-}" ]; then
-    # Body side: a refusal before the detach point reports its exit code.
     trap 'rc=$?; printf "%s\n" "exit $rc" > "$CLAUDE_PUSH_HANDOFF.tmp" && mv "$CLAUDE_PUSH_HANDOFF.tmp" "$CLAUDE_PUSH_HANDOFF"' EXIT
 fi
-# issues/533: a leg yields CPU to interactive sessions. The detach below starts the
-# body under `nice -n 10`; a driver child (the automatic chain's normal path) and
-# `--foreground` skip that detach, so lower this process's own priority by the same
-# 10 (capped at 19). Children inherit it. Only on the first leg: a chain
-# continuation `exec`s this script again and has already paid it.
 if [ "${CLAUDE_PUSH_DETACHED:-0}" != 1 ] && [ "$CHAIN_LEG" -le 1 ] && [ "$DRY_RUN" -eq 0 ] \
         && { [ "${CLAUDE_PUSH_DRIVER_CHILD:-0}" = 1 ] || [ "$FOREGROUND" -eq 1 ]; }; then
     _cur_nice="$(ps -o ni= -p $$ 2>/dev/null | tr -d ' ')"
@@ -247,16 +146,10 @@ if [ "${CLAUDE_PUSH_DETACHED:-0}" != 1 ] && [ "${CLAUDE_PUSH_DRIVER_CHILD:-0}" !
     exit "$REST"
 fi
 
-# `session-workflow/issues/196`〈明確不要做的〉第 1 條：這道閘門只問「有沒有
-# 這一節」，不判斷內容夠不夠——但一個空字串不是內容，是繞過閘門的手段
-# （`close_ticket.py` 的 `--branch-dropped` 同一條規則：空理由是它要終結的
-# 那種沉默）。
 if [ "$PREMISE_UNCHECKED_GIVEN" -eq 1 ] && [ -z "$PREMISE_UNCHECKED_REASON" ]; then
     die '--premise-unchecked 需要一個理由；空字串等於沒查證卻假裝有。'
 fi
 
-# Normalise to a repo-relative path so the lock name and the gate's `git show`
-# agree no matter how the caller spelled it.
 case "$TICKET" in
     "$REPO"/*) TICKET="${TICKET#"$REPO"/}" ;;
 esac
@@ -277,7 +170,6 @@ check_after() {
 }
 check_after || exit 1
 
-# Match push_driver._agent: only line 4 onward in the header block.
 TICKET_AGENT="$(awk 'NR >= 4 { if ($0 ~ /^[[:space:]]*$/) exit; if ($0 ~ /^Agent:/) { sub(/^Agent:[[:space:]]*/, ""); sub(/[[:space:]]*$/, ""); print; exit } }' "$REPO/$TICKET")"
 AGENT_REASON='明給 --agent'
 if [ "$AGENT_GIVEN" -eq 0 ]; then
@@ -310,42 +202,13 @@ case "$STAGE" in
     *) die "階段只能是 implement、review、close 或 triage，收到：$STAGE" ;;
 esac
 
-# --- the premise-checked gate (`session-workflow/issues/196`) ------------------
-#
-# **Only `implement`.** `review`/`close`/`triage` all exist to re-examine a
-# prior leg's claim -- `triage`'s whole prompt already says so verbatim -- so
-# gating those stages on the same header would block the very stage that does
-# the checking. This gate answers a narrower question than "is the premise
-# true": it only asks whether anyone recorded having looked, the same
-# distinction `close_ticket.py`'s `--branch-dropped` already draws between
-# "did you check" and "what did you find" (the ticket's `明確不要做的` #1: this
-# never inspects the section's content, only whether the heading exists).
-#
-# Idempotent by construction, so no `CHAIN_LEG` exemption like the cap/stop-loss
-# gates below need one: once `## 前提查證` lands in the committed ticket (leg 1,
-# or via `--premise-unchecked` here), every later leg -- including an
-# `implement` a review bounce routes back to -- finds the section already
-# there and passes silently. Nothing about this check is per-run state.
 if [ "$STAGE" = 'implement' ] && ! "$PY" "$PROTOCOL_CORE_ROOT/tools/premise_gate.py" "$REPO/$TICKET" 2>/dev/null; then
     if [ "$PREMISE_UNCHECKED_GIVEN" -eq 1 ]; then
-        # `session-workflow/issues/198`〈① 附帶〉: a flag named dry-run must not
-        # rewrite git history -- only a real run writes the section and commits it.
         if [ "$DRY_RUN" -eq 1 ]; then
             printf '[push] --dry-run：--premise-unchecked 的理由不會被寫入或 commit：%s\n' "$TICKET" >&2
         else
-            # Written straight to the ticket and committed here, not left as an
-            # uncommitted change in the shared tree for whoever typed this command
-            # to remember later (CLAUDE.md: 未提交的改動就是下一棒的稅). The section
-            # has to be in the committed ticket before this leg's own worktree
-            # branches off `master`, or the reason the caller just gave would be
-            # invisible to the very session it was meant to unblock.
             printf '\n## 前提查證（%s，--premise-unchecked）\n\n%s\n' \
                 "$(date -Is)" "$PREMISE_UNCHECKED_REASON" >> "$REPO/$TICKET"
-            # `session-workflow/issues/198`〈② 主線〉: no pathspec here commits
-            # the whole index, not just this ticket -- a dirty main tree
-            # (CLAUDE.md: 在飛的棒期間往主樹寫東西要快進快出) has someone
-            # else's staged files swept into a commit whose message only
-            # claims to record a reason.
             git -C "$REPO" add -- "$TICKET" ||
                 die "寫不進 --premise-unchecked 的理由：git add 失敗"
             git -C "$REPO" commit -q -m "docs($TICKET): record --premise-unchecked reason" -- "$TICKET" ||
@@ -358,10 +221,6 @@ if [ "$STAGE" = 'implement' ] && ! "$PY" "$PROTOCOL_CORE_ROOT/tools/premise_gate
         printf '  `session-workflow/issues/188`：兩棒 $8.8 做了一個已經存在的東西，\n' >&2
         printf '  而它的證據是一個 19 行 wrapper 的 grep。\n' >&2
         printf '  查證完把過程寫進那一節；真的不需要查證就寫一行說為什麼。\n' >&2
-        # `session-workflow/issues/202`〈⑤〉(`198` review ③): this line used to
-        # claim the reason is always written verbatim, but under --dry-run
-        # (`198`〈① 附帶〉) it is not -- the write+commit only happens on a
-        # real run (see the `DRY_RUN` branch above). Say so.
         if [ "$DRY_RUN" -eq 1 ]; then
             printf '  明說要跳過：--premise-unchecked <理由>（--dry-run 之下這個理由不會被寫入或 commit）\n' >&2
         else
@@ -372,36 +231,11 @@ if [ "$STAGE" = 'implement' ] && ! "$PY" "$PROTOCOL_CORE_ROOT/tools/premise_gate
     fi
 fi
 
-# `session-workflow/issues/154`: the two stages are different jobs, not one
-# rule at two prices. `implement` grinds through many cheap turns on a spec the
-# ticket already fixed -- sonnet wins on cost per turn. `review` is few turns
-# whose entire output is a judgment call, and a wrong pass costs a whole extra
-# implement+review -- opus is worth the premium there. `--model` explicit
-# overrides both: the user asked for a specific model, not for the stage
-# default, and that has to win regardless of which stage is running.
-#
-# `close` (`session-workflow/issues/170`) is the same shape as `review`, not
-# `implement`: its whole output is a judgment call (did the independent
-# re-verification actually pass, is there a "只列不裁" left that blocks
-# closing) rather than many cheap mechanical turns, so it gets `review`'s
-# default rather than a third price.
-#
-# `triage` (`session-workflow/issues/171`) is the same shape again, for the
-# same reason: its whole output is overturning or upholding another leg's
-# ruling, not grinding through fixed-spec turns.
 case "$STAGE" in
     implement) DEFAULT_MODEL=sonnet ;;
     review|close|triage) DEFAULT_MODEL=opus ;;
 esac
-# `session-workflow/issues/236`: a ticket may name the model for its
-# **implement** leg in its header (`Model: claude-haiku-5-5`), read from the
-# committed ticket's header block (lines before the first blank one). It never
-# reaches review/close: the explicit `--model` flag overrides *both* stages and
-# carries into the chain, which is how issues/232's first sample ended up
-# reviewing haiku's work with haiku. An explicit `--model` still wins.
 HEADER_MODEL=''
-# `issues/641`: `Level:` is read once from the committed header for the two
-# stages that pick a model by it (implement and review); only claude uses it.
 LEVEL=''
 if [ "$AGENT" = 'claude' ] && [ -z "$MODEL" ] && { [ "$STAGE" = 'implement' ] || [ "$STAGE" = 'review' ]; }; then
     LEVEL="$(git -C "$REPO" show "master:$TICKET" 2>/dev/null \
@@ -409,10 +243,6 @@ if [ "$AGENT" = 'claude' ] && [ -z "$MODEL" ] && { [ "$STAGE" = 'implement' ] ||
         | tr -d '\r' | sed 's/[[:space:]]*$//')"
 fi
 if [ "$STAGE" = 'implement' ] && [ -z "$MODEL" ]; then
-    # `session-workflow/issues/290`: `Level:` in the same committed header picks
-    # the implement default. L0/L1 are the levels issues/232's haiku trial
-    # covered; anything else, or no header at all, keeps sonnet. Only claude
-    # reads it -- codex has its own model policy.
     if [ "$AGENT" = 'claude' ]; then
         case "$(printf '%s' "$LEVEL" | tr '[:lower:]' '[:upper:]')" in
             L0|L1) DEFAULT_MODEL=claude-haiku-5-5 ;;
@@ -421,8 +251,6 @@ if [ "$STAGE" = 'implement' ] && [ -z "$MODEL" ]; then
     HEADER_MODEL="$(git -C "$REPO" show "master:$TICKET" 2>/dev/null \
         | sed -n '/^[[:space:]]*$/q; s/^Model:[[:space:]]*//p' | head -1 | tr -d '\r')"
     if [ -n "$HEADER_MODEL" ] && [ "$AGENT" = 'agy' ]; then
-        # `issues/283`, `issues/587`: agy's own model names (`agy models`); its claude-*
-        # names are spelled out so a claude alias or any other claude name still dies here.
         case "$HEADER_MODEL" in
             gemini-*|gpt-oss-*|claude-opus-5-5-low|claude-opus-5-5-medium|claude-opus-5-5-high|claude-sonnet-5-5-low|claude-sonnet-5-5-medium|claude-sonnet-5-5-high) ;;
             *) die "票頭 Model: 不是 agy 的模型，收到：$HEADER_MODEL（--agent agy 接受 gemini-*、gpt-oss-*、claude-opus-5-5-*、claude-sonnet-5-5-*）" ;;
@@ -434,8 +262,6 @@ if [ "$STAGE" = 'implement' ] && [ -z "$MODEL" ]; then
             *) die "票頭 Model: 不認得，收到：$HEADER_MODEL（票頭只接受 claude- 開頭的完整模型名稱，例如 claude-haiku-5-5）" ;;
         esac
     fi
-    # `issues/624`: consumer configuration overrides only the implicit Claude
-    # implement default; explicit CLI and committed header models still win.
     if [ "$AGENT" = 'claude' ] && [ -z "$HEADER_MODEL" ]; then
         if ! CONFIGURED_CLAUDE_IMPLEMENT_MODEL="$("$PY" "$PROTOCOL_CORE_ROOT/tools/lib/protocol_config.py" get claude_implement_model "$LEVEL")"; then
             die 'protocol 設定檔無法讀取 claude_implement_model。'
@@ -449,9 +275,6 @@ if [ "$STAGE" = 'implement' ] && [ -z "$MODEL" ]; then
         fi
     fi
 fi
-# `issues/641`: the review leg has its own configurable default, optionally per
-# `Level:`. The header `Model:` deliberately never reaches here (issues/236);
-# `close`/`triage` and other agents keep opus / their own policy.
 if [ "$STAGE" = 'review' ] && [ -z "$MODEL" ] && [ "$AGENT" = 'claude' ]; then
     if ! CONFIGURED_CLAUDE_REVIEW_MODEL="$("$PY" "$PROTOCOL_CORE_ROOT/tools/lib/protocol_config.py" get claude_review_model "$LEVEL")"; then
         die 'protocol 設定檔無法讀取 claude_review_model。'
@@ -464,17 +287,12 @@ if [ "$STAGE" = 'review' ] && [ -z "$MODEL" ] && [ "$AGENT" = 'claude' ]; then
         DEFAULT_MODEL="$CONFIGURED_CLAUDE_REVIEW_MODEL"
     fi
 fi
-# `session-workflow/issues/260`: `--model` / `--effort` are validated per agent.
-# codex takes any non-claude name as `-m` and `--effort` as a `-c` override;
-# nothing given means nothing passed, so `~/.codex/config.toml` decides.
 CODEX_MODEL=''
 if [ -n "$EFFORT" ]; then
     [ "$AGENT" = 'codex' ] || [ "$AGENT" = 'agy' ] || die "--effort 只給 codex 或 agy 用；claude 沒有這個旗標，收到：--effort $EFFORT"
 fi
 AGY_MODEL=''
 if [ "$AGENT" = 'agy' ]; then
-    # `issues/283`, `issues/587`: same rule as codex -- a claude model name is refused --
-    # except agy's own claude-5.5 names. Header `Model:` was already validated above.
     case "$MODEL" in
         claude-opus-5-5-low|claude-opus-5-5-medium|claude-opus-5-5-high|claude-sonnet-5-5-low|claude-sonnet-5-5-medium|claude-sonnet-5-5-high) ;;
         sonnet|opus|haiku|fable|claude-*) die "--agent agy 不能用 claude 的模型：$MODEL（agy 請給 gemini-*／gpt-oss-*，或 claude-opus-5-5-*／claude-sonnet-5-5-*）" ;;
@@ -491,9 +309,6 @@ elif [ "$AGENT" = 'codex' ]; then
     CODEX_MODEL="$MODEL"
     EFFECTIVE_MODEL="$DEFAULT_MODEL"
 elif [ -n "$MODEL" ]; then
-    # Validated once, here, rather than left to fail inside whatever the CLI
-    # does with a bad value -- "不要靜默傳給 CLI". `claude --help` documents
-    # the alias set; `claude-*` covers a full model name spelled out instead.
     case "$MODEL" in
         sonnet|opus|haiku|fable|claude-*) ;;
         *) die "不認得的 --model 值，收到：$MODEL（認得的別名是 sonnet／opus／haiku／fable，或 claude- 開頭的完整模型名稱）" ;;
@@ -509,23 +324,6 @@ SLUG="$(printf '%s' "$TICKET-$STAGE" | tr '/.' '--')"
 mkdir -p "$STATE_DIR" || die "建不出狀態目錄：$STATE_DIR"
 LOCK="$STATE_DIR/$SLUG.lock"
 
-# --- exit 2, moved ahead of the cap (`session-workflow/issues/164`, review) --
-#
-# The self-lock check below (the one that used to run after the cap and open
-# `$LOCK` unconditionally) is what decides *which* refusal is true when both
-# the cap and this ticket's own stage are occupied at once. If the cap ran
-# first and refused with exit 3, its message denied a condition that was true
-# at that very moment: exit 3 was pre-fix's exit 2, moved to another door.
-#
-# But probing a lock file that does not exist would recreate the exact garbage
-# `session-workflow/issues/164`'s first fix removed -- `exec 9>"$LOCK"` creates
-# the file the instant it runs, held or not. So this only opens `$LOCK` when it
-# is already there: existence is the necessary condition for anyone holding it,
-# so skipping the probe when it is absent costs nothing, and a refusal here
-# still leaves nothing behind for `board.py` to misread as a died leg
-# (`test_a_stale_lock_without_a_record_says_the_stage_died`). `SELF_LOCKED`
-# records whether this block already claimed fd 9, so the identical check
-# after the cap does not `exec` a second time and drop the lock it just took.
 refuse_if_self_locked() {
     if ! flock -n 9; then
         printf '這張票的這個階段已經有一個 session 在跑：%s（%s）\n' "$TICKET" "$STAGE" >&2
@@ -543,53 +341,6 @@ if [ -e "$LOCK" ]; then
     SELF_LOCKED=1
 fi
 
-# --- the concurrency cap (`session-workflow/issues/91`) -----------------------
-#
-# **Never creates the lock file** (`session-workflow/issues/164`): a cap refusal
-# must not touch `$LOCK` when the block above found nothing to open, or that
-# refusal would leave an unheld, record-less lock file behind --
-# indistinguishable on `board.py` from a leg that started and was killed
-# before writing anything (`test_a_stale_lock_without_a_record_says_the_stage_died`).
-# Running this block after the self-lock check above (rather than after taking
-# the lock outright) is what keeps that guarantee while still answering the
-# truer question first: the check above opens `$LOCK` only when it is already
-# there, so nothing on the way to a refusal here can produce a file that was
-# not there before. Not "checked before the lock file exists" any more --
-# when the file does exist, this block runs after it, and after this leg holds it.
-#
-# **Refuse loudly, never wait.** A `push_one.sh` blocked on a semaphore holds no
-# lock and has written no record, so it appears nowhere on `board.py` -- and
-# invisible waiting is precisely the failure shape this protocol keeps paying to
-# remove. Exit code 3, deliberately not 2: 2 already means "this ticket's this
-# stage is already running", which is a different fact and a different fix.
-#
-# **The criterion is `CHAIN_LEG`, and the cap applies to new dispatch only.**
-# Leg 1 is somebody typing a command or `push_driver.py` picking a ticket up.
-# Legs 2+ are the `exec` at the bottom of this file continuing a ticket that is
-# already committed and already routed -- refusing one of those would strand the
-# ticket at `Owner: push / Stage: review` with nobody coming for it, and
-# `push-lifecycle/issues/05`'s rescue only finds that shape by scanning. A
-# stranded ticket is worse than a deep queue, so the exemption is unconditional.
-#
-# **Counting is by holder, not by file.** The state directory still accumulates
-# lock files from every run that ever held one, so counting `*.lock` would let
-# history eat the allowance -- five unheld files were sitting there when this was
-# written. The holder probe is `roster._holders` via `board_model.push_runs()`, reused
-# rather than rewritten: `issues/79` exists because two tools disagreed about one
-# state, and a second probe here would be that ticket again.
-#
-# Known over-count, left alone on purpose: when a chain ends, this script calls
-# `push_driver.py --run-one` and **waits** for the child while still holding its
-# own lock, so the parent occupies a slot while doing nothing. Over-counting
-# under-uses the queue; under-counting overloads it. That is the safe direction,
-# and unwinding it is a change to the driver, not to this bound.
-#
-# `$LOCK` is excluded from the count in both cases, and since
-# `session-workflow/issues/164`'s second fix the two cases differ: when the
-# check above already took the lock, this leg *is* a holder and would otherwise
-# count itself, shrinking the cap by one exactly when a lock file was lying
-# around; when it did not, the path is still the one this run *would* take.
-# One exclusion covers both, and it keeps this probe identical to the one below.
 in_flight_legs() {  # -> "<ticket>\t<stage>\t<pid>" per held lock, ours excluded
     CLAUDE_PUSH_STATE_DIR="$STATE_DIR" "$PY" - "$REPO" "$LOCK" "$PROTOCOL_CORE_ROOT/tools" <<'PYEOF'
 import sys
@@ -610,10 +361,6 @@ PYEOF
 
 if [ "$MAX_CONCURRENT" -gt 0 ] && [ "$CHAIN_LEG" -le 1 ]; then
     if ! LEGS="$(in_flight_legs)"; then
-        # A broken probe is not a reason to refuse work -- the same call
-        # `verify_lock.sh` makes when it cannot build its lock directory. Both
-        # silent outcomes are worse than this line: a cap that quietly stops
-        # capping, and a cap that quietly blocks every dispatch.
         printf '[push] 數不出在跑的棒數（探針失敗）——這一棒不套用併發上限。\n' >&2
     else
         RUNNING=0
@@ -636,19 +383,6 @@ if [ "$MAX_CONCURRENT" -gt 0 ] && [ "$CHAIN_LEG" -le 1 ]; then
     fi
 fi
 
-# --- the Touches overlap gate (`session-workflow/issues/231`) -----------------
-#
-# After #223 moved verification to post-merge, parallelism is bounded by whether
-# two tickets touch the same files -- which used to live only in a decider's
-# memory. A ticket may declare `Touches:` (comma-separated paths/globs) in its
-# header; a fresh dispatch whose declaration overlaps that of another ticket
-# with a leg in flight is refused (exit 6). **Both sides must declare**: a
-# ticket without `Touches:` is never blocked and never blocks (gradual adoption).
-#
-# Same exemption as the cap and the stop-loss: `CHAIN_LEG <= 1` only -- a
-# continuation leg is already committed and routed, refusing it strands it.
-# In-flight comes from `in_flight_legs()`, not a second probe. A probe failure is
-# loud and lets the dispatch through, like the two gates above.
 touches_report() {  # $TLEGS: in-flight legs -> "clear" or "overlap\t<ticket>\t<mine>\t<theirs>"
     TOUCHES_LEGS="$TLEGS" "$PY" - "$REPO" "$TICKET" "$PROTOCOL_CORE_ROOT/tools" <<'PYEOF'
 import os
@@ -703,30 +437,6 @@ if [ "$CHAIN_LEG" -le 1 ]; then
     fi
 fi
 
-# --- the stop-loss gate (`session-workflow/issues/176`) -----------------------
-#
-# `push_driver.py`'s `_leg_hit_limit_reached` already refuses to redispatch a
-# ticket+stage that keeps hitting the budget wall in a row (`issues/168`) --
-# but that check only lives inside `push_driver.py`'s own scan loop. A decider
-# who runs this script directly bypasses that loop entirely: `issues/170` ran
-# five `budget_exhausted` legs in a row, $30.15, because `Hits:` was only ever
-# computed *after* the fact by `push_driver`, never read *before* dispatch here.
-#
-# **Reuses `push_driver`'s own criterion, does not redefine what counts as a
-# wall-hit** (the ticket's `明確不要做的`): same `Hits:`-header-first,
-# `board.leg_hit_streak`-fallback read, same `board.MAX_LEG_HITS` threshold.
-#
-# **Same exemption as the concurrency cap above, same reason.** `CHAIN_LEG` is
-# the criterion: leg 1 is a fresh dispatch (a person typing a command, or
-# `push_driver.py` picking a ticket up) -- the only leg this gate can see
-# before any work happens. Legs 2+ are this script's own `exec` at the bottom,
-# continuing a ticket that is already committed and already routed to a new
-# stage; refusing one of those strands it at `Owner: push` with nobody coming
-# for it, the same stranding the cap above already declines to cause.
-#
-# A probe failure (import error, unreadable git history) must not silently
-# either block or wave through every dispatch -- same "loud, not a shrug"
-# rule as `in_flight_legs()`'s own probe failure above.
 leg_hit_report() {  # -> "reached\t<hits>\t<max>" or "clear\t<hits>\t<max>"
     CLAUDE_PUSH_STATE_DIR="$STATE_DIR" "$PY" - "$REPO" "$TICKET" "$STAGE" "$PROTOCOL_CORE_ROOT/tools" <<'PYEOF'
 import sys
@@ -753,11 +463,6 @@ if [ "$CHAIN_LEG" -le 1 ]; then
             if [ "$OVERRIDE_HITS" -eq 1 ]; then
                 printf '[push] --override-hits：Hits: %s（上限 %s）已達停損，仍強制派工：%s / %s\n' \
                     "$LEG_HITS" "$LEG_HIT_MAX" "$TICKET" "$STAGE" >&2
-                # `session-workflow/issues/215`: this is the one observable
-                # refutation of a `leg-hit-cap` firing -- a human looked at the
-                # wall and said it was wrong. Same silent-failure contract as
-                # every other `rule_hit.py` call (`|| true`): writing this line
-                # must never affect whether the override itself goes through.
                 "$PY" "$PROTOCOL_CORE_ROOT/tools/lib/rule_hit.py" push_one.sh leg-hit-cap:overridden 2>/dev/null || true
             else
                 printf '[push] 停損：這張票這個階段已經連續撞牆 %s 次（上限 %s）——不派這一棒：%s / %s\n' \
@@ -772,23 +477,11 @@ if [ "$CHAIN_LEG" -le 1 ]; then
     fi
 fi
 
-# The lock is taken **before** the session starts and held by this script, which
-# is the session's parent -- so it is released when the session ends and not a
-# moment earlier. A second caller for the same ticket-and-stage fails loudly:
-# two sessions doing one stage would both commit, and the second one's merge is
-# where that stops being recoverable quietly.
-#
-# Skipped when `SELF_LOCKED=1`: the block above already opened `$LOCK` on fd 9
-# and confirmed nobody holds it, because the file existed before the cap ran.
-# `exec`-ing again here would open a fresh fd 9, silently releasing that lock
-# the instant it did.
 if [ "$SELF_LOCKED" -eq 0 ]; then
     exec 9>"$LOCK" || die "開不了鎖檔：$LOCK"
     refuse_if_self_locked
 fi
 
-# The .lock is already held: a taker either sees us in flight, or has
-# committed decider before this fresh driver dispatch re-reads ownership.
 if [ "${CLAUDE_PUSH_DRIVER_CHILD:-0}" = 1 ] && [ "$CHAIN_LEG" -le 1 ] && [ "$STAGE" = implement ]; then
     (
         flock -x 8
@@ -801,57 +494,19 @@ fi
 
 BASE="$(git -C "$REPO" rev-parse master)"
 
-# One id per run. Two things need it, and both were wrong without it:
-#   - `push_stop_gate.sh` keyed its block counter on ticket-and-stage, so a
-#     session killed halfway left its count against the next one's allowance
-#     (`push-lifecycle/issues/01`'s review). The bound is meant to be per run.
-#   - `Actor:` records who did a stage, and a one-shot session has no slot to
-#     name -- the run is the only identity it has (`issues/02`, P1).
-# A detached body keeps the id its shell already printed to the caller; a
-# chain continuation must not inherit it, hence the unset.
 RUN_ID="${CLAUDE_PUSH_DETACHED_RUN_ID:-push-$(date +%Y%m%dT%H%M%S)-$$}"
 unset CLAUDE_PUSH_DETACHED_RUN_ID
 
-# `session-workflow/issues/146`: derived from ticket + run, not chosen by the
-# leg itself. A leg killed mid-work (TERM, no Stop hook, nothing routed) leaves
-# whatever it committed on this branch -- but only if the name is something the
-# *next* leg can compute on its own; a self-chosen name dies with the process
-# that picked it. Reuses `SLUG`'s ticket-and-stage mangling rather than a
-# second one.
 CLAUDE_PUSH_BRANCH="push/$SLUG/$RUN_ID"
 
-# `session-workflow/issues/182`: the prompt used to name a branch and nothing
-# else, so each leg improvised where to put the worktree -- some ran
-# `new_worktree.sh <run-id>` (flat, under `.worktrees/`), some nested it under
-# the branch's own path (`.worktrees/push/<slug>/<run-id>`). `git worktree
-# remove` only ever deletes the leaf it was given, so the nested layout leaves
-# an empty `.worktrees/push/<slug>/` shell behind every single time -- 11
-# measured stray directories the day this was found, all from that half.
-# Flat wins (chosen here, see the ticket's Resolution for the reason):
-# derived from `CLAUDE_PUSH_BRANCH`'s own last segment -- the run id, already
-# unique -- rather than a second mangling of ticket+stage.
 CLAUDE_PUSH_WORKTREE_DIR=".worktrees/${CLAUDE_PUSH_BRANCH##*/}"
 
-# `push_driver.py`'s rescue picks up a dead leg's ticket+stage, not its branch
-# -- that only exists in a `.record` line, so a previous branch worth resuming
-# is passed in explicitly rather than derived a second time here.
 PREVIOUS_BRANCH_NOTE=''
 if [ -n "${CLAUDE_PUSH_PREVIOUS_BRANCH:-}" ]; then
     PREVIOUS_BRANCH_NOTE="$(printf '\n**前一棒在「%s」上留了未完成的進度，讀它的 log 然後接著做，不要從頭開始。**\n' \
         "$CLAUDE_PUSH_PREVIOUS_BRANCH")"
 fi
 
-# `session-workflow/issues/170`: `close` is the first stage with real closing
-# authority, so the blanket "你不可以把這張票結案" paragraph the prompt used to
-# hardcode would be false for it. implement/review keep that exact paragraph
-# unchanged -- only `close` gets the opposite text.
-#
-# `session-workflow/issues/171` added `triage` into the same else branch:
-# triage can rule on a ticket's routing, but `明確不要做的` still keeps closing
-# reserved for `close` -- so the text below names all three stages that lack
-# it, not just the two that existed when this comment was written
-# (`issues/113`'s failure shape: a leg that can disprove a stated cause
-# concludes the refusal is not about it).
 if [ "$STAGE" = 'close' ]; then
     CLOSE_AUTHORITY_NOTE="$(cat <<'EOF'
 **這一棒可以把這張票結案** —— 這正是 close 這個 PUSH 階段存在的理由。
@@ -1018,27 +673,8 @@ EOF
 )"
 fi
 
-# Only what a cold-starting implementer gets. No hints, no answers -- that is
-# what `session-workflow/issues/73` did, and its output was indistinguishable
-# from a resident session's.
-#
-# The delimiter is **quoted** (`<<'EOF'`) and the two values are substituted
-# afterwards, which is not a style choice. An unquoted heredoc runs command
-# substitution on the body, and this prompt cites tickets in backticks: on
-# 2026-08-13 `` `session-workflow/issues/71` `` was executed as a command,
-# `push_one.sh` exited 1 with `No such file or directory`, and no session ever
-# started. The same family as CLAUDE.md's rule about commit messages with
-# backticks -- and the reason that rule says use `-F <file>` rather than "be
-# careful". `test_the_prompt_is_not_run_as_a_command` keeps it from coming back.
-# The opening line is read from a shared file, not written twice: `prune_push_sessions.py`
-# reads the same file to decide whether a transcript is a spent PUSH leg
-# (`session-workflow/issues/189`). One definition means the two cannot drift out
-# of step silently -- a hand-edit to this heredoc's first line used to be
-# invisible to that other file entirely.
 PUSH_PROMPT_MARKER="$(cat "$PROTOCOL_CORE_ROOT/tools/internal/push_prompt_marker.txt")"
 
-# The stage -> sections table (`issues/322`). The only copy: the tests read the
-# prompt this produces, they do not carry a second table of their own.
 case "$STAGE" in
     implement) READING_ITEMS=(
         '### ① 路由'
@@ -1144,34 +780,9 @@ SETTINGS="$(cat <<'EOF'
 EOF
 )"
 
-# Codex has no `--settings` equivalent (`session-workflow/issues/121`): it reads
-# `.codex/hooks.json` from the repo root on disk, so the file has to exist there
-# before `codex exec` starts. Generated fresh on every codex leg, same reasoning
-# as `$SETTINGS` above -- a file checked into the tree would be a second copy of
-# a registration that already lives in `.claude/settings.json`, and the two
-# would drift.
-#
-# Verified against codex-cli 0.147.0 (`codex features list` shows
-# `hooks  stable  true`, on by default): `.codex/hooks.json` at the `-C` root is
-# read, its PreToolUse hook receives the same `tool_name` / `tool_input.command`
-# shape `kill_guard.sh` / `pipeline_guard.sh` already parse, and a hook that
-# prints `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny",...}}`
-# actually stops the command (`codex_core::tools::router: error=Command blocked
-# by PreToolUse hook: ...` on stderr; the denied command leaves no side effect).
-#
-# `push_write_guard.sh` is deliberately left out: its matcher is
-# `Write|Edit|MultiEdit|NotebookEdit`, Claude Code's own tool names for file
-# edits. Codex's PreToolUse only fires for shell-command tool calls (checked the
-# same way), so a matcher aimed at Codex's native edit tool would never trigger
-# -- a hook that is registered but never fires is the exact failure this ticket
-# is about, so it stays unwired rather than wired and silently inert.
 source "$PROTOCOL_CORE_ROOT/tools/lib/codex_hooks.sh"
 
 if [ "$AGENT" = 'claude' ]; then
-    # issues/342: every tool definition and MCP server is re-read each call, so a
-    # leg gets the six it uses and no MCP. `--tools` and `--mcp-config` are
-    # variadic, so they stay ahead of `--model` (single-valued) and the prompt
-    # appended below cannot be swallowed as a tool name.
     CLAUDE_SESSION_ID="$("$PY" -c 'import uuid; print(uuid.uuid4())')"
     CMD=(claude -p --session-id "$CLAUDE_SESSION_ID"
          --max-budget-usd "$BUDGET"
@@ -1182,7 +793,6 @@ if [ "$AGENT" = 'claude' ]; then
          --strict-mcp-config --mcp-config '{"mcpServers":{}}'
          --model "$EFFECTIVE_MODEL")
 elif [ "$AGENT" = 'agy' ]; then
-    # `-p` takes the next word as the prompt, so it is attached as `-p=<prompt>` at run time
     CMD=("${AGY_BIN:-agy}" --dangerously-skip-permissions --output-format json
          --model "$AGY_MODEL")
     [ -n "$EFFORT" ] && CMD+=(--effort "$EFFORT")
@@ -1195,14 +805,7 @@ else
     [ -n "$EFFORT" ] && CMD+=(-c "model_reasoning_effort=$EFFORT")
 fi
 
-# `--dangerously-bypass-hook-trust` (already on `CMD` above) is what lets a
-# freshly (re)written `.codex/hooks.json` run without a pre-persisted trust
-# hash -- this file changes on every leg, so trusting it once and leaving it
-# alone is not the model.
 
-# `session-workflow/issues/283`: agy reads `.agents/hooks.json` from its workspace (the
-# directory it is started in; no trust step). Hook names are top-level keys, PreToolUse's
-# matcher is `run_command`; `agy_hook_adapter.py` translates to the repo's own guards.
 write_agy_hooks_json() {
     local dir="$REPO/.agents" file="$REPO/.agents/hooks.json" tmp adapter
     adapter="python3 $PROTOCOL_CORE_ROOT/tools/hooks/agy_hook_adapter.py"
@@ -1226,50 +829,14 @@ write_agy_hooks_json() {
     return 1
 }
 
-# The audit line goes to the state dir at startup; the ticket only learns the
-# actor at the session's first commit (`issues/02`, ruling two). Both halves are
-# needed and they used to be treated as a choice:
-#
-#   * recording an actor only on success is an audit trail that omits every
-#     failure -- so the run is written here, before anything can go wrong, and it
-#     survives whatever happens next;
-#   * writing it into the ticket up front left an **uncommitted modification in a
-#     shared tree** every time a run died early. Measured on 2026-08-13: a
-#     `--budget 0.05` run spent its whole budget in two turns, committed nothing,
-#     and left exactly that line behind -- the "refused but half-written" shape
-#     this protocol keeps paying for.
-#
-# So: this file records the attempt, and the prompt asks the session to add
-# `Actor:` when it makes its first commit. A run that does nothing leaves the
-# ticket byte-for-byte alone.
-#
-# Note for whoever moves that instruction: it says "after the `Stage:` line",
-# which is a place, and the header's other fields are not all single-line --
-# `Priority:` is free-form prose and has been wrapped across three lines at least
-# once. Anchoring on `Stage:` avoids the question; anchoring on "the end of the
-# header" does not (the old insertion did, and it landed in the middle of a
-# wrapped `Priority:`).
 record_started() {
     mkdir -p "$STATE_DIR" 2>/dev/null || return 0
-    # Record the tree at dispatch time.  This is audit data; the gate makes the
-    # safety decision later from the session's actual cwd.
     local tree
     tree="$(git rev-parse --show-toplevel 2>/dev/null || git -C "$REPO" rev-parse --show-toplevel 2>/dev/null || echo '?')"
-    # `--model` only feeds the claude side (line ~306); codex has no such flag,
-    # so its leg carries no model info at all rather than a guessed default --
-    # blank here reads as "not applicable", the same distinction `board.py`
-    # keeps between blank and "no `model=` field because this record predates
-    # this line" (`session-workflow/issues/117`).
     local model=''
     [ "$AGENT" = 'claude' ] && model="$EFFECTIVE_MODEL"
-    # `issues/260`: a codex leg records only a model it was explicitly given.
     [ "$AGENT" = 'codex' ] && model="$CODEX_MODEL"
     [ "$AGENT" = 'agy' ] && model="$AGY_MODEL"
-    # `branch=`: `session-workflow/issues/146` -- the driver's rescue of a dead
-    # leg (`push_driver.py`'s `candidates()`) has only this record to read the
-    # branch from; the leg's own environment is gone with the process.
-    # `issues/446`: the claude session id lets the board read the model that is
-    # really answering from the transcript while the leg runs.
     local session=''
     [ "$AGENT" = 'claude' ] && session="${CLAUDE_SESSION_ID:-}"
     printf '%s\t%s\t%s\tstarted\trun=%s\tbase=%s\tagent=%s\ttree=%s\tmodel=%s\tbranch=%s\tsession=%s\n' \
@@ -1278,30 +845,12 @@ record_started() {
         >> "$(push_run_record_path "$STATE_DIR" "$RUN_ID")" 2>/dev/null || true
 }
 
-# The other half of the pair, and the reason it exists is a statistic rather than
-# a display: without it a run that finished and a run that was killed leave
-# byte-identical traces on disk (`session-workflow/issues/79`).
-#
-# Four fields, and `model` is the one most easily left out -- per-turn cost differs
-# by nearly two times between models (measured: Opus 0.0989 vs sonnet 0.0525), so a
-# sample without it is a pile of amounts whose average means nothing. The user's
-# ruling on 2026-08-13 is that the budget number comes *from* these samples later,
-# which is why this line only accumulates them and changes no default.
-#
-# **A `finished` line does not make "no finished line" mean "still running".**
-# In flight is answered by the lock, here and in `board.py` (`issues/79` item 2).
 record_finished() {  # record_finished <exit> <wall seconds> <json file> [terminal reason]
     mkdir -p "$STATE_DIR" 2>/dev/null || return 0
     local model_hint=''
     [ "$AGENT" = 'claude' ] && model_hint="$EFFECTIVE_MODEL"
     [ "$AGENT" = 'codex' ] && model_hint="$CODEX_MODEL"
     [ "$AGENT" = 'agy' ] && model_hint="$AGY_MODEL"
-    # `session-workflow/issues/222`: the `session_id` this run's own JSON payload
-    # carries (claude's `-p --output-format json` puts it on the last document,
-    # same document `num_turns`/`total_cost_usd`/`usage` already come from) is
-    # written to a scratch file rather than mixed into `$fields`'s stdout --
-    # `$fields` is later spliced whole, with `%s`, into one `legs.tsv` row, and
-    # a second stdout line would land as an embedded newline inside that row.
     local session_id_file
     session_id_file="$(mktemp 2>/dev/null || printf '%s' "$STATE_DIR/.sid.$$")"
     local fields
@@ -1330,9 +879,6 @@ try:
         sid_handle.write(str(payload.get('session_id') or ''))
 except OSError:
     pass
-# `model` from the payload when it carries one, else the flag this run passed,
-# else the CLI's own default -- named rather than blank, because a blank field in
-# a sample reads as "no model" instead of "the default one".
 model = payload.get('model') or (sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] else '') or 'cli-default'
 usage = payload.get('usage', {})
 if not isinstance(usage, dict):
@@ -1340,17 +886,6 @@ if not isinstance(usage, dict):
 output_details = usage.get('output_tokens_details', {})
 if not isinstance(output_details, dict):
     output_details = {}
-# Field names/order below are load-bearing (`board.py`'s parser and the 29
-# already-accumulated `legs.tsv` lines) -- only the *source* keys on the
-# right of each `.get()` changed (`session-workflow/issues/161`). claude's
-# `-p --output-format json` and codex's `turn.completed` name these three
-# fields differently (claude: `cache_read_input_tokens`,
-# `cache_creation_input_tokens`, `output_tokens_details.thinking_tokens`;
-# codex: `cached_input_tokens`, `cache_write_input_tokens`,
-# `reasoning_output_tokens` -- flat, no nesting). Read claude's key first,
-# fall back to codex's, and only `?` when neither payload has it
-# (`issues/161` review: the first pass read only claude's keys and silently
-# turned every codex leg's three fields into `?`).
 token_fields = (
     ('input_tokens', usage.get('input_tokens', '?')),
     ('cached_input_tokens',
@@ -1363,15 +898,10 @@ token_fields = (
      output_details.get('thinking_tokens',
                         usage.get('reasoning_output_tokens', usage.get('thinking_tokens', '?')))),
 )
-# `issues/238`: the model that really ran = the `modelUsage` keys of this leg's
-# JSON (`model=` above is what was *requested*, and an alias drifts). claude
-# legs only; a codex leg writes the field empty.
 model_usage = payload.get('modelUsage')
 model_actual = ''
 if len(sys.argv) > 4 and sys.argv[4] == 'claude' and isinstance(model_usage, dict):
     model_actual = ','.join(str(key) for key in model_usage)
-# `issues/446`: what each model cost, biggest first, so the board can name the
-# model that did the work and show the rest as a share. Key order is not stable.
 model_usage_field = ''
 cost_value = payload.get('total_cost_usd', '?')
 if sys.argv[4] == 'codex':
@@ -1383,9 +913,6 @@ if sys.argv[4] == 'codex':
     if actual:
         model_usage_field = f'{actual}:?'
         model_actual = actual  # issues/652: the same rollout name; unknown stays empty
-    # `issues/583`: codex reports no cost, so price its tokens at API rates
-    # (`token_prices.py`; a subscription, so an equivalent, not a charge). No
-    # model or any `?` count -> stays `?`, never 0. claude keeps the CLI's own figure.
     from token_prices import estimate_usd
     fields_by_name = dict(token_fields)
     estimate = estimate_usd(
@@ -1396,10 +923,6 @@ if sys.argv[4] == 'codex':
     if estimate is not None:
         cost_value = estimate
 elif sys.argv[4] == 'agy':
-    # `issues/587`, `issues/589`: agy is a subscription and reports no cost. Real
-    # multi-step legs show `cache_read_tokens` far exceeding `input_tokens`, so
-    # `input_tokens` excludes cached reads (`input_includes_cached=False`) and
-    # agy has no cache-write charge (`cache_write_input_tokens=0`).
     sys.path.insert(0, sys.argv[-1] + '/lib')
     from token_prices import estimate_usd
     fields_by_name = dict(token_fields)
@@ -1417,29 +940,18 @@ if len(sys.argv) > 4 and sys.argv[4] == 'claude' and isinstance(model_usage, dic
     ranked = sorted(((str(key), _cost(value)) for key, value in model_usage.items()),
                     key=lambda pair: -(pair[1] if pair[1] is not None else -1.0))
     model_usage_field = ','.join(f"{key}:{'?' if cost is None else cost}" for key, cost in ranked)
-# `issues/241`: the CLI reports `subtype: success` even when the API turned the
-# call away (usage limit), so `reason=` must look at the error evidence first.
-# rate_limit: HTTP 429, or (only for a failed run -- a good run may merely
-# *mention* the words) `rate_limit`/`spend limit` in the result/error text.
-# api_error: non-zero exit with zero output tokens, or `is_error`; a budget stop
-# keeps its own reason. `resets_at=` keeps "10:40pm (Asia/Taipei)" verbatim.
 import re
 try:
     exit_code = int(sys.argv[5]) if len(sys.argv) > 5 else 0
 except ValueError:
     exit_code = 0
-# `issues/283`: agy's payload is one object with `status: SUCCESS|ERROR` and `error` text.
 agy_error = sys.argv[4] == 'agy' and payload.get('status') == 'ERROR'
 failed = exit_code != 0 or payload.get('is_error') is True or agy_error
-# `issues/279`: codex's failure payload is `turn.failed` with `error` a dict, so
-# the words live in `error['message']`; "out of credits" and "usage limit" are the
-# codex wordings of the same wall ("rate limit" with a space too).
 error_value = payload.get('error')
 if isinstance(error_value, dict):
     error_value = error_value.get('message')
 error_text = ' '.join(str(value or '') for value in (payload.get('result'), error_value)).lower()
 subtype = payload.get('subtype', 'unknown')
-# `issues/281`: codex has no `subtype`; its success line is `turn.completed` with exit 0.
 if sys.argv[4] == 'codex' and 'subtype' not in payload and payload.get('type') == 'turn.completed' \
         and exit_code == 0:
     subtype = 'success'
@@ -1474,7 +986,6 @@ print('\t'.join((
 )))
 PYEOF
 )"
-    # `issues/238`: say what an alias (or a drifted name) really resolved to.
     local actual_model
     actual_model="$(printf '%s' "$fields" | tr '\t' '\n' | sed -n 's/^model_actual=//p' | head -1)"
     if [ "$AGENT" = 'claude' ] && [ -n "$actual_model" ]; then
@@ -1486,19 +997,6 @@ PYEOF
     local session_id_from_payload=''
     [ "$AGENT" = 'claude' ] && session_id_from_payload="$(cat "$session_id_file" 2>/dev/null)"
     rm -f "$session_id_file" 2>/dev/null
-    # `session-workflow/issues/222`: `prune_push_sessions.sh` deletes every PUSH
-    # transcript daily, so a context-cost number computed *from* the transcript
-    # has to be written here, at the moment the transcript still exists, or it
-    # is gone for good. Five fields, same five `context_profile.py --summary`
-    # prints, appended after `$verdict_field` -- never in the middle, never
-    # renaming an existing field (`board.py` reads `fields[2]`/`fields[3]` and
-    # scans for `total_cost_usd=` by name, both unaffected by anything added at
-    # the end). A codex leg, a missing `session_id`, a missing transcript, or a
-    # failing `context_profile.py` all fall to the same `?` placeholder --
-    # **the field always exists**, this file's existing "unknown" vs. "absent"
-    # rule (see `record_started`'s `model=`) -- and none of them may change
-    # this leg's own exit code: this leg's job is the ticket, not the
-    # measurement.
     local ctx_fields='' ctx_reason=''
     if [ "$AGENT" != 'claude' ]; then
         ctx_reason='agent 不是 claude'
@@ -1522,18 +1020,6 @@ PYEOF
         printf '[push] 這一棒沒有 context profile：%s\n' "$ctx_reason" >&2
     fi
     terminal_reason="${4:+terminal_reason=$4}"
-    # `verdict=`, review stage only (`session-workflow/issues/163`): 14 review
-    # legs in a row all judged "pass" with zero bounces, and the decider's own
-    # independent check later found defects in 6 of them -- nothing recorded
-    # what a review leg actually decided, so that gap was only ever visible by
-    # recall. Read from **the committed header**, same rule `committed_field`
-    # is used for below and for the same reason: a session cannot report its
-    # own verdict, only route the ticket in git. Left blank for a non-review
-    # leg, which never had a verdict to report -- this file's existing way of
-    # saying "not applicable" (`model=` in `record_started`). A review leg
-    # that crashed or ran out of budget without routing anything still gets
-    # `verdict=unknown` below, because the `case` falls through to `*)`
-    # rather than leaving the field blank.
     local verdict_field=''
     if [ "$STAGE" = 'review' ]; then
         case "$(committed_field Status)" in
@@ -1543,12 +1029,6 @@ PYEOF
             *)               verdict_field='verdict=unknown' ;;
         esac
     fi
-    # `verify_wait=` is how much of `wall=` was spent standing in the verify
-    # queue rather than working (`issues/91`). **Always printed, 0 when there was
-    # no queue** -- an absent field and a zero field would have to be told apart
-    # by whoever reads a pile of these, and "the tool did not have it" and "the
-    # answer is none" are exactly the two things this repo keeps conflating.
-    # `verify_lock.sh` appends one line per wait; summing is this side's job.
     local waitfile verify_wait
     waitfile="$STATE_DIR/$(printf '%s' "$RUN_ID" | tr '/.' '--').verifywait"
     verify_wait=0
@@ -1556,8 +1036,6 @@ PYEOF
         verify_wait="$(awk '{ total += $1 } END { printf "%d", total + 0 }' \
             "$waitfile" 2>/dev/null)" || verify_wait=0
     fi
-    # `issues/583`: where `total_cost_usd=` came from -- the CLI's own figure
-    # (claude) or a token-price estimate (codex). Row tail, after every older field.
     local cost_source='estimate'
     [ "$AGENT" != 'claude' ] || cost_source='cli'
     local line
@@ -1566,10 +1044,6 @@ PYEOF
         "$terminal_reason" "$fields" "$verdict_field" "$ctx_fields" "$cost_source")"
     printf '%s\n' "$line" \
         >> "$(push_run_record_path "$STATE_DIR" "$RUN_ID")" 2>/dev/null || true
-    # The persistent copy (`issues/148`), same line, different base -- and
-    # unlike the tmpfs write above, a failure here must not be `|| true`:
-    # "silently no sample" is exactly the failure shape this ticket exists to
-    # remove.
     if ! mkdir -p "$LEGS_DIR" 2>/dev/null; then
         printf '[push] 無法建立持久成本記錄目錄 %s，這一棒的樣本不會被存起來\n' \
             "$LEGS_DIR" >&2
@@ -1586,20 +1060,8 @@ export CLAUDE_PUSH_BASE="$BASE"
 export CLAUDE_PUSH_STATE_DIR="$STATE_DIR"
 export CLAUDE_PUSH_BRANCH
 export CLAUDE_PUSH_WORKTREE_DIR
-# `CLAUDE.md`〈第二個 session 自動是 implementer〉: this is the
-# second session that rule is about, and until now nothing here set it.
-# `session_role.py`'s fallback is `decider` (P4, deliberately), so a leg that
-# never declares a role resolves to decider and `stop_gate.sh` then reads its
-# own just-routed `needs-close`/decider ticket as unfinished work sitting in its
-# own inbox (`session-workflow/issues/118`, `issues/110`'s review leg). Exported
-# once here, ahead of the agent branch below, so both `claude` and `codex` legs
-# inherit it -- `codex_stop_dispatch.sh` reads `CLAUDE_PUSH_TICKET` the same way.
 export SESSION_ROLE=implementer
 
-# `session-workflow/issues/504`: a leg's hand-run multi-file pytest was single
-# core (15 files: 392 s serial, 199 s with `-n 6`). `lib/pytest_par.sh` owns the one
-# knob and its default (`issues/514`), shared with `integrate.sh`; a consumer sets
-# `"push_pytest_addopts": ""` to turn it off.
 source "$PROTOCOL_CORE_ROOT/tools/lib/pytest_par.sh"
 PYTEST_PAR="$(pytest_par "$PY" "$PROTOCOL_CORE_ROOT")" \
     || die 'protocol 設定檔無法讀取（push_pytest_addopts）。'
@@ -1607,7 +1069,6 @@ if [ -n "$PYTEST_PAR" ] && "$PY" -c 'import xdist' >/dev/null 2>&1; then
     export PYTEST_ADDOPTS="${PYTEST_ADDOPTS:+$PYTEST_ADDOPTS }$PYTEST_PAR"
 fi
 
-# claude and codex share the 1800s wall clock and the stall watcher; agy keeps 900.
 case "$AGENT" in
     claude) AGENT_WALL_CLOCK_SECONDS="${CLAUDE_PUSH_CLAUDE_WALL_CLOCK_TIMEOUT_SECONDS:-1800}" ;;
     codex)  AGENT_WALL_CLOCK_SECONDS="${CLAUDE_PUSH_CODEX_WALL_CLOCK_TIMEOUT_SECONDS:-1800}" ;;
@@ -1626,26 +1087,12 @@ if [ "$DRY_RUN" = 1 ]; then
     if [ "$AGENT" = 'codex' ]; then
         printf '閘門：%s/.codex/hooks.json（真跑時現生，dry-run 不寫檔）——PreToolUse: kill_guard.sh, pipeline_guard.sh, push_suite_guard.sh；Stop: codex_stop_dispatch.sh → push_stop_gate.sh\n' "$REPO"
     fi
-    # The prompt itself, because the only way the backtick bug was visible was
-    # by looking at what the session would actually receive.
     printf -- '--- 提示 ---\n%s\n--- 提示結束 ---\n' "$PROMPT"
-    # `session-workflow/issues/164`'s third fix: this leg took `$LOCK` above
-    # (either the pre-existing file at `refuse_if_self_locked`, or fresh via
-    # `exec 9>"$LOCK"` right before the cap block) to prove nobody else holds
-    # it, but a dry run never calls `record_started` -- so leaving the file
-    # behind is the same trace as a leg that started and died
-    # (`test_a_stale_lock_without_a_record_says_the_stage_died`). A dry run
-    # answers "would this dispatch, right now?"; it hands nothing off, so it
-    # cleans up what it took to ask that question.
     rm -f "$LOCK"
     exit 0
 fi
 
-# After the dry-run exit: a dry run is not an attempt, and an audit trail that
-# counts rehearsals is one more thing to explain away.
 if [ -n "${CLAUDE_PUSH_HANDOFF:-}" ]; then
-    # The detach point: every gate has passed. Hand the shell its answer, and
-    # drop the trap so a later exit is not mistaken for a refusal.
     trap - EXIT
     printf 'started run=%s log=%s\n' "$RUN_ID" "$STATE_DIR/$(printf '%s' "$RUN_ID" | tr '/.' '--').out" \
         > "$CLAUDE_PUSH_HANDOFF.tmp" && mv "$CLAUDE_PUSH_HANDOFF.tmp" "$CLAUDE_PUSH_HANDOFF"
@@ -1661,14 +1108,6 @@ if [ "$AGENT" = 'codex' ]; then
     [ "$HOOKS_RC" -ne 2 ] || die '消費者追蹤的 hooks.json 缺少 codex_stop_dispatch.sh，拒跑 codex 棒'
 fi
 [ "$AGENT" = 'agy' ] && write_agy_hooks_json
-# `9<&-`: the lock fd must not be inherited. `fuser` on the P0 run printed
-# **three** pids holding it, and `inbox_watch.sh:233` already carries the same
-# fix with the reason written out -- this repo has paid for orphaned locks twice
-# (`session-workflow/issues/10` and `16`). It also makes the docstring above true:
-# release happens when the last holder closes the fd, not when the parent exits.
-# Captured to a file and then printed, **not** piped to `tee`: a pipeline would
-# make `$?` the filter's and this exit code is the whole answer
-# (`CLAUDE.md`, the `--ff-only | tail` incident).
 if [ "$AGENT" = codex ]; then
     JSON_OUT="$STATE_DIR/$(printf '%s' "$RUN_ID" | tr '/.' '--').jsonl"
 else
@@ -1678,8 +1117,6 @@ if [ "$AGENT" = 'agy' ]; then
     timeout --signal=TERM --kill-after=5 "$WALL_CLOCK_TIMEOUT_SECONDS" \
         "${CMD[@]}" "-p=$PROMPT" < /dev/null 9<&- > "$JSON_OUT"
 else
-    # claude and codex share one watcher; only the activity file differs
-    # (claude: its transcript; codex: the `--json` stream in `$JSON_OUT`).
     if [ "$AGENT" = 'codex' ]; then
         WATCH_ACTIVITY="$JSON_OUT"
     else
@@ -1787,7 +1224,6 @@ WATCHER
     printf '%s\n' "$WATCHER_PID" > "$RUN_MARKER.watcher.pid"
     wait "$CLAUDE_PID"
     RC=$?
-    # A terminating watcher finishes escalation (and any stall notification) first.
     if [ ! -e "$RUN_MARKER.stalled" ] && [ ! -e "$RUN_MARKER.letgo_grace" ]; then
         kill "$WATCHER_PID" 2>/dev/null || true
     fi
@@ -1795,13 +1231,6 @@ WATCHER
     CLAUDE_RC=$RC
 fi
 RC=${CLAUDE_RC:-$?}
-# `issues/265`: the CLI has returned, but whatever it spawned may not have --
-# codex's children sit in their own process group, so `timeout` never reached
-# them, and an `integrate.sh` left running would land *after* the chain below
-# reads the ticket header. Every process of this leg inherited `CLAUDE_PUSH_RUN`
-# (exported above, unique per leg), so scan `/proc/*/environ` for it, spare this
-# script and its ancestors, TERM, wait up to 5 s, then KILL. No `$(...)` or pipe
-# around the walk: a subshell would carry the marker too.
 reap_leg_processes() {
     local -A spare=()
     local p=$$ k v pp
@@ -1850,42 +1279,7 @@ record_finished "$RC" "$WALL" "$JSON_OUT" "$TERMINAL_REASON"
 rm -f "$JSON_OUT"
 printf '[push] 結束，exit=%s，牆鐘 %s 秒\n' "$RC" "$WALL" >&2
 
-# --- the chain (`push-lifecycle/issues/03`, P2) -------------------------------
-#
-# The next leg is started from **the committed header**, not from anything the
-# session said. That is the whole difference between a handoff and a claim: a
-# session cannot chain by asserting it finished, only by actually routing the
-# ticket in git -- and if it dies mid-work there is nothing to read, so nothing
-# starts. `git` is the only thing being trusted here.
-#
-# Which is also why the decider leaves the loop: nobody has to look at
-# `needs-review` and type the next command.
-#
-# (`committed_field` itself now lives above `record_finished`, `issues/163` --
-# that function's `verdict=` field needs it before this comment's own read of
-# `Owner:`/`Stage:` happens.)
 
-# `issues/147`: how many times review has bounced the current implement stage
-# back. A missing line means 0 -- the field did not exist before this ticket, so
-# every bounce that happened before it landed reads as "never bounced" rather
-# than as a false 2. Non-numeric content (a stray hand-edit) also folds to 0
-# instead of tripping the `-ge` comparison below on a string.
-#
-# `session-workflow/issues/172`'s〈順手一起收〉: `push_driver.py`'s `_bounces`
-# folds the same rule ("missing or non-numeric -> 0") over the same field, and
-# its own docstring calls this function out by name as the mirror. **Not**
-# merged into one implementation, and the reason is the *input*, not the fold:
-# this parses `git show master:$TICKET`'s raw text through `committed_field`,
-# that reads an already-parsed header dict. Only the last line -- "not all
-# digits -> 0" -- is shared, so a shared implementation would shell out to
-# Python for one comparison while each side kept its own parse.
-#
-# `session-workflow/issues/172`'s review leg corrected an earlier version of
-# this comment that cited that ticket's〈明確不要做的〉as forbidding the merge.
-# It does not: that section rules out converting *other* `push_one.sh`
-# functions, having just counted this one as one of the two genuinely
-# duplicated ones. Declining is allowed by〈順手一起收〉("明說不做並寫下理由"),
-# on the reason above -- not on a prohibition that section does not contain.
 committed_bounces() {
     local raw
     raw="$(committed_field Bounces)"
@@ -1898,10 +1292,6 @@ committed_bounces() {
 NEXT_OWNER="$(committed_field Owner)"
 NEXT_STAGE="$(committed_field Stage)"
 
-# `session-workflow/issues/390`: the header above is master's. If this leg's own
-# branch has commits master lacks and the header still names this same stage,
-# the work never landed (integration was blocked) and re-running the stage from
-# master would throw it away. Stop; the driver continues from the branch.
 if [ "$NEXT_OWNER" = 'push' ] && [ "$NEXT_STAGE" = "$STAGE" ]; then
     UNMERGED="$(git -C "$REPO" rev-list --count "master..$CLAUDE_PUSH_BRANCH" 2>/dev/null || true)"
     case "$UNMERGED" in ''|*[!0-9]*) UNMERGED=0 ;; esac
@@ -1916,41 +1306,16 @@ if [ "$NEXT_OWNER" = 'push' ] && [ "$NEXT_STAGE" = "$STAGE" ]; then
     fi
 fi
 
-# Only `push` is ours to continue. A ticket routed to a slot, to the decider, or
-# to `ready-for-human` has deliberately left PUSH, and picking it up anyway would
-# be the chain overruling a routing decision somebody made on purpose.
 if [ "$NEXT_OWNER" != 'push' ]; then
     [ -n "$NEXT_OWNER" ] && printf '[push] 鏈到此為止：下一棒是 %s（不是 push），不接。\n' \
         "$NEXT_OWNER" >&2
     if [ "${CLAUDE_PUSH_DRIVER_CHILD:-0}" != 1 ]; then
-        # `session-workflow/issues/166`: this leg's own work is over, and the
-        # only thing left is a call that can block for as long as the driver's
-        # pick takes to run -- so this leg's own lock must be gone before that
-        # call, not after it returns. Bare `exec 9>&-` (no command) changes
-        # *this shell's* own fd table, same mechanism `exec 9>"$LOCK"` used to
-        # open it; a redirect attached to the `"$PY"` line instead (like the
-        # one already on the `claude`/`codex` call above) only keeps the
-        # driver from inheriting it -- this shell would still hold it for the
-        # whole wait. Same line repeats at the two other call sites below that
-        # can make the same claim about their own header (the `MAX_CHAIN_LEGS`
-        # call site further down deliberately does not -- see the comment
-        # there).
         exec 9>&-
         "$PY" "$PROTOCOL_CORE_ROOT/tools/push_driver.py" --run-one || true
     fi
     exit "$RC"
 fi
 
-# `issues/147`: a review bounce routes back to `Owner: push / Stage: implement`,
-# which used to be indistinguishable from "nothing routed" -- the chain only
-# ever continued on `Stage: review`, so a bounce ended it and the ticket sat at
-# `Owner: push` until a human ran the next leg by hand. The first bounce now
-# continues on its own (the common case: review found one thing, the fix is
-# small); the second stops on purpose, because a ticket still wrong after one
-# fix asked the wrong question rather than needing another try (measured in a
-# consumer repo, `readiness-signals/issues/18`: 9 legs / $29.48, and every one
-# of those 6 review rounds found a real defect -- the ticket's framing was the
-# problem, not review being too strict).
 if [ "$NEXT_STAGE" = 'implement' ]; then
     BOUNCES="$(committed_bounces)"
     if [ "$BOUNCES" -ge 2 ]; then
@@ -1971,45 +1336,19 @@ elif [ "$NEXT_STAGE" != 'review' ]; then
     exit "$RC"
 fi
 if [ "$CHAIN_LEG" -ge "$MAX_CHAIN_LEGS" ]; then
-    # Loud, not silent. A chain that stops without saying so is indistinguishable
-    # from one that finished, and that difference is the whole reason for a bound.
     printf '[push] 鏈的上限到了（%s 棒，MAX_CHAIN_LEGS=%s）——停在這裡，不接下一棒。\n' \
         "$CHAIN_LEG" "$MAX_CHAIN_LEGS" >&2
     printf '  票現在是 Owner: %s / Stage: %s，要接就手動跑：\n' "$NEXT_OWNER" "$NEXT_STAGE" >&2
     printf '  %s %s %s\n' "$0" "$TICKET" "$NEXT_STAGE" >&2
-    # No `exec 9>&-` here, unlike the three call sites above -- deliberately.
-    # Those three each leave a header `push_driver.py` will not dispatch this
-    # exact ticket+stage from again -- but the exclusions live in two layers,
-    # and only two of them are `unclaimed()`'s: `Owner` no longer `push`, and
-    # `Stage` outside `implement`/`review`. `Bounces >= 2` is dropped one layer
-    # later, in `run_one()`'s `dispatchable` filter; `unclaimed()` has no
-    # `Bounces` logic at all. So moving that filter into `unclaimed()` -- or
-    # out of `run_one()` -- is what would make the `Bounces >= 2` call site
-    # unsafe.
-    #
-    # `MAX_CHAIN_LEGS` leaves none of that: `CHAIN_LEG` is an env var, not
-    # anything written to the ticket, so the header here is unremarkable
-    # `push`/`implement-or-review` -- exactly what `unclaimed()`
-    # looks for. Closing this fd would let the driver immediately re-dispatch
-    # the very ticket this bound just stopped, restarting it at leg 1 and
-    # erasing the bound it exists to enforce (measured: this is what turns
-    # `MAX_CHAIN_LEGS` firing on a stuck `Bounces` counter from "stop and ask
-    # a human" into an unbounded loop of real, billed legs -- caught by
-    # `test_the_chain_stops_at_its_bound_and_says_so` going red when this
-    # site got the same `exec 9>&-` as the other three).
     if [ "${CLAUDE_PUSH_DRIVER_CHILD:-0}" != 1 ]; then
         "$PY" "$PROTOCOL_CORE_ROOT/tools/push_driver.py" --run-one || true
     fi
     exit "$RC"
 fi
 
-# A committed dependency can change while the previous leg is in flight.
 check_after || exit "$RC"
 
 printf '[push] 交棒：%s → 第 %s 棒\n' "$NEXT_STAGE" "$(( CHAIN_LEG + 1 ))" >&2
-# `session-workflow/issues/592`: when handing off to review with no pinned
-# `Agent:` header, re-pick via `agent_pick.py --stage review --exclude "$AGENT"`
-# (soft cross-agent review); clear MODEL/EFFORT whenever the agent changes.
 NEXT_AGENT="$AGENT"
 if [ "$NEXT_STAGE" = 'review' ] && [ -z "$TICKET_AGENT" ]; then
     if NEXT_PICK_JSON="$("$PY" "$PROTOCOL_CORE_ROOT/tools/agent_pick.py" --stage review --exclude "$AGENT" --json 2>/dev/null)"; then
@@ -2021,9 +1360,6 @@ if [ "$NEXT_AGENT" != "$AGENT" ]; then
     MODEL=''
     EFFORT=''
 fi
-# `exec` on purpose: this leg is finished and its lock must be gone before the
-# next one asks for it. Keeping this process alive as a parent would hold `9>`
-# open and the next leg would wait for a session that is doing nothing.
 AGENT_OVERRIDE_ARGS=()
 [ "$OVERRIDE_AGENT" -eq 1 ] && AGENT_OVERRIDE_ARGS=(--override-agent)
 exec env "CLAUDE_PUSH_CHAIN_LEG=$(( CHAIN_LEG + 1 ))" \
