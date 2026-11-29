@@ -1,34 +1,7 @@
 #!/usr/bin/env python3
 #: usage: ./.protocol/tools/board.py
 #: role: cli, lib
-"""A board for the human: open tickets, what is running, and what the protocol costs.
-
-`session-workflow/issues/68`, and **half of what it was written for is gone**.
-The original join -- *a ticket points at a slot, and nobody is listening on that
-slot* -- cannot be computed any more and does not need to be: P4
-(`push-lifecycle/issues/07`) deleted the slots along with the watcher that
-listened on them, so there is one address and nothing holds it. The slot table
-and its two markers went with them.
-
-What is left is still the join nothing else computes, only between different
-sources: `check_queue.py` knows the tickets and nothing about what is running,
-and the PUSH state directory knows what is running and nothing about tickets.
-This file puts the two on one screen:
-
-    a ticket is in a stage, and the stage lock says whether anything is doing it.
-
-Read-only, one shot, no `--watch` and no HTML: a snapshot that keeps refreshing
-itself reads exactly like live state, and a saved one reads exactly like a fresh
-one. Run it again instead -- the same reason `roster.py` derives what it reports
-and reads no written list.
-
-`--stats` (`session-workflow/issues/73`) answers a different question with the
-same two sources: **is the protocol protecting the system, or is it now the
-thing slowing it down?** It is a flag rather than a second tool because
-`board.py` was already reading `Status:`/`Owner:` and already asking git how old
-a ticket is -- a separate tool would be a second implementation of "what state
-is this ticket in", and this repo has paid for that shape before.
-"""
+"""A board for the human: open tickets, what is running, and what the protocol costs."""
 
 from __future__ import annotations
 
@@ -61,29 +34,15 @@ import repo_scope  # noqa: E402
 from protocol_roots import core_root  # noqa: E402
 import roster  # noqa: E402
 import unmerged_work  # noqa: E402
-# `issues/214`: same shape as `close_ticket`/`protocol_config` below --
-# `tests/test_push_one_runs_one_stage_once.py`'s `_tree()` copies `board.py`
-# from a named file list that does not include `rule_anchor_scan.py`, and
-# that fixture invokes `board.py` itself (via `push_one.sh`'s embedded
-# Python), so a hard import here would take down every test in that file
-# over a section it never asked for.
 try:
     import rule_anchor_scan  # noqa: E402
 except ImportError:
     rule_anchor_scan = None  # type: ignore[assignment]
-# Same shape as `rule_anchor_scan` above: `close_ticket.py` in turn imports
-# `session_role`, and a fake tree built from a named file list
-# (`tests/test_push_one_runs_one_stage_once.py`'s `_tree()`) copies `board.py`
-# without either -- board.py's own orphaned-branch reporting is not what that
-# fixture is testing, and a hard import would fail the whole module at load
-# time over a section those tests never touch. The literal below is the one
-# `close_ticket.append_close_notes` writes (`session-workflow/issues/193`).
 try:
     from close_ticket import CLOSE_NOTES_HEADING  # noqa: E402
 except ImportError:
     CLOSE_NOTES_HEADING = '## 關票'
 from board_model import (  # noqa: E402  -- only what board.py uses or a consumer reaches as `board.X`;
-    # everything else is forwarded by `__getattr__` below (session-workflow/issues/573)
     CLOSED,
     ISSUES,
     REPO,
@@ -165,24 +124,8 @@ def _clip(text: str, width: int) -> str:
     return ''.join(kept) + '…'
 
 
-
 def counter_note(path: Path) -> str:
-    """`Bounces:` and `Hits:` off a ticket's header block, or `''`.
-
-    `session-workflow/issues/168`〈Decision 三〉②: both counters are written
-    into the header and both stop a ticket from moving -- `Bounces: 2` means
-    review will not send it back to implement again (`issues/147`), `Hits:`
-    at `max_leg_hits` means `push_driver` will not redispatch it at all
-    (`issues/168`). Neither appeared on the board, so a ticket held still by a
-    counter looked exactly like one nobody had picked up yet.
-
-    Zero and absent both print nothing: zero is the re-armed state a decider
-    has already cleared, and a note on every cleared ticket is noise. A
-    non-numeric value folds to zero, the same forgiving read as
-    `push_one.sh`'s `committed_bounces` -- a hand-edited header must not take
-    the board down with it. The block ends at the first blank line, so the
-    same words further down the prose are not the header.
-    """
+    """`Bounces:` and `Hits:` off a ticket's header block, or `''`."""
     try:
         text = path.read_text()
     except OSError:
@@ -203,53 +146,14 @@ def counter_note(path: Path) -> str:
     return ('⚠ ' + ' · '.join(values)) if values else ''
 
 
-#: The note printed against a ticket that could be dispatched right now and
-#: is not being worked. Its own constant so the reverse-mutation the ticket
-#: asks for (drop the `not in in_flight` guard) has one string to grep for
-#: rather than a literal duplicated at the call site.
 _NOT_RUNNING_NOTE = '  ← 可以派，沒有人在跑'
 
-#: `docs/agents/decider-role.md`〈派工參數〉's own numbers -- `total_cost_usd` ≥ this means "那張
-#: 票太大" (cap is $6), and the codex side of the same table names `wall` ≥ this
-#: (cap 900s) as the equivalent signal for a leg with no dollar cost at all.
-#: Read from here rather than re-picked (`session-workflow/issues/129`): a
-#: second number in the code that happens to agree with the rulebook today is a
-#: rule that can silently drift from it tomorrow.
 CAP_HIT_COST = 5.40
 CAP_HIT_WALL = 810
 
 
-
 def unmerged_branch_note(commits: list['unmerged_work.UnmergedCommit']) -> list[str]:
-    """Names the branch(es) so the reader does not have to `git branch -a` to
-    find what a killed leg left behind (`session-workflow/issues/153`).
-
-    One line per branch (`session-workflow/issues/182`): joining every branch
-    with `、` onto a single line was unreadable once a ticket had more than a
-    couple of stray legs -- five branches from one ticket wrapped mid-name in
-    a terminal, and the wall of text carried only five distinct timestamps,
-    because the ticket-and-stage prefix is identical across a ticket's own
-    legs. The shared prefix is computed from the branches actually present,
-    not assumed to be `push/<slug>/` -- `branch_slug`'s format is `146`'s
-    ticket-and-stage derivation, not a guarantee about what these particular
-    branches share.
-
-    Each branch's disk path is the one `unmerged_work._worktrees` already
-    resolved from `git worktree list --porcelain` onto `UnmergedCommit.
-    worktree`, printed alongside it rather than reconstructed from the branch
-    name -- printing a guessed path is the bug this exists to fix: a user
-    matched a printed branch name against the wrong worktree layout and could
-    not find the tree it actually lived in (`session-workflow/issues/182`).
-    `unmerged_work.NO_WORKTREE` prints as an explicit "沒有樹" rather than
-    that sentinel's own placeholder text.
-
-    `commonprefix` cuts character-by-character, not on path boundaries, so on
-    `179`'s real branches it stopped mid run-id (`…/push-20260822T21`) and
-    left each remainder an unusable fragment (`0810-1783768`, not a name
-    anyone could `git branch -d`) -- caught by this ticket's own review.
-    Backing the cut off to the last `/` keeps it on a path boundary, so every
-    remainder is the branch's full run-id segment.
-    """
+    """Names the branch(es) so the reader does not have to `git branch -a` to"""
     by_branch = _dedupe_by_branch(commits)
     branches = sorted(by_branch)
 
@@ -265,19 +169,12 @@ def unmerged_branch_note(commits: list['unmerged_work.UnmergedCommit']) -> list[
     return lines
 
 
-
 def _tree_text(path: Path) -> str:
     return '這個 branch 沒有樹' if path == unmerged_work.NO_WORKTREE else str(path)
 
 
 def _close_notes_section(path: Path) -> str:
-    """Raw text of a ticket's `## 關票` section, or `''` if it has none yet.
-
-    Read-only counterpart to `close_ticket.append_close_notes`: same heading
-    constant (`CLOSE_NOTES_HEADING`, imported from `close_ticket` when
-    available), same line-based split, so a heading that tool would find and
-    one this finds are the same heading.
-    """
+    """Raw text of a ticket's `## 關票` section, or `''` if it has none yet."""
     lines = path.read_text(encoding='utf-8').split('\n')
     heading = CLOSE_NOTES_HEADING
     if heading not in lines:
@@ -300,25 +197,14 @@ def _ticket_number(ticket: 'Ticket') -> str:
 
 
 def _stage_for_branch(ticket: 'Ticket', branch: str) -> str:
-    """The stage a push-derived branch was cut for, found by re-deriving each
-    of `ticket`'s own stage slugs and matching -- the same shape
-    `_in_flight_ticket_paths` above already uses rather than inverting
-    `ticket_stage_slug`'s `/`-and-`.`-collapsing by hand. Every `branch`
-    reaching here came from `commits_for_ticket`, which only keeps commits
-    whose slug already matches one of `ticket`'s own `_LEG_STAGES` slugs, so
-    exactly one always matches."""
+    """The stage a push-derived branch was cut for, found by re-deriving each"""
     slug = unmerged_work.branch_slug(branch)
     return next(stage for stage in unmerged_work._LEG_STAGES
                 if unmerged_work.ticket_stage_slug(ticket.full_path, stage) == slug)
 
 
 def _named_branch_summary(named_by_ticket: list[tuple['Ticket', str]]) -> str:
-    """`session-workflow/issues/205`: one `票號·階段` entry per (ticket, stage)
-    pair, folding repeats of the same pair into `×N` -- the full branch names
-    this used to print unconditionally were 440 characters of "already
-    handled" noise on a board whose first page exists to answer "what needs
-    doing now". The full names are still available; `render()` prints them
-    too when `--all` asks for them."""
+    """`session-workflow/issues/205`: one `票號·階段` entry per (ticket, stage)"""
     counts: dict[tuple[str, str], int] = {}
     for ticket, branch in named_by_ticket:
         key = (_ticket_number(ticket), _stage_for_branch(ticket, branch))
@@ -333,30 +219,7 @@ def _named_branch_summary(named_by_ticket: list[tuple['Ticket', str]]) -> str:
 def orphaned_branch_lines(tickets: list['Ticket'],
                            unmerged: list['unmerged_work.UnmergedCommit'] | None, *,
                            show_all: bool = False) -> list[str]:
-    """The counterpart to `unmerged_branch_note` above (`session-workflow/
-    issues/190`): that note only hangs off a ticket's row in the `shown`
-    table, and a closed ticket drops out of `shown` the moment it closes --
-    so a stray branch a killed leg left behind stops being printed anywhere
-    the instant the ticket that owned it gets closed, even though the branch
-    itself is still sitting there unmerged. Unconditional and not gated on
-    `show_all`: closed tickets are looked up here regardless of whether the
-    caller asked to see them in the main table. `show_all` only controls
-    whether the *already-adjudicated* group below also prints full branch
-    names (`session-workflow/issues/205`) -- the not-yet-adjudicated group's
-    format is unaffected either way (`205`〈明確不要做的〉2).
-
-    `session-workflow/issues/193`〈缺口 A〉: `close_ticket.py --branch-dropped`
-    already forces a named reason for a dropped branch into the closing
-    ticket's own `## 關票` section, and this function never read that section
-    -- so a branch whose disposal was already adjudicated kept nagging here
-    forever, indistinguishable from one nobody had looked at. Split into two
-    groups by one mechanical question, "does the ticket's `## 關票` section
-    mention this branch's name" -- not by parsing what the reason says, only
-    whether it is there (`193`〈明確不要做的〉3). A branch with no owning
-    ticket at all (`unmerged_work.unattributed_commits`) can never have been
-    named this way -- there is no ticket to write it into -- so it always
-    lands in the not-yet-adjudicated group.
-    """
+    """The counterpart to `unmerged_branch_note` above (`session-workflow/"""
     if not unmerged:
         return []
 
@@ -384,15 +247,6 @@ def orphaned_branch_lines(tickets: list['Ticket'],
             unnamed_by_ticket.append((ticket, unnamed))
     orphaned_by_branch = _dedupe_by_branch(orphaned)
 
-    # `session-workflow/issues/202`〈④〉(`193` review ②): a sum, not a union,
-    # of three sets that a reader cannot see are disjoint from the arithmetic
-    # alone. They are: `named_branches`/`unnamed_by_ticket` partition each
-    # closed ticket's own branches (a branch is in notes or it is not), and
-    # `orphaned_by_branch` only holds commits with no owning ticket at all
-    # (`unattributed_commits`) -- a branch counted there was never a
-    # candidate for either of the other two. No branch can land in more than
-    # one group, so the sum cannot double-count (confirmed by re-reading this
-    # arithmetic, not re-derived here).
     branch_count = (len(named_branches) + len(orphaned_by_branch)
                     + len({branch for _, by_branch in unnamed_by_ticket for branch in by_branch}))
     if branch_count == 0:
@@ -424,12 +278,7 @@ def orphaned_branch_lines(tickets: list['Ticket'],
 
 
 def dirty_worktree_lines(dirty: list['unmerged_work.DirtyWorktree'] | None) -> list[str]:
-    """`session-workflow/issues/193`〈缺口 B〉: `unmerged_non_document_commits`
-    only sees commits, so a worktree with edits still sitting in its index or
-    working tree is invisible everywhere else on this board. Reports counts
-    only -- judging whether the changes are worth keeping is a human call
-    this deliberately does not make (`193`〈明確不要做的〉5).
-    """
+    """`session-workflow/issues/193`〈缺口 B〉: `unmerged_non_document_commits`"""
     if not dirty:
         return []
     lines = [f'有未提交改動的樹（{len(dirty)} 棵）']
@@ -457,25 +306,7 @@ def render(tickets: list[Ticket], runs: list['PushRun'] | None, *, show_all: boo
     shown = tickets if show_all else [t for t in tickets if not t.closed]
     open_tickets = [t for t in tickets if not t.closed]
 
-    # P4 (`push-lifecycle/issues/07`) removed the slot table that used to open
-    # this display, along with the `← 這一槽沒人在聽` note below it. Both answered
-    # "is anyone waiting on this address", and after P4 nobody waits: one address
-    # is left and it is reached by the Stop gate reading `inbox_scan`, not by a
-    # watcher holding a lock. The PUSH section further down is where "is something
-    # running right now" is answered, and it asks the stage lock.
-    #
-    # `session-workflow/issues/116`: that PUSH section and this one used to be
-    # two tables that never joined -- a ticket said `ready-for-agent` here while
-    # nothing ran down there, and neither table said so. `runs` is threaded in
-    # from `main()` rather than asked for again here (`issues/75`'s ruling: two
-    # scans of the same state directory can disagree with each other about what
-    # is running, and this file already paid for that once). `None` means
-    # `push_runs()` could not read the state directory at all, and the honest
-    # answer there is silence, not a claim that nobody is running.
     in_flight = _in_flight_ticket_paths(runs) if runs is not None else None
-    # `session-workflow/issues/129`: same shape as `in_flight` above -- derived
-    # once from the same `runs` this function already received, never asked for
-    # again, and `{}` (not a claim of "no cap hits") when `runs` is `None`.
     cap_hits = _latest_finished_run_by_ticket(runs) if runs is not None else {}
     lines = []
     heading = '所有的票' if show_all else '未結的票'
@@ -483,8 +314,6 @@ def render(tickets: list[Ticket], runs: list['PushRun'] | None, *, show_all: boo
     if not shown:
         lines.append('  （沒有）')
     else:
-        # Headers count toward the width: `停多久` is wider than every value in
-        # a tree where git cannot date anything, and the columns came out ragged.
         status_width = max([_width(status_labels[t.rel]) for t in shown] + [_width('狀態')])
         stage_width = max([_width(t.stage_text) for t in shown] + [_width('階段')])
         owner_width = max([_width(t.owner_text) for t in shown] + [_width('在誰手上')])
@@ -495,7 +324,6 @@ def render(tickets: list[Ticket], runs: list['PushRun'] | None, *, show_all: boo
         for ticket in sorted(shown, key=lambda t: (t.closed, t.rel)):
             note = ''
             extra_lines: list[str] = []
-            # `issues/454`: only rows nothing blocks; a `撞到`／`等 N 落地` row is not dispatchable now.
             if in_flight is not None and status_labels[ticket.rel] in ('待派', '待審'):
                 note = _NOT_RUNNING_NOTE
             counters = counter_note(ticket.path)
@@ -534,16 +362,10 @@ def render(tickets: list[Ticket], runs: list['PushRun'] | None, *, show_all: boo
               f'  未結 {len(open_tickets)} 張' + (f' · {breakdown}' if breakdown else '')
               + f' · 已結 {len(closed)}（resolved {resolved} / wontfix {wontfix}）']
 
-    # After 摘要, not before: 摘要 is the "how many tickets" answer and this is
-    # a different question ("what unmerged work is nobody's row can show
-    # anymore") -- `session-workflow/issues/190`.
     orphaned = orphaned_branch_lines(tickets, unmerged, show_all=show_all)
     if orphaned:
         lines += [''] + orphaned
 
-    # Same reason as `orphaned` above -- a dirty worktree is not any ticket's
-    # row, so it needs its own place after 摘要 too (`session-workflow/
-    # issues/193`〈缺口 B〉).
     dirty_lines = dirty_worktree_lines(dirty)
     if dirty_lines:
         lines += [''] + dirty_lines
@@ -551,17 +373,7 @@ def render(tickets: list[Ticket], runs: list['PushRun'] | None, *, show_all: boo
 
 
 def rule_anchor_lines(repo: Path = REPO) -> list[str]:
-    """`session-workflow/issues/214`: `rule_anchor_scan`'s own facts, printed
-    on every cold start (not gated behind `--stats` or `--all`) so a decider
-    reading this board sees -- without a separate command -- which bounced
-    tickets never got their Review section's `Rule:` line attributed to a
-    `CLAUDE.md` heading, or attributed to one that does not exist.
-
-    `None` when the sibling module was not copied into this tree (the
-    `try`/`except` above): silence, not a crash, the same stance
-    `protocol_config`/`close_ticket` already take for a fixture that vendors
-    a subset of `tools/`.
-    """
+    """`session-workflow/issues/214`: `rule_anchor_scan`'s own facts, printed"""
     if rule_anchor_scan is None:
         return []
     findings = rule_anchor_scan.missing_rule_findings(repo, core_root=core_root())
@@ -573,18 +385,11 @@ def rule_anchor_lines(repo: Path = REPO) -> list[str]:
     return lines
 
 
-
-
 _EMPTY = '—'
 
 
 def duration_text(seconds: float) -> str:
-    """A gap, in the coarsest unit that still says something.
-
-    Deliberately not `age_text`: that one takes a timestamp and answers "how
-    long has this been sitting", and its buckets stop at whole hours, which would
-    print every sub-hour handoff in this repo's history as `0 小時`.
-    """
+    """A gap, in the coarsest unit that still says something."""
     total = int(seconds)
     if total < 60:
         return '<1 分鐘'
@@ -598,7 +403,6 @@ def duration_text(seconds: float) -> str:
     return f'{days} 天' + (f' {rest_hours} 小時' if rest_hours else '')
 
 
-
 def render_stats(named: dict[str, list[int]], unnamed: dict[str, int],
                  *, pairs: int, gone: int, tracked: int, elapsed: float) -> list[str]:
     rows = []
@@ -609,18 +413,12 @@ def render_stats(named: dict[str, list[int]], unnamed: dict[str, int],
                          duration_text(statistics.median(samples)),
                          duration_text(max(samples))))
         else:
-            # Said, not skipped. A segment with no sample is a fact about this
-            # history (nothing has gone through `needs-close` twice yet), and
-            # hiding the row would make the table look complete.
             rows.append((label, '0', _EMPTY, _EMPTY))
 
     head = ('區間', '樣本', '中位數', '最大值')
     widths = [max(_width(row[i]) for row in (*rows, head)) for i in range(4)]
 
     def line(cells: tuple[str, str, str, str]) -> str:
-        # The sample count is the only numeric column, and a left-justified count
-        # puts `163` and `87` under different digits, which reads as a different
-        # order of magnitude at a glance.
         counted = ' ' * max(widths[1] - _width(cells[1]), 0) + cells[1]
         return (f'  {_pad(cells[0], widths[0])}  {counted}  '
                 f'{_pad(cells[2], widths[2])}  {cells[3]}')
@@ -634,10 +432,6 @@ def render_stats(named: dict[str, list[int]], unnamed: dict[str, int],
     total = len(ISSUES)
     share = f'{protocol / total * 100:.1f}%' if total else _EMPTY
     lines += ['', f'  Protocol Overhead Ratio  協定 {protocol} / 全部 {total} 張 = {share}',
-              # The membership list is printed, not just applied: the numerator
-              # is a judgement about which directories count, and a denominator
-              # that changed while the reader could not see it is the silent
-              # shape this repo keeps writing down.
               f'    （協定 = {", ".join(PROTOCOL_FEATURES)}）']
     unclassified = sorted(set(features) - set(PROTOCOL_FEATURES) - set(PRODUCT_FEATURES))
     if unclassified:
@@ -661,30 +455,8 @@ def render_stats(named: dict[str, list[int]], unnamed: dict[str, int],
                    f'    中位數     ${statistics.median(sample.cost for sample in decider_costs):.2f}']
     legs_push_costs = push_legs_cost_samples()
     if legs_push_costs or decider_costs:
-        # PUSH side reads `legs.tsv`, not `push_costs` (tmpfs) -- the two
-        # numbers below have to come from the same file and the same time
-        # window as each other, or `合計` silently adds windows that don't
-        # match (`issues/160` review, defect two).
         push_total = sum(sample.cost for sample in legs_push_costs)
         decider_total = sum(sample.cost for sample in decider_costs)
-        # Three numbers, not one blended figure (`issues/160`): PUSH-too-
-        # expensive and decider-too-expensive have different remedies (split
-        # the ticket vs. a verification-depth judgment call), so collapsing
-        # them into a single total would erase the distinction the reader
-        # needs to act on.
-        #
-        # Zero `decide` lines means "nobody has recorded a decider leg yet",
-        # not "$0" -- same shape `issues/161` already ruled on for a
-        # different field ("取不到時仍然寫 ?，不要寫 0"), just in a new
-        # place (`issues/160` Decision). And `合計` gets the same 下界
-        # caveat the two sections above it already carry, because it is the
-        # line that reads most authoritative and previously had none.
-        # Same rule as the decider line, applied to the other half of the
-        # same block (`issues/160` Decision, stop-loss round): zero
-        # measurable PUSH-side legs reads as "nobody has recorded one yet",
-        # not "$0" -- whether that's because `legs.tsv` has no PUSH line in
-        # this window, or every PUSH line here is a codex leg whose
-        # `total_cost_usd` is the named unknown `?` (`CLAUDE.md`).
         push_line = (f'    PUSH 棒     ${push_total:.2f}' if legs_push_costs
                      else '    PUSH 棒     尚未記錄')
         decider_line = (f'    裁決端       ${decider_total:.2f}' if decider_costs
@@ -698,11 +470,6 @@ def render_stats(named: dict[str, list[int]], unnamed: dict[str, int],
         lines += ['', f'  PUSH token 使用（{token_runs} 次；Codex token 單位）',
                    '    此段不與 PUSH 執行成本或 Protocol Overhead Ratio 比較（不同單位、不同分母）']
 
-    # A judgement-call count, not a cost figure -- kept in its own section
-    # rather than folded into the cost summary above (`session-workflow/
-    # issues/163`), so a reader scanning for "how much did this cost" and a
-    # reader scanning for "did review catch anything" aren't sharing one
-    # block that answers neither question cleanly.
     review_verdicts = review_verdict_samples()
     if review_verdicts:
         passed = sum(1 for sample in review_verdicts if sample.verdict == 'pass')
@@ -716,15 +483,6 @@ def render_stats(named: dict[str, list[int]], unnamed: dict[str, int],
         if other:
             lines.append(f'    其他/讀不到     {other}')
 
-    # `session-workflow/issues/184`：裁決端搶票之前完全不在任何數字裡（同一段
-    # 話 `issues/171` 量到的 19.7% 是推出來的，不是記出來的）。這裡跟
-    # `review 判決分佈` 一樣是事件計數，不是金額——`SeizeSample` 沒有 `cost` 欄。
-    #
-    # 標頭刻意不說「成本已算在裁決端那一筆裡」（`issues/184` 的審票棒抓到，
-    # 那是這一段自己印的第三行的反面）：`record_decider.py` 從來沒被跑過，所以
-    # 上面那一段印的是「裁決端　尚未記錄」，而「已算在」對讀 board 的人是假的。
-    # 準確的說法是「不在這裡算」——該算的地方是 `stage=decide`，而把它變成量測
-    # 是 `issues/171` 的題目。
     seize_events = seize_samples()
     if seize_events:
         lines += ['', f'  裁決端搶票（{len(seize_events)} 次；只數 stage=seize。'
@@ -740,17 +498,6 @@ def render_stats(named: dict[str, list[int]], unnamed: dict[str, int],
         for key, count in sorted(unnamed.items(), key=lambda kv: (-kv[1], kv[0])):
             lines.append(f'    {_pad(key, key_width)}  {count}')
 
-    # Everything counted here is self-referential, not just `pairs`: pasting this
-    # output into a ticket is itself a commit touching `.scratch`, and every commit
-    # that edits a header adds a transition -- so the pasted `pairs`, the sample
-    # counts of the segments a header change falls into, and the unnamed-transition
-    # census are all one behind the moment anybody re-runs it. Measured across
-    # `issues/73`'s two reviews: medians, maxima and the ratio reproduced verbatim
-    # while `Decision Wait`, `Implementation` and one census row each drifted by
-    # one, and the reviewer's own header edits on `71`/`72` were part of that drift.
-    # That is honest rather than wrong -- but the first version of this note said
-    # only `pairs`, so the next reader saw three mismatches and an explanation for
-    # one (`issues/73` review two, item 4).
     lines += ['', '  資料範圍',
               f'    現在的票 {len(ISSUES)} 張，其中 {tracked} 張在 git 史裡'
               f'（差額是還沒 commit 的）',
@@ -761,26 +508,8 @@ def render_stats(named: dict[str, list[int]], unnamed: dict[str, int],
     return lines
 
 
-
-
 def cap_hit_note(run: PushRun) -> str | None:
-    """`docs/agents/decider-role.md`〈派工參數〉's ruling, printed instead of silently sitting in a
-    record file (`session-workflow/issues/129`).
-
-    Priority, not concatenation (design point 2): `reason=budget_exhausted` /
-    `terminal_reason=wall_clock` is the CLI or `timeout` itself saying a leg was
-    actually cut off, which is a stronger claim than "the number crossed the
-    line copied from the rulebook" -- a leg that spent $5.80 and stopped on its
-    own said neither, and folding both into one sentence would make a graze
-    read the same as a kill.
-
-    `terminal_reason=killed_by_<who>` (`issues/127`) is a third kind of
-    stronger claim, and it sits beside the other two rather than inside the
-    threshold checks below: `tools/record_kill.py` is the only writer of that
-    value, and it only ever runs after `PushRun.ending_unknown` was true for
-    this run -- there is no cost or wall reading to have raced against, so it
-    is checked on its own rather than folded into "reads the record" priority.
-    """
+    """`docs/agents/decider-role.md`〈派工參數〉's ruling, printed instead of silently sitting in a"""
     if run.reason == 'budget_exhausted':
         return '⚠ 上一棒撞到預算上限（budget_exhausted）'
     if run.terminal_reason == 'stalled':
@@ -796,8 +525,6 @@ def cap_hit_note(run: PushRun) -> str | None:
     return None
 
 
-
-
 def core_version_lines(repo: Path, *, now: float) -> list[str]:
     """Show the consumer's latest core switch, including recent-change notice."""
     from protocol_core import lock_path
@@ -805,7 +532,7 @@ def core_version_lines(repo: Path, *, now: float) -> list[str]:
     if path is None:
         return []
     try:
-        rows = path.with_name('version-history').read_text().splitlines()  # read-version-history
+        rows = path.with_name('version-history').read_text().splitlines()
         if not rows:
             return []
         timestamp, old, new, trigger = rows[-1].split('\t')
@@ -818,17 +545,13 @@ def core_version_lines(repo: Path, *, now: float) -> list[str]:
 
 def trunk_lines(repo: Path = REPO, *, now: float, runtime: Path | None = None,
                 state: Path | None = None) -> list[str]:
-    """`session-workflow/issues/227`: the post-merge verifier at a glance --
-    armed or not, what it is verifying right now, how far `verified` trails
-    master, and the culprit if master is red. Rendered from `_trunk_facts`
-    (`issues/239`), the single reader of the files `trunk_verify.sh` writes."""
+    """`session-workflow/issues/227`: the post-merge verifier at a glance --"""
     facts = _trunk_facts(repo, now=now, runtime=runtime, state=state)
     lines = ['', '合併後驗證（trunk_verify.sh）']
     if facts['state'] == 'disabled':
         lines.append('  未啟用（沒有 verified ref；第一次用 ./.protocol/tools/trunk_verify.sh --once 建立）')
         return lines
 
-    # `issues/229`: first line under the heading, so `grep -A1` already shows it.
     if facts['culprit'] is not None:
         lines.append(f"  紅：{facts['culprit'][:12]} {facts['culprit_subject']}")
         tests = facts['red_tests']
@@ -867,8 +590,6 @@ def trunk_lines(repo: Path = REPO, *, now: float, runtime: Path | None = None,
     lines.append(f"  verified {facts['verified'][:12]}，落後 {behind} 個 commit"
                  f"（master {(facts['master'] or '?')[:12]}）")
     return lines
-
-
 
 
 def decider_loop_lines(facts: dict) -> list[str]:
@@ -918,13 +639,7 @@ def dispatchable_lines(tickets: list, runs: list[PushRun] | None, *, repo: Path 
 
 
 def render_push(runs: list[PushRun] | None, *, now: float) -> list[str]:
-    """The section, and it prints even when empty.
-
-    A section that disappears when there is nothing to show is indistinguishable
-    from a tool that does not know the thing exists -- which is exactly the state
-    this ticket was opened from: the user asked where a running PUSH is visible
-    and the answer was `ps`.
-    """
+    """The section, and it prints even when empty."""
     if runs is None:
         return ['', '在飛的 PUSH 執行（讀不到）',
                 f'  {push_state_dir()} 存在但讀不到，所以「有幾個在飛」問不出來。',
@@ -957,19 +672,7 @@ def render_push(runs: list[PushRun] | None, *, now: float) -> list[str]:
 
 
 def _unknown_ending_lines(runs: list[PushRun], *, now: float) -> list[str]:
-    """One line per run that nobody holds and that never said how it ended.
-
-    `issues/79`'s Decision picked the smallest thing that removes the asymmetry the
-    ticket opened on: **silence means normal, a line means "I do not know"**. A run
-    that exits cleanly writes `finished` and prints nothing here; one that was
-    killed writes nothing at all, and used to be indistinguishable from it.
-
-    Deliberately absent: `exit`, `wall`, `model`, `num_turns`, `total_cost_usd`.
-    Those exist as a statistics sample and belong to `issues/82`; printing them
-    would turn this section into a log viewer, and a reader looking for what is
-    running now would have to scroll past history to find it -- which is the
-    question the section exists to answer.
-    """
+    """One line per run that nobody holds and that never said how it ended."""
     unknown = [run for run in runs if run.ending_unknown]
     if not unknown:
         return []
@@ -984,29 +687,8 @@ def _unknown_ending_lines(runs: list[PushRun], *, now: float) -> list[str]:
     return lines
 
 
-# --- overridden hit-cap review (`session-workflow/issues/215`) --------------
-#
-# `issues/97` already ruled hit counts alone cannot decide a rule's fate --
-# "never violated" and "never useful" read the same in that data. An override
-# does have a direction, though: a human looked at a hit-capped ticket and
-# said "this wall is wrong, push anyway" -- that is a refuted firing, and the
-# plain `leg-hit-cap` code logged right next to it (`push_one.sh`) is how many
-# times the same guard fired and was left standing. Only codes with both
-# halves present get a line; a bare hit with no override says nothing about
-# whether the guard was right, which is exactly why `issues/117` dropped the
-# old always-on lookback -- this section does not bring that back.
-#
-# Numbers only, no verdict (`issues/97` Decision 二, and this ticket's
-# `明確不要做的`): no "建議放寬", nothing that reads as a recommendation.
-
-
-
 def render_overridden_hits(path: Path | None = None) -> list[str]:
-    """One line per code that has both a plain firing and an `:overridden` twin.
-
-    `否決 N`（N = how many times `<code>:overridden` was logged) against
-    `命中 M`（M = how many times the plain `<code>` was logged) -- nothing else.
-    """
+    """One line per code that has both a plain firing and an `:overridden` twin."""
     log = path or (REPO / '.scratch' / 'rule-hits.log')
     counts: dict[str, int] = {}
     for hit in read_rule_hits(log):
@@ -1017,8 +699,6 @@ def render_overridden_hits(path: Path | None = None) -> list[str]:
     if not lines:
         return []
     return ['', '守衛否決回看（只列有 :overridden 配對的代號）'] + lines
-
-
 
 
 def _short_ticket(rel: str) -> str:
@@ -1154,12 +834,6 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.in_flight_tickets:
-        # Its own early return, same shape as `--stats` below: a query interface
-        # for a shell caller (`session-workflow/issues/116`'s design point 2),
-        # not a mode of the human-facing display. `push_runs()` returning `None`
-        # (state directory exists but is unreadable) has to stay tellable apart
-        # from "nothing is in flight" at the call site, so this exits 2 with no
-        # stdout rather than printing an empty list either way.
         runs = push_runs()
         if runs is None:
             return 2
@@ -1167,9 +841,6 @@ def main() -> int:
         return 0
 
     if args.stats:
-        # Before the runtime-directory check on purpose: these numbers are about
-        # ticket history and touch no runtime state, so an unreadable directory is
-        # not a reason to refuse to answer.
         started = time.monotonic()
         history, pairs, gone = header_history()
         named, unnamed = segment_samples(history)
@@ -1178,14 +849,6 @@ def main() -> int:
                                      elapsed=time.monotonic() - started)))
         return 0
 
-    # Same refusal as `roster.py`: a directory it cannot read is not the same
-    # fact as nothing running (`two-clients/issues/04`), and a board is exactly
-    # where that difference would be lost.
-    #
-    # Asks for the reason rather than the boolean (`session-workflow/issues/75`):
-    # there are two ways the state directory cannot answer, and printing
-    # `讀不到` for a directory that does not exist sends the reader looking for a
-    # permissions bug instead of at `enable-linger`.
     unusable = roster.state_unusable_reason()
     if unusable is not None:
         print(unusable)
@@ -1194,18 +857,8 @@ def main() -> int:
     now = _board_now()
     ages = last_touched()
     tickets = [Ticket(path, ages, now) for path in ISSUES]
-    # One scan, fed to both sections (`issues/116`): the ticket table's "沒有人
-    # 在跑" note and the PUSH section's own count must agree with each other,
-    # and asking `push_runs()` twice is exactly the shape that let them
-    # disagree (`issues/75`).
     runs = push_runs()
-    # One scan for every ticket rather than one per ticket
-    # (`session-workflow/issues/153`) -- the same reason `last_touched()` above
-    # is one `git log` instead of one per ticket.
     unmerged = unmerged_work.unmerged_non_document_commits(REPO)
-    # Same one-scan reasoning as `unmerged` above -- one `git status` per
-    # worktree here, not repeated per section (`session-workflow/issues/193`
-    # 〈缺口 B〉).
     dirty = unmerged_work.dirty_worktrees(REPO)
     snap = snapshot(repo=REPO, now=now, tickets=tickets, runs=runs,
                     unmerged=unmerged, dirty=dirty)
@@ -1223,14 +876,10 @@ def main() -> int:
                            decider_busy=snap['decider_loop']['in_flight'],
                            status_labels={t['ticket']: t['status'] for t in snap['open']}
                            | {t.rel: t.status_text for t in tickets if t.closed})))
-    # PUSH last, because it is the newest actor and the ticket section above
-    # are what a reader looks at first (`session-workflow/issues/79`).
     print('\n'.join(render_push(runs, now=now)))
     print('\n'.join(dispatchable_lines(tickets, runs)))
     print('\n'.join(trunk_lines(REPO, now=now)))
     print('\n'.join(decider_loop_lines(snap['decider_loop'])))
-    # Cold start only (same as the two sections above, not gated behind
-    # `--stats`/`--all`) -- `session-workflow/issues/214`〈Decision 3〉.
     print()
     print('\n'.join(rule_anchor_lines(REPO)))
     overridden = render_overridden_hits()

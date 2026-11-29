@@ -1,23 +1,6 @@
 #!/usr/bin/env python3
 #: role: cli, lib
-"""Find PUSH tickets nobody is currently working, in either of two ways.
-
-``candidates()`` is deliberately an event-driven supplement to ``push_one.sh``.
-A ``started`` row without its matching ``finished`` row is the existing run-id
-evidence for a run whose outcome is unknown -- but "unknown" is not "alive",
-and a lock still held answers that question directly (``session-workflow/
-issues/157``): a leg still running is excluded, the same way ``unclaimed()``
-already excludes one.  The ticket header is then checked to ensure that the
-stage was never routed -- this is the "died before routing" case.
-
-``unclaimed()`` (session-workflow/issues/151) is the other case: a ticket
-whose header *was* routed to ``Owner: push`` (a review bounce, or a chain that
-hit ``MAX_CHAIN_LEGS``) and now has nobody dispatching the next leg.  In flight
-is answered by the lock, never by the record -- same ruling ``board.push_runs``
-already documents -- and it is deliberately disjoint from ``candidates()``: a
-ticket counted there is excluded here, so the two report different problems
-rather than one number that conflates "該救" with "該派".
-"""
+"""Find PUSH tickets nobody is currently working, in either of two ways."""
 
 from __future__ import annotations
 
@@ -86,14 +69,7 @@ def _parse_header(text: str) -> dict[str, str]:
 
 
 def _bounces(header: dict[str, str]) -> int:
-    """`issues/147`'s counter, mirrored from `push_one.sh`'s `committed_bounces`:
-    a missing or non-numeric value folds to 0 rather than tripping the `>= 2`
-    check below on a stray hand-edit. `session-workflow/issues/172` looked at
-    merging the two folds into one implementation and declined: only the
-    "not all digits -> 0" comparison is shared, while each side parses a
-    different shape to reach it. See `committed_bounces`'s own comment, which
-    that ticket's review leg corrected -- the first version of it cited a
-    prohibition the ticket does not contain."""
+    """`issues/147`'s counter, mirrored from `push_one.sh`'s `committed_bounces`:"""
     raw = header.get('Bounces', '')
     return int(raw) if raw.isdigit() else 0
 
@@ -113,15 +89,9 @@ def candidates(*, header_reader=_header, push_runs=board_model.push_runs) -> lis
     for record in records.values():
         if record.ended_cleanly:
             continue
-        # A leg still holding its lock is still running, not dead-and-unrouted
-        # (`issues/157`) -- the same lock-based signal `unclaimed()` already
-        # uses, not a second liveness test built from pids or wall-clock age.
         if record.ticket in in_flight:
             continue
         header = header_reader(record.ticket)
-        # A routed header is the chain's responsibility.  Equality of the
-        # committed Stage is the routing fact; do not invent a second liveness
-        # test from pids, lock files, or wall-clock age.
         if header.get('Stage') != record.stage:
             continue
         if header.get('Owner') != 'push':
@@ -141,18 +111,7 @@ def render(records: list[board_model.PushRecord]) -> str:
 
 def unclaimed(*, header_reader=_header, tickets=None,
               push_runs=board_model.push_runs) -> list[tuple[str, str]]:
-    """`(ticket, stage)` pairs routed to `Owner: push` with no lock held.
-
-    `tickets` defaults to every known issue path (repo-relative, matching the
-    spelling `_header`/`record.ticket` already use); tests pass a short list
-    instead of depending on this tree's real `.scratch/`.
-
-    Excludes anything `candidates()` would also list: those legs are still
-    mid-crash from `push_driver`'s point of view (rescue by rerunning the same
-    stage), while these have already been routed and just need the *next*
-    leg dispatched (`issues/147`) -- counting a ticket in both would make the
-    two look like the same problem.
-    """
+    """`(ticket, stage)` pairs routed to `Owner: push` with no lock held."""
     if tickets is None:
         tickets = [t.relative_to(REPO).as_posix() for t in board_model.ISSUES]
     stale = {item.ticket for item in candidates(header_reader=header_reader)}
@@ -179,45 +138,10 @@ def render_unclaimed(items: list[tuple[str, str]]) -> str:
 
 
 def _driver_env(*, repo: Path, previous_branch: str = '') -> dict[str, str]:
-    # The child is still the same push entry point and therefore takes the
-    # same ticket/stage lock.  It must not recursively invoke this driver.
     env = dict(__import__('os').environ)
     env['CLAUDE_PUSH_DRIVER_CHILD'] = '1'
-    env['PROTOCOL_REPO_ROOT'] = str(repo)  # issues/445: core's scripts take the repo from env
-    # **Every leg this driver starts is leg 1**, so it must not inherit a leg
-    # number (`session-workflow/issues/91`, found in review).  The chain
-    # continues with `exec env CLAUDE_PUSH_CHAIN_LEG=N`, which puts the number in
-    # the *environment*; at the end of a chain that same process runs this
-    # driver, and copying `os.environ` handed a freshly scanned ticket the
-    # previous chain's leg number.  Two things read that number and both were
-    # wrong downstream:
-    #
-    #   * the concurrency cap exempts continuations, so the dispatch walked
-    #     straight past a cap that existed to stop it;
-    #   * `MAX_CHAIN_LEGS` counts up to 3, so an inherited 3 made the new leg
-    #     refuse to hand off to its own review -- and `CLAUDE_PUSH_DRIVER_CHILD`
-    #     stops it calling this driver again, so the ticket it just rescued was
-    #     left stranded at `Owner: push / Stage: review`.
-    #
-    # Popped rather than set to `'1'`: `push_one.sh` already defaults an unset
-    # variable to 1, and one default is easier to keep true than two. This is
-    # also what keeps the concurrency cap live for everything this function
-    # dispatches (`issues/162`): the cap in `push_one.sh` only exempts
-    # `CHAIN_LEG > 1`, and popping the variable is what makes that default hold.
+    env['PROTOCOL_REPO_ROOT'] = str(repo)
     env.pop('CLAUDE_PUSH_CHAIN_LEG', None)
-    # `session-workflow/issues/146`: a rescued leg died before routing, and if
-    # it had committed anything, that work is sitting on the branch its own
-    # `.record` line named -- the *new* leg gets a branch of its own (derived
-    # from its own run id), so without this the rescue would start from
-    # scratch and the dead leg's commits would be unreachable except by
-    # grepping `git branch`. Unrouted `unclaimed()` tickets have no dead leg
-    # to recover a branch from, so callers simply omit `previous_branch`.
-    # `session-workflow/issues/208`: this process's own ambient environment
-    # may already carry `CLAUDE_PUSH_PREVIOUS_BRANCH` (any leg past the first
-    # in a chain does), and copying `os.environ` would hand that stale value
-    # to a dispatched leg for an unrelated ticket. Popped for the same reason
-    # `CLAUDE_PUSH_CHAIN_LEG` is popped above: only set it when this call site
-    # actually has one to give.
     env.pop('CLAUDE_PUSH_PREVIOUS_BRANCH', None)
     if previous_branch:
         env['CLAUDE_PUSH_PREVIOUS_BRANCH'] = previous_branch
@@ -262,10 +186,7 @@ def _agent_for(ticket: str, records: dict[str, board_model.PushRecord],
 
 def _usable_agent(repo: Path, rel: str, agent: str, records, quotas: dict,
                   paused=lambda agent: False, *, stage='implement', header_model='') -> tuple[str | None, str]:
-    """`issues/379`: `agent` as chosen (header, inheritance or weights) unless
-    it is paused or short of quota; then the next `push_agent_weights` agent
-    that is neither. Returns (agent, '') or (None, why nobody is usable).
-    Unknown quota and agents outside `SUPPORTED` are never excluded."""
+    """`issues/379`: `agent` as chosen (header, inheritance or weights) unless"""
     import protocol_config
     from decider_select import quota_reason
     supported = agent_pick.PUSH_SUPPORTED
@@ -295,19 +216,7 @@ def _usable_agent(repo: Path, rel: str, agent: str, records, quotas: dict,
 
 
 def _set_header(text: str, updates: dict[str, str]) -> str:
-    """Rewrite the value of named `Key: value` header lines, in place, leaving
-    every other character untouched. A wanted key with no existing line is
-    appended at the end of the header block (`issues/168`〈Decision 二〉:
-    `Hits:` does not exist on a ticket the first time it hits the limit).
-
-    The header block is "the leading run of `Key: value` lines" -- the same
-    rule `check_queue._header_field` uses to find `Stage:`/`Actor:` by name
-    rather than by position -- so a `Priority:`/`Actor:` line ahead of the one
-    being changed is preserved as-is, and nothing below the first blank or
-    malformed line is ever inspected. The whitespace between `:` and the old
-    value is kept, so `Owner:  push` (two spaces, aligned with `Status:`)
-    becomes `Owner:  decider`, not `Owner: decider`.
-    """
+    """Rewrite the value of named `Key: value` header lines, in place, leaving"""
     wanted = {key.lower(): value for key, value in updates.items()}
     remaining = dict(wanted)
     lines = text.split('\n')
@@ -337,13 +246,6 @@ def _set_header(text: str, updates: dict[str, str]) -> str:
     return '\n'.join(out)
 
 
-#: `session-workflow/issues/168`〈Decision 三〉③: a routed ticket grows a
-#: `Hits:` header line, and until this note existed nothing on the ticket said
-#: what it meant or how to clear it. The asymmetry is deliberate and is the
-#: reason this cannot be left to the reader's intuition: `Hits: 0` re-arms,
-#: *deleting* the line does not -- `_leg_hit_limit_reached` falls back to
-#: `board.leg_hit_streak`, which reads append-only history and still answers 3.
-#: "No value" means nobody spoke; "0" means somebody said reset.
 _REARM_NOTE = """## 這張票為什麼停在這裡，以及怎麼放它走
 
 `Hits:` 是這一票這一階段連續撞牆的次數，達到 `max_leg_hits` 之後
@@ -372,30 +274,7 @@ $18.11 買到一個比第二棒更差的實作，這個閘門是那次的產物�
 
 
 def _branch_lines(repo: Path, commits: list['unmerged_work.UnmergedCommit']) -> list[str]:
-    """`issues/168`〈leg 5〉: alongside the `git diff --stat` summary, run
-    `make verify-steps` on each stranded branch once -- a leg killed by the
-    budget wall can have finished cleanly (verifies green) or died mid-edit
-    (verifies red), and the two are otherwise indistinguishable from the
-    board. This is the mechanical answer the decider needs to pick between
-    them, not something they should have to check out each branch to get.
-
-    〈Decision 三〉①: one line per *branch*. 〈Decision 四〉①: the commit
-    named on that line is the branch's newest *non-document* commit, not its
-    tip -- a leg's last commit is normally the routing edit to its ticket, and
-    a document commit cannot change what `make verify` answers. Iterating
-    `commits` directly gave a branch with N non-document commits N lines and
-    N runs of `make verify-steps`, and those answers can disagree -- an older
-    commit green, the tip red, nothing marking which is which. A decider
-    skimming for 綠 would then merge a red tip, which is exactly the mistake
-    this column exists to prevent.
-
-    `session-workflow/issues/175`: `verify` only answers "did this break an
-    existing test" -- a WIP commit that adds no test at all passes that
-    trivially (`170`'s fifth leg did exactly this and verified 綠). The commit
-    subject and whether the branch touched `tests/` are the two facts a
-    decider actually used to catch that, printed here as plain lookups
-    (`git log -1 --format=%s`, `git diff --name-only` against `tests/`) so
-    they do not have to check the branch out to get them."""
+    """`issues/168`〈leg 5〉: alongside the `git diff --stat` summary, run"""
     import unmerged_work
     lines = []
     for commit in unmerged_work.newest_per_branch(commits):
@@ -405,17 +284,10 @@ def _branch_lines(repo: Path, commits: list['unmerged_work.UnmergedCommit']) -> 
         tip = unmerged_work.branch_tip(repo, commit.branch)
         subject = unmerged_work.commit_subject(repo, commit.sha) or '（無法讀取 commit subject）'
         touches_tests = unmerged_work.branch_touches_tests(repo, commit.branch)
-        # `--ff-only` merges the tip, and `verify_result` answered about
-        # `commit.sha` (`issues/168`〈Decision 五〉(b)). When those differ the
-        # green/red above describes a tree nobody is going to merge, and the
-        # only cheap honest move is to say so and name the tip.
         drift = ('' if not tip or tip.startswith(commit.sha[:7])
                  else f'\n  ⚠ 這不是 branch tip（tip 是 {tip[:7]}）——'
                       f'上面那個答案不涵蓋你會併的那棵樹')
         tests_field = f'改到 tests/：{"是" if touches_tests else "否"}'
-        # `issues/175`: only worth a ⚠ when it is missing -- a branch that did
-        # touch `tests/` needs no extra note, and printing one either way
-        # would bury the case that actually needs a second look.
         tests_note = ('' if touches_tests else
                       '\n  ⚠ 這棵樹可能只加了程式,沒加測試')
         lines.append(f'- `{commit.branch}` 最新非文件 commit {commit.sha[:7]}'
@@ -427,22 +299,7 @@ def _branch_lines(repo: Path, commits: list['unmerged_work.UnmergedCommit']) -> 
 
 
 def _stranded_branches_note(ticket: str, *, repo: Path = REPO) -> str:
-    """`session-workflow/issues/168`〈Decision〉's scripted half: every branch
-    this ticket's `implement`/`review` legs left unmerged, unsorted and
-    unfiltered ("列出來，不排序，不挑"), each with a one-line `git diff --stat`
-    summary so the decider does not have to `git branch -a` and check one out
-    to see what a killed leg left behind (`issues/153`'s `unmerged_work` is
-    the same lookup `board.py`'s board already uses for this).
-
-    `issues/168`〈Decision 二〉③: also surfaces branches `unmerged_work.
-    branch_slug` cannot attribute to *any* ticket (the old `push-<run_id>`
-    spelling `146` stopped producing, but did not retroactively rename).
-    Not scoped to `ticket` -- there is nothing to scope it by, since the
-    whole point is these cannot be attributed -- so it rides along on
-    whichever ticket happens to be routed next rather than going unseen
-    forever (choosing (3) "at least make it heard" over (1) teaching this
-    git-facing module to read `legs.tsv` to guess an owner).
-    """
+    """`session-workflow/issues/168`〈Decision〉's scripted half: every branch"""
     import unmerged_work
     all_commits = unmerged_work.unmerged_non_document_commits(repo)
     sections: list[str] = []
@@ -459,9 +316,6 @@ def _stranded_branches_note(ticket: str, *, repo: Path = REPO) -> str:
         lines += _branch_lines(repo, unattributed)
         sections.append('\n'.join(lines) + '\n')
     if sections:
-        # Only when there is a note at all: an empty return is this function's
-        # way of saying "nothing to append", and a lone explanation of a
-        # `Hits:` line would be a note about nothing.
         sections.append(_REARM_NOTE)
     return '\n'.join(sections)
 
@@ -482,31 +336,7 @@ def _current_stage(text: str) -> str | None:
 
 
 def _route_to_decider(ticket: str, *, repo: Path = REPO) -> None:
-    """`session-workflow/issues/168`〈Decision〉: a ticket that has hit
-    `MAX_LEG_HITS` in a row is not redispatched -- route it to the decider
-    instead, with every branch its dead legs left stranded named in the
-    ticket, and commit the routing (this is a `.scratch/` edit only, which
-    `unmerged_work.DOCUMENT_PREFIXES` already exempts from `make verify`).
-
-    `issues/168`〈Decision 二〉①②: also writes `Hits: N` (`N` from
-    `board.leg_hit_streak`, computed for the stage this ticket was routed at
-    -- read off the header *before* `Stage:` is rewritten to `close`, since a
-    ticket already routed has no live stage left to count). This is the field
-    the decider edits to re-arm (`Hits: 0` -- *not* deleting the line, see
-    below): `.record`
-    lives on tmpfs and never forgets a stranded streak, so re-deriving it on
-    every poll made a rearmed ticket route straight back before a new leg
-    ever ran (see `_leg_hit_limit_reached`). Only written when the ticket is
-    actually being routed off a live leg stage -- an already-`close`d ticket
-    routed again (a no-op call) leaves whatever `Hits:` it already carries
-    alone, rather than fabricating a count for a stage it is no longer at.
-
-    `git -C REPO` runs against the main tree, which an in-flight leg may have
-    left with unrelated staged work (`issues/168` Review) -- so the commit is
-    pathspec-scoped to `ticket` and never sweeps the rest of the index. When
-    routing would change nothing (already routed, no stranded branches), this
-    is a no-op rather than a loud `CalledProcessError` for "nothing to commit".
-    """
+    """`session-workflow/issues/168`〈Decision〉: a ticket that has hit"""
     path = repo / ticket
     text = path.read_text(encoding='utf-8')
     updates = {'Status': 'needs-triage', 'Owner': 'decider', 'Stage': 'close'}
@@ -560,30 +390,7 @@ def _route_refusal_to_decider(ticket: str, code: int, *, repo: Path = REPO) -> N
 
 
 def _leg_hit_limit_reached(ticket: str, stage: str, header: dict[str, str]) -> bool:
-    """`issues/168`〈Decision 二〉①②: the judge reads the ticket's own
-    `Hits:` header field once one exists, not a fresh recount of `.record`
-    every time (`board.leg_hit_streak` still computes the number that gets
-    written there by `_route_to_decider` -- it is just no longer the thing
-    compared here). `.record` lives on tmpfs and never forgets a stranded
-    streak, so comparing the live count on every poll made a routed ticket
-    un-rearmable: a decider who reset `Owner`/`Stage` back to `push` to try
-    again was routed straight back to `decider` before a new leg ever ran,
-    because the same immutable history still counted the same hits.
-
-    `Hits:` is a field the decider edits directly, the same shape `issues/
-    147`'s `Bounces:` already is -- **`Hits: 0` clears the gate; deleting the
-    line does not.** Absent, this falls back to a live `board.leg_hit_streak`
-    count, which reads the same append-only history and answers the same
-    number, so deleting the line silently reverts to the judge this field
-    replaced.
-
-    〈Decision 三〉③: that asymmetry is deliberate, not an oversight. Absent
-    means nobody has spoken -- a ticket whose stage hit the limit before this
-    field existed *should* still be held by the live count, or this change
-    would open a hole instead of closing one. `0` means somebody said reset.
-    `_REARM_NOTE`, appended to every routed ticket, is where a decider reads
-    this; `docs/agents/decider-role.md` is where someone who is not holding
-    that ticket reads it."""
+    """`issues/168`〈Decision 二〉①②: the judge reads the ticket's own"""
     if 'Hits' in header:
         return _hits(header) >= board_model.MAX_LEG_HITS
     return board_model.leg_hit_streak(ticket, stage) >= board_model.MAX_LEG_HITS
@@ -624,15 +431,8 @@ def run_one(records: list[board_model.PushRecord],
             *, header_reader=_header,
             push_records=lambda: board_model._push_records(board_model.push_state_dir()),
             route_ticket=_route_to_decider) -> int:
-    # `candidates()` first: that leg already spent money and died before
-    # routing, while an `unclaimed()` ticket has not started yet
-    # (`issues/162`'s priority ordering).
     for record in records:
         header = header_reader(record.ticket)
-        # `session-workflow/issues/168`〈Decision〉: a candidate that has
-        # already hit `MAX_LEG_HITS` in a row is not "died before routing
-        # and needs rescuing" any more, it is "keeps dying" -- route it to
-        # the decider instead of spending another leg on the same question.
         if _leg_hit_limit_reached(record.ticket, record.stage, header):
             route_ticket(record.ticket)
             return 0
@@ -647,16 +447,6 @@ def run_one(records: list[board_model.PushRecord],
         return completed.returncode
     if not unclaimed_items:
         return 0
-    # A routed-but-idle ticket whose stage already bounced twice asked the
-    # wrong question rather than needing another try -- that is `147`'s
-    # ruling, not a new one invented here (`issues/162`'s "明確不要做的").
-    #
-    # `166`'s actual failure shape lives here, not above: a leg killed by the
-    # budget still writes a clean `finished` line (`reason=budget_exhausted`),
-    # so it is `unclaimed()`, not `candidates()`, that kept re-picking it up
-    # (`session-workflow/issues/168`〈成因〉) -- the same `MAX_LEG_HITS` check
-    # applies here for that reason, routing rather than skipping so a ticket
-    # that hit the limit does not just silently vanish from every future scan.
     dispatchable = _dispatchable_unclaimed(unclaimed_items, header_reader, route_ticket)
     if not dispatchable:
         return 0
@@ -679,8 +469,8 @@ def watcher_lock_path(repo: Path = REPO) -> Path:
     return Path(runtime) / f'claude-push-driver-{scope}' / 'dispatcher.lock'
 
 
-_STARTED_STAGE: dict[int, str] = {}  # child pid -> requested stage
-_STARTED_AT: dict[int, float] = {}  # child pid -> wall time it was started
+_STARTED_STAGE: dict[int, str] = {}
+_STARTED_AT: dict[int, float] = {}
 
 
 def _active_pause(repo: Path, now: float, agent: str | None = None) -> float | None:
@@ -715,7 +505,7 @@ def _enter_pause(repo: Path, resets_at: str, *, until: float | None = None,
                  agent: str | None = None) -> None:
     now = time.time()
     if _active_pause(repo, now, agent) is not None:
-        return  # this agent is already paused: no second notification
+        return
     if until is None:
         until = parse_resets_at(resets_at, now)
     flag = board_model.paused_until_path(repo, agent=agent)
@@ -796,7 +586,7 @@ def needs_watcher(repo: Path = REPO) -> bool:
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
-            return False  # held: a dispatcher is running
+            return False
     return True
 
 
@@ -815,13 +605,7 @@ _UNSET = object()
 def _dead_leg_branch(repo: Path, rel: str,
                      push_records: dict[str, board_model.PushRecord],
                      stage: str = 'implement') -> str:
-    """`issues/280`: a ready ticket whose last implement leg died before it
-    handed back (`issues/276`) still has that leg's commits on its branch.
-    Returns that branch when it exists and has commits master does not, so the
-    new leg starts from them; `''` otherwise. The same handover `run_one` gives a
-    rescue (`issues/146`). Only records of `stage` count (default `implement`: a
-    bounce is a new question, not a continuation of the last leg's work; the
-    unclaimed circle asks for `review`, `issues/390`)."""
+    """`issues/280`: a ready ticket whose last implement leg died before it"""
     records = [r for r in push_records.values() if r.ticket == rel and r.stage == stage]
     if not records:
         return ''
@@ -834,7 +618,7 @@ def _dead_leg_branch(repo: Path, rel: str,
             capture_output=True, text=True, check=True, timeout=10,
         ).stdout.strip()
     except (OSError, subprocess.SubprocessError):
-        return ''  # the branch was deleted, or git cannot say: start from master
+        return ''
     return branch if ahead.isdigit() and int(ahead) > 0 else ''
 
 
@@ -853,12 +637,7 @@ def _dispatch_queue(rows, unclaimed_items, texts) -> list[tuple[str, str]]:
 def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
                    state: Path | None = None,
                    push_one: Path | None = None) -> list[tuple[str, subprocess.Popen]]:
-    """One round: rescue candidates, then ready work and reviews by priority.
-    Starts `push_one.sh <ticket> <stage> --agent A` up to the free slots, and does
-    NOT wait: the (ticket, Popen) pairs go back for `reap()` to collect.
-
-    Ready rows use `board.dispatch_plan` (`issues/233`); rescues and broken
-    chains share its slots, red gate and the Touches taken this round."""
+    """One round: rescue candidates, then ready work and reviews by priority."""
     import touches
     runs = board_model.push_runs() if runs is _UNSET else runs
     tickets = _scan_tickets(repo)
@@ -871,7 +650,7 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
         return []
     if plan.red:
         print('push_driver: trunk 紅——只派 Red: 票')
-    skipped: set[str] = set()  # agents already announced as paused this round
+    skipped: set[str] = set()
 
     def paused(agent: str) -> bool:
         until = _active_pause(repo, time.time(), agent)
@@ -880,7 +659,7 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
             print(f"push_driver: {agent} 用量上限，停派到 {time.strftime('%H:%M', time.localtime(until))}")
         return until is not None
 
-    quotas: dict = {}  # fetched once per round, on first use (issues/379)
+    quotas: dict = {}
 
     def usable(rel: str, agent: str, stage: str) -> str | None:
         if not quotas:
@@ -905,13 +684,12 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
 
     script = push_one or CORE / 'tools' / 'push_one.sh'
     started: list[tuple[str, subprocess.Popen]] = []
-    taken: list[str] = []  # Touches of legs started this round
+    taken: list[str] = []
     push_records = board_model._push_records(board_model.push_state_dir())
     texts = {ticket.full_path: ticket.text for ticket in tickets}
     def header_of(rel: str) -> dict[str, str]:
         return _parse_header(texts.get(rel, ''))
 
-    # `issues/377`: rescue dead, unrouted legs before starting fresh work.
     rescues = candidates(header_reader=header_of, push_runs=lambda: runs)
     rescue_tickets = {record.ticket for record in rescues}
     ready_rows = {row.ticket.full_path: row for row in plan.rows
@@ -925,14 +703,13 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
                 break
             rel, stage = record.ticket, record.stage
             header = header_of(rel)
-            if _leg_hit_limit_reached(rel, stage, header):  # issues/377 rescue limit
+            if _leg_hit_limit_reached(rel, stage, header):
                 _route_to_decider(rel, repo=repo)
                 continue
             if _waiting_on_after(rel, header, repo=repo, tickets=tickets):
                 continue
             if plan.red and not board_model.header_value(texts.get(rel, ''), 'Red'):
                 continue
-            # Ready candidates retain the board's After/Touches classification.
             if rel in ready_rows and ready_rows[rel].kind != 'ok':
                 continue
             mine = touches.declared(repo, rel)
@@ -945,7 +722,7 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
             command = ['bash', str(script), rel, stage, '--agent', agent]
             add_fallback_model(command, rel, agent, stage)
             if agent != chosen:
-                command.append('--override-agent')  # issues/383 rescue
+                command.append('--override-agent')
             previous_branch = ''
             if record.branch:
                 try:
@@ -960,7 +737,7 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
             began = time.time()
             try:
                 proc = subprocess.Popen(command, cwd=repo, env=_driver_env(repo=repo, previous_branch=previous_branch),
-                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # issues/377 async rescue
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             except (OSError, subprocess.SubprocessError) as exc:
                 print(f'push_driver: {rel} 起不來：{exc}')
                 continue
@@ -974,8 +751,6 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
             started.append((rel, proc))
 
     start_rescues()
-    # issues/394 supersedes issues/331's ready-first rule: one priority queue,
-    # review first at equal priority. Only needs-review is a broken chain.
     items = [item for item in unclaimed(header_reader=header_of, tickets=sorted(texts),
                                         push_runs=lambda: runs)
              if header_of(item[0]).get('Status') == 'needs-review']
@@ -1005,7 +780,7 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
         command = ['bash', str(script), rel, stage, '--agent', agent]
         add_fallback_model(command, rel, agent, stage)
         if agent != chosen:
-            command.append('--override-agent')  # issues/383: paused header agent
+            command.append('--override-agent')
         began = time.time()
         try:
             proc = subprocess.Popen(command, cwd=repo, env=_driver_env(
@@ -1062,7 +837,7 @@ def reap(children: list[tuple[str, subprocess.Popen]],
                         if reset > time.time():
                             until = reset
                     except Exception:
-                        until = None  # retain the existing fifteen-minute fallback
+                        until = None
                 _enter_pause(repo, resets_at, until=until, agent=agent)
     return alive
 
@@ -1210,7 +985,7 @@ def watch(*, interval: int, duration: float, repo: Path = REPO) -> int:
                 remaining = deadline - time.monotonic()
                 if changed and not children and remaining > 0:
                     print(f'push_driver: 原始檔變了，重新載入（{", ".join(changed)}）', flush=True)
-                    handle.close()  # Python descriptors close on exec; release before re-locking.
+                    handle.close()
                     _reexec(remaining)
                 time.sleep(min(interval, max(0.0, deadline - time.monotonic())))
         finally:
@@ -1257,7 +1032,6 @@ def _changed_sources(original: dict[Path, str]) -> list[str]:
 
 
 def _reexec(remaining: float) -> None:
-    # Preserve every option, replacing any spelling of the lifetime option.
     args = []
     skip = False
     for arg in sys.argv[1:]:
@@ -1302,8 +1076,6 @@ def main() -> int:
     if args.watch:
         return watch(interval=args.interval, duration=args.watch_for)
     if args.dispatch_ready:
-        # One round, no waiting: the legs outlive this process (`--watch` is what
-        # reaps and reports exit codes).
         started = dispatch_ready()
         print(f'push_driver: 派了 {len(started)} 棒')
         return 0

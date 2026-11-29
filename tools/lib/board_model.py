@@ -1,18 +1,6 @@
 #!/usr/bin/env python3
 #: role: lib
-"""The board's data layer: everything that reads files, asks git, probes locks or
-computes state, and nothing that prints it.
-
-`session-workflow/issues/245`: this was the top half of `board.py`. It moved here
-unchanged so that `push_driver.py` and `board_serve.py` -- which only ever wanted
-`snapshot()`, `push_runs()`, `dispatch_plan()` and friends -- stop importing the
-terminal renderer, and so that a change to a view stops conflicting with a change
-to the data. `board.py` re-exports every name defined here, so `board.snapshot`,
-`board.push_runs` and the rest keep working for every existing caller.
-
-Layering rule (checked by `tests/test_board_model_layering.py`): this module never
-imports `board`.
-"""
+"""The board's data layer: everything that reads files, asks git, probes locks or"""
 
 from __future__ import annotations
 
@@ -46,12 +34,6 @@ import repo_scope  # noqa: E402
 import legs_tsv  # noqa: E402
 import roster  # noqa: E402
 import unmerged_work  # noqa: E402
-# `issues/94`: a tool copied without its neighbour still has to run. Several
-# tests stage a fake repo from a named list of files, and a consumer may vendor
-# a subset -- in both cases the honest answer is the behaviour these files had
-# before the config file existed, which is exactly what the defaults below are.
-# Failing loudly here would instead turn a PreToolUse hook into a no-op, and a
-# guard that is off is the one failure this repo has already paid for twice.
 try:
     from protocol_config import configured  # noqa: E402
 except ImportError:
@@ -62,14 +44,6 @@ from check_queue import CLOSED, ISSUES, _header_field, ticket_owner, ticket_stag
 from protocol_roots import repo_root  # noqa: E402
 REPO = repo_root()
 
-#: `Status:` values in the words the person reading this board thinks in. A value
-#: that is not here is printed raw rather than hidden: `check_queue.py` is where
-#: legal values are enforced, and a board that quietly drops a status it has not
-#: seen is the exact silence this repo keeps writing tickets about.
-#:
-#: `needs-info` was `等補資料` until `session-workflow/issues/173`: 「補資料」讀起來
-#: 像有人要來補,而 issues/173 的裁決是「等的對象不一定是人」。改成 `等資訊`,
-#: 與 `ready-for-human` 的 `等使用者` 並排時能讀出「等事實」對「等人」的分界。
 STATUS_LABELS = {
     'needs-triage': '退回待裁',
     'ready-for-agent': '開發中',
@@ -88,13 +62,7 @@ _NO_STAGE = '（無 Stage:）'
 
 
 def last_touched() -> dict[str, int]:
-    """Commit time of the last commit touching each path under `.scratch/`.
-
-    One `git log` for the whole directory rather than one per ticket: with ~160
-    tickets the per-ticket form is ~160 processes for a display column.
-    Returns an empty map when git cannot answer (a tree that is not a repo),
-    and the age column then reads `—` rather than the tool failing.
-    """
+    """Commit time of the last commit touching each path under `.scratch/`."""
     try:
         out = subprocess.run(
             ['git', '-c', 'core.quotepath=off', 'log', '--format=%ct', '--name-only', '--', '.scratch'],
@@ -131,16 +99,9 @@ class Ticket:
     def __init__(self, path: Path, ages: dict[str, int], now: float) -> None:
         self.path = path
         self.rel = path.relative_to(REPO / '.scratch').as_posix()
-        #: Repo-relative, the same spelling `push_one.sh` records as `TICKET`
-        #: and `push_runs()` reports back -- `.rel` above is relative to
-        #: `.scratch` instead, which is a display choice, not the join key.
         self.full_path = path.relative_to(REPO).as_posix()
         self.status = ticket_status(path)
         self.owner = ticket_owner(path)
-        # `push-lifecycle/issues/02`: `Owner:` says where the next step sits,
-        # `Stage:` says what it is. Both are printed because during the migration
-        # both are live, and a board that showed only one would hide the drift
-        # `check_queue.py` was taught to catch.
         self.stage = ticket_stage(path)
         self.agent = _header_field(path, 'Agent') or None
         self.age = age_text(ages.get(path.relative_to(REPO).as_posix()), now=now)
@@ -178,20 +139,6 @@ class Ticket:
         return self.stage or _NO_STAGE
 
 
-#: `session-workflow/issues/152`〈Decision〉第 3 問：一張票的停損曾經是消費者
-#: agent memory 與票內文裡的一個合成數字（`$30／6 棒`），把撞牆的棒與落地的棒
-#: 算成同一種「棒數」。這裡把它拆成三個各自獨立、可被 `.protocol.json` 覆寫的
-#: 鍵，值本身明文是手挑的，不附推導（同 `issues/149` 的裁決形狀）：
-#:
-#: `MAX_LANDED_LEGS`／`MAX_TICKET_COST_USD` 沿用舊數字（`6`／`$30`）延續性，
-#: 不是重新推導出來的。
-#:
-#: `MAX_LEG_HITS` 原本是 3（引自〈Decision〉原文「同一張票撞牆三次幾乎一定是
-#: 範圍或環境問題，處方是拆票」），`session-workflow/issues/176` 改成 2——
-#: 回測當天全量：單次撞牆的四張票平均 $11.7 全部順利結案，門檻 1 會對它們全部
-#: 誤報；連續兩次才是訊號（`170`／`166` 分別撞到 5／3 次、$30／$34），門檻 2
-#: 在 `170`／`166` 各省下約 $18／$23，唯一的誤報（`152`）代價是裁決端讀一次
-#: 票、`Hits: 0` 放行，兩分鐘。
 MAX_LANDED_LEGS: int = configured('max_landed_legs', 6)
 MAX_LEG_HITS: int = configured('max_leg_hits', 2)
 MAX_TICKET_COST_USD: float = configured('max_ticket_cost_usd', 30.0)
@@ -218,17 +165,6 @@ def _board_now() -> float:
     return time.time()
 
 
-# --- `--stats` ----------------------------------------------------------------
-#
-# Everything below derives from `git log` + `git cat-file`. Nothing is recorded,
-# cached or written: the moment a number like "lead time" lives in a file, that
-# file is a second truth that can disagree with the history it came from. Same
-# reason `roster.py` derives what it reports and reads no written list.
-
-#: A ticket's named segments, as (label, from-status, to-status). `None` as the
-#: destination means "whatever it changed to next", and that is the *definition*
-#: of Decision Wait Time rather than a shortcut: the wait ends when the decider
-#: answers, and the answer is free to route the ticket anywhere.
 SEGMENTS: tuple[tuple[str, str, str | None], ...] = (
     ('Decision Wait Time', 'needs-triage', None),
     ('Implementation Time', 'ready-for-agent', 'needs-review'),
@@ -238,37 +174,12 @@ SEGMENTS: tuple[tuple[str, str, str | None], ...] = (
 
 LEAD_TIME = 'Ticket Lead Time'
 
-#: Which `.scratch/<feature>/` directories are the protocol's own upkeep, named
-#: one by one. `session-workflow` was the whole numerator until `issues/90`
-#: measured the gap: `push-lifecycle` (the whole P0-P4 PUSH migration) and
-#: `two-clients` (the Codex seam) are protocol work too, and counting one
-#: directory reported 44.9% where the census said 53.6%.
-#:
-#: Named, not derived. A prefix or keyword rule cannot express this membership --
-#: `planner-serves-prescription` and `planner-two-modules` are product, and
-#: nothing in how they are spelled says so -- which is the same reason
-#: `needs_reverify.sh` exempts a named list rather than a path prefix.
-#: Configurable (`issues/94`): a consumer's feature directories are its own, and
-#: the census below is meaningless against this repo's names. The default is what
-#: this repo counts.
 PROTOCOL_FEATURES: tuple[str, ...] = configured('protocol_features', (
     'session-workflow',
     'push-lifecycle',
     'two-clients',
 ))
 
-#: The other half of the same census: everything deliberately *not* counted as
-#: protocol. This list earns its keep only through the line below it -- a feature
-#: directory in neither list is reported when somebody reads the ratio, because
-#: an uncounted directory shrinks the numerator silently, and this figure has a
-#: real reader (`CLAUDE.md`'s 開票的節制 argues from it). A self-audit that
-#: rounds itself down goes quiet at exactly the moment it should speak up.
-#:
-#: The check lives here rather than in a test on purpose (`issues/90`): a test
-#: that read the real `.scratch/` would make opening a ticket able to turn the
-#: suite red, and that is what currently lets `.scratch/` be exempt from
-#: `needs_reverify.sh` -- writing a ticket would start costing a full `make
-#: verify`. Cheaper to say it where it is being read.
 PRODUCT_FEATURES: tuple[str, ...] = configured('product_features', (
     'architecture',
     'frontend-ui',
@@ -282,46 +193,11 @@ PRODUCT_FEATURES: tuple[str, ...] = configured('product_features', (
     'weekly-report-readonly',
 ))
 
-#: What a ticket path looks like, so that a path git remembers but the glob no
-#: longer finds can be *counted* rather than silently dropped. Renamed and
-#: deleted tickets land here; `--follow` is the alternative and it costs one
-#: `git log` per path, which is the cost this file exists to avoid.
 _ISSUE_PATH = re.compile(r'^\.scratch/[^/]+/issues/[^/]+\.md$')
 
 
 def _commits_touching_scratch() -> list[tuple[int, str, list[str]]]:
-    """(commit time, sha, paths) oldest first, from **one** `git log`.
-
-    One process for the whole history rather than one per ticket: with ~170
-    tickets the per-ticket form is ~170 `git log` plus a `git show` per commit
-    per ticket, which is the thousand-subprocess shape `issues/68` already
-    refused for the age column.
-
-    Merge commits contribute no paths (git prints no diff for them by default),
-    which is *mostly* what we want -- a header change belongs to the commit that
-    wrote it, not to the merge that carried it to master.
-
-    **Mostly, and the exception is named because it was measured** (`issues/73`
-    review). Against the per-ticket form this misses 28 commit-x-ticket pairs,
-    and 27 of them really are pure carriage. The twenty-eighth is not:
-
-        0c1dfa9d2  .scratch/session-workflow/issues/50-the-inbox-reads-the-...
-          merge header : needs-review
-          parent 1     : needs-triage
-          parent 2     : ready-for-agent
-
-    `needs-review` exists on neither parent -- the merge wrote it, and this
-    function cannot see it. The traffic goes both ways: two pairs
-    (`issues/24`/`25`'s creating commit `94d850dc2`) are hidden from the
-    per-path form by history simplification and visible here. **Neither reading
-    is a subset of the other**, so "switch to `--diff-merges`" is not a strictly
-    better version of this; it is a different definition, and the requirement
-    side owns it.
-
-    What it costs today was measured rather than assumed: every median, every
-    maximum, and the ratio are **unchanged** between the two readings. Only two
-    sample counts and a few census rows move by one to three.
-    """
+    """(commit time, sha, paths) oldest first, from **one** `git log`."""
     try:
         out = subprocess.run(
             ['git', '-c', 'core.quotepath=off', 'log', '--format=@%ct %H', '--name-only', '--reverse',
@@ -345,12 +221,7 @@ def _commits_touching_scratch() -> list[tuple[int, str, list[str]]]:
 
 
 def _statuses_at(pairs: list[tuple[int, str, str]], *, repo: Path = REPO) -> list[str | None]:
-    """The `Status:` value for each (time, sha, path), in **one** subprocess.
-
-    `git cat-file --batch` answers in request order, so the mapping back is
-    positional. A commit that *deleted* the ticket answers `missing`, and that is
-    `None` here rather than an error: the file genuinely had no status then.
-    """
+    """The `Status:` value for each (time, sha, path), in **one** subprocess."""
     if not pairs:
         return []
     request = ''.join(f'{sha}:{path}\n' for _, sha, path in pairs).encode()
@@ -371,12 +242,12 @@ def _statuses_at(pairs: list[tuple[int, str, str]], *, repo: Path = REPO) -> lis
             break
         fields = data[cursor:end].split()
         if len(fields) < 3 or fields[1] != b'blob':
-            statuses.append(None)          # `<name> missing`
+            statuses.append(None)
             cursor = end + 1
             continue
         size = int(fields[2])
         body = data[end + 1:end + 1 + size]
-        cursor = end + 1 + size + 1        # blob, then the trailing newline
+        cursor = end + 1 + size + 1
         first = body.split(b'\n', 1)[0].decode('utf-8', 'replace')
         statuses.append(first.split(':', 1)[1].strip().lower()
                         if first.lower().startswith('status:') else None)
@@ -385,14 +256,7 @@ def _statuses_at(pairs: list[tuple[int, str, str]], *, repo: Path = REPO) -> lis
 
 
 def header_history() -> tuple[dict[str, list[tuple[int, str | None]]], int, int]:
-    """Per ticket, its `Status:` at every commit that touched it, oldest first.
-
-    Restricted to tickets `check_queue.ISSUES` can still see, because that is the
-    set every other number on this board is about. Paths git remembers but the
-    glob no longer finds are *counted* and reported (`gone`) rather than dropped
-    -- a renamed ticket looks like a deleted one plus a brand-new one, and a lead
-    time computed from the new path would be understated with no sign of it.
-    """
+    """Per ticket, its `Status:` at every commit that touched it, oldest first."""
     live = {path.relative_to(REPO).as_posix() for path in ISSUES}
     pairs: list[tuple[int, str, str]] = []
     gone: set[str] = set()
@@ -410,12 +274,7 @@ def header_history() -> tuple[dict[str, list[tuple[int, str | None]]], int, int]
 
 
 def displayed_model(model: str | None, model_actual: str | None, model_usage: str | None) -> str:
-    """The model to show for a legs.tsv row (issues/652).
-
-    `model=` is the *requested* model and may be empty or `cli-default`; then the
-    model that really ran is the better label: `model_actual`, else the first
-    name in `model_usage` (`name:cost,...`). Nothing recorded -> the original value.
-    """
+    """The model to show for a legs.tsv row (issues/652)."""
     shown = (model or '').strip()
     if shown and shown != 'cli-default':
         return shown
@@ -518,23 +377,7 @@ def ticket_replay(
 def segment_samples(
     history: dict[str, list[tuple[int, str | None]]],
 ) -> tuple[dict[str, list[int]], dict[str, int]]:
-    """Gap lengths per named segment, plus a census of every other transition.
-
-    The census is the point of the second return value. A transition that fits no
-    named segment (`ready-for-agent -> needs-triage` -- the implementer bounced
-    the ticket back) is real protocol time, and dropping it is exactly the
-    silence this repo keeps writing tickets about, so it is printed with a count.
-
-    **Known limitation, measured** (`issues/73` review): a ticket's history is a
-    DAG and this flattens it into one line ordered by commit time. Of 471
-    transitions, **15 (3.2%) join two commits with no ancestry between them** --
-    so part of `Implementation Time` measures "when branch A wrote
-    `needs-review`" minus "when master wrote `ready-for-agent`". That is a true
-    fact about the wall clock and **not an interval anybody lived through**.
-    It is left alone deliberately: there were **zero negative gaps**, and 3.2%
-    moves no median. Restricting to first-parent is a definition change, not a
-    fix.
-    """
+    """Gap lengths per named segment, plus a census of every other transition."""
     named: dict[str, list[int]] = {LEAD_TIME: []}
     named.update({label: [] for label, _, _ in SEGMENTS})
     unnamed: dict[str, int] = {}
@@ -561,8 +404,6 @@ def segment_samples(
             if closed_at is None and status in CLOSED:
                 closed_at = stamp
         if closed_at is not None:
-            # First close, not last: a ticket reopened after `resolved` would
-            # otherwise report the reopening as part of its original lead time.
             named[LEAD_TIME].append(closed_at - opened_at)
     return named, unnamed
 
@@ -575,62 +416,32 @@ class PushCostSample:
 
 @dataclass(frozen=True)
 class ReviewVerdictSample:
-    """One review leg's outcome, read from `legs.tsv`'s `stage=review` lines.
-
-    Separate from `PushCostSample` on purpose (`session-workflow/issues/163`):
-    this is not a cost figure, and `合計`/`PUSH 執行成本` must not gain a
-    fourth number by accident just because both come from the same file.
-    """
+    """One review leg's outcome, read from `legs.tsv`'s `stage=review` lines."""
 
     verdict: str
 
 
 @dataclass(frozen=True)
 class DeciderCostSample:
-    """One decider-side turn, read from `legs.tsv`'s `stage=decide` lines.
-
-    Unlike `PushCostSample`, this has no tmpfs counterpart -- a decider run
-    has no run id, no lock, no `.record` file (`session-workflow/issues/160`).
-    `tools/lib/record_decider.py` appends straight to the persistent file.
-    """
+    """One decider-side turn, read from `legs.tsv`'s `stage=decide` lines."""
 
     cost: float
 
 
 @dataclass(frozen=True)
 class SeizeSample:
-    """One `./tools/seize.sh` event, read from `legs.tsv`'s `stage=seize`
-    lines (`session-workflow/issues/184`).
-
-    No `cost` field on purpose: the decider's dollar cost for the surrounding
-    session is already counted once, under `stage=decide`
-    (`tools/lib/record_decider.py`) -- giving a seize event its own cost would
-    double-count the same session. What `184` asks `board.py` to make visible
-    is that the seize *happened at all* (before it, nothing did), not a second
-    dollar figure for it.
-    """
+    """One `./tools/seize.sh` event, read from `legs.tsv`'s `stage=seize`"""
 
     ticket: str
     reason: str
 
 
-#: Where `record_decider.py` (bash's `LEGS_DIR/legs.tsv`) and `push_one.sh`'s
-#: persistent copy both live. Same scope-id derivation as `push_state_dir()`,
-#: but rooted at `XDG_STATE_HOME` (persistent) rather than `XDG_RUNTIME_DIR`
-#: (tmpfs) -- the two are deliberately different directories.
 def legs_tsv_path() -> Path:
     return legs_tsv.legs_path(REPO)
 
 
 def decider_cost_samples() -> list[DeciderCostSample]:
-    """Read decider-side costs from `legs.tsv`'s `stage=decide` lines only.
-
-    `row.stage` (`stage`) is the split from `push_cost_samples`: a PUSH run's
-    `.record` file never holds a `stage=decide` line, and a decider's
-    `legs.tsv` line never holds `stage=implement`/`review` -- checking it
-    here is what keeps the two totals from double-counting the same row
-    (`issues/160`'s "不要合成一個數字").
-    """
+    """Read decider-side costs from `legs.tsv`'s `stage=decide` lines only."""
     samples: list[DeciderCostSample] = []
     for row in legs_tsv.rows(legs_tsv_path(), first=True):
         if row.stage != 'decide' or row.event != 'finished':
@@ -645,33 +456,13 @@ def decider_cost_samples() -> list[DeciderCostSample]:
         samples.append(DeciderCostSample(cost=cost))
     return samples
 
-#: different question (who held the lock) than "how loaded is the PUSH queue".
 PUSH_LEG_STAGES = ('implement', 'review', 'close', 'triage')
 
 
-
 def push_legs_cost_samples() -> list[PushCostSample]:
-    """PUSH-side costs read from `legs.tsv`, not `.record`.
-
-    This is the same file and the same time window `decider_cost_samples()`
-    reads, which is exactly why `合計` uses this instead of
-    `push_cost_samples()`: that one reads `push_state_dir()`'s tmpfs
-    directory, which clears on reboot while `legs.tsv` does not, so adding
-    the two together silently added two different windows
-    (`session-workflow/issues/160` review). `push_cost_samples()` and the
-    standalone "PUSH 執行成本" section it feeds are unchanged -- that section
-    never claims to add to the decider total.
-    """
+    """PUSH-side costs read from `legs.tsv`, not `.record`."""
     samples: list[PushCostSample] = []
     for row in legs_tsv.rows(legs_tsv_path(), first=True):
-        # `session-workflow/issues/185` Review 只列不擋 ①: this was a blacklist
-        # `('decide', 'seize')` while two newer functions used the
-        # `PUSH_LEG_STAGES` whitelist, and the reason written for the whitelist
-        # -- a third kind of `legs.tsv` line must stay out -- applies here
-        # first. Harmless the day it was found (a `stage=verify` row has no
-        # `total_cost_usd=`, so `cost_field` drops it), but a blacklist and a
-        # whitelist over the same field is how the next person adding a stage
-        # picks the wrong side. One list now.
         if row.stage not in PUSH_LEG_STAGES or row.event != 'finished':
             continue
         cost_field = row.get('total_cost_usd')
@@ -688,23 +479,8 @@ def push_legs_cost_samples() -> list[PushCostSample]:
     return samples
 
 
-#: The four stages a PUSH leg's `finished` line can carry (`push_one.sh`'s own
-#: `case "$STAGE" in implement|review|close|triage)`). Named as an allowlist,
-#: not "not decide", because `session-workflow/issues/185` adds a third kind of
-#: `legs.tsv` line (`stage=verify`, written by `verify_lock.sh` for a decider's
-#: own `make verify`) that must stay out of both functions below: it answers a
-
-
 def verify_wait_pct(*, window: int = 20) -> tuple[float | None, int]:
-    """`sum(verify_wait) / sum(wall)` across the last `window` finished PUSH
-    legs, read from `legs.tsv` -- the number `issues/171`'s second release
-    condition names, currently hand-computed with `awk` at override time
-    (`session-workflow/issues/185`).
-
-    Returns `(None, 0)` when there are no PUSH legs with both fields on file
-    (a fresh install, or a `CLAUDE_PUSH_LEGS_FILE` pointed at nothing) rather
-    than dividing by zero.
-    """
+    """`sum(verify_wait) / sum(wall)` across the last `window` finished PUSH"""
     samples: list[tuple[float, float]] = []
     for row in legs_tsv.rows(legs_tsv_path(), first=True):
         if row.stage not in PUSH_LEG_STAGES or row.event != 'finished':
@@ -728,20 +504,7 @@ def verify_wait_pct(*, window: int = 20) -> tuple[float | None, int]:
 
 def cap_saturation_pct(cap: int, *, now: float,
                         window_seconds: float = 3 * 3600) -> tuple[float | None, int]:
-    """Fraction of the last `window_seconds` during which `cap` or more PUSH
-    legs' spans overlapped, read from `legs.tsv` -- `issues/171`'s first
-    release condition ("併發 N 的時間佔比"), also currently hand-computed
-    (`session-workflow/issues/185`).
-
-    Each leg's span is reconstructed as `[finished_at - wall, finished_at]`
-    rather than read from a `started` timestamp: `record_started` writes only
-    to the tmpfs `.record` file (`push_state_dir()`, cleared on reboot), while
-    `legs.tsv`'s `finished` line is the persistent one and already carries
-    `wall=`. Close enough to answer "would this cap have refused a dispatch
-    just now", the question the two release conditions exist to gate.
-
-    Returns `(None, 0)` when no PUSH leg finished inside the window.
-    """
+    """Fraction of the last `window_seconds` during which `cap` or more PUSH"""
     cutoff = now - window_seconds
     intervals: list[tuple[float, float]] = []
     for row in legs_tsv.rows(legs_tsv_path(), first=True):
@@ -780,16 +543,7 @@ def cap_saturation_pct(cap: int, *, now: float,
 
 
 def review_verdict_samples() -> list[ReviewVerdictSample]:
-    """Review-leg verdicts, read from `legs.tsv`'s `stage=review` lines.
-
-    `verdict=` is written by `push_one.sh`'s `record_finished`, from the
-    ticket's **committed header** right after that leg routed it -- not from
-    anything the session claimed (`session-workflow/issues/163`, mirroring
-    the same rule `push_one.sh`'s own chain uses for `Owner:`/`Stage:`). A
-    line with no `verdict=` field predates this ticket, or is an `implement`
-    leg that never carries one -- both are skipped rather than counted as a
-    fourth, unlabelled outcome.
-    """
+    """Review-leg verdicts, read from `legs.tsv`'s `stage=review` lines."""
     samples: list[ReviewVerdictSample] = []
     for row in legs_tsv.rows(legs_tsv_path(), first=True):
         if row.stage != 'review' or row.event != 'finished':
@@ -802,14 +556,7 @@ def review_verdict_samples() -> list[ReviewVerdictSample]:
 
 
 def seize_samples() -> list[SeizeSample]:
-    """Seize events, read from `legs.tsv`'s `stage=seize` lines
-    (`session-workflow/issues/184`).
-
-    `./tools/seize.sh` writes one `finished` line per seize, `row.run` the
-    ticket path and a `reason=` field -- both required for a line to count,
-    same forgiving-skip shape `review_verdict_samples` uses for a line that
-    predates the field it looks for.
-    """
+    """Seize events, read from `legs.tsv`'s `stage=seize` lines"""
     samples: list[SeizeSample] = []
     for row in legs_tsv.rows(legs_tsv_path(), first=True):
         if row.stage != 'seize' or row.event != 'finished':
@@ -971,19 +718,11 @@ def push_token_runs() -> int:
     return count
 
 
-
-#: Twelve hex characters naming this repo's default lock/state directory
-#: (`session-workflow/issues/135`, porting `issues/96`). `tools/lib/repo_scope.py`
-#: is the one place this hash is computed (`session-workflow/issues/172` --
-#: this used to be a second, hand-written copy that drifted from it once
-#: already); this is just the name `push_state_dir()` and `legs_tsv_path()`
-#: below already call.
 _repo_scope_id = repo_scope.repo_scope_id
 
 
 def push_state_dir() -> Path:
     return _push_state_dir(REPO)
-
 
 
 @dataclass(frozen=True)
@@ -994,43 +733,15 @@ class PushRecord:
     run_id: str | None
     ticket: str
     stage: str
-    #: Older records predate multi-agent PUSH and are Claude runs.
     agent: str = 'claude'
-    #: A `finished` line exists for **this run id**. Matched by run id rather than
-    #: by "some finished line for this slug": the same stage gets run more than
-    #: once, and an earlier run's clean exit says nothing about the latest one.
     ended_cleanly: bool = False
-    #: `None` when the `started` line predates this field (`session-workflow/
-    #: issues/117`) -- distinct from `''`, which is what `push_one.sh` writes for
-    #: a codex leg because `--model` only feeds the claude side. Both print `—`,
-    #: but conflating them with `cli-default` would say "no model was requested"
-    #: for a record that never had the concept.
     model: str | None = None
-    #: The worktree branch this leg committed to, derived from ticket + run
-    #: (`session-workflow/issues/146`). `None` for a record written before
-    #: that field existed -- distinct from an empty string, which this field
-    #: never actually writes.
     branch: str | None = None
-    #: Everything below comes from this run's own `finished` line
-    #: (`session-workflow/issues/129`) and is `None`/`False` when there is none
-    #: yet -- `ended_cleanly` is already the field that says whether one exists.
-    #: `cost_unknown` is a codex leg's `total_cost_usd=?` (`issues/117`'s Decision:
-    #: "unknown" and "zero" have to stay tellable apart), kept distinct from
-    #: `cost is None`, which is "the field was missing entirely" (a record from
-    #: before this existed).
     cost: float | None = None
     cost_unknown: bool = False
     wall: int | None = None
-    #: The JSON payload's own `subtype`, `budget_exhausted` when the CLI itself
-    #: stopped a claude leg for running out of money.
     reason: str | None = None
-    #: `push_one.sh`'s own `wall_clock` marker for a codex leg the `timeout`
-    #: wrapper killed -- a different signal from `reason` because codex writes
-    #: no parseable JSON payload, so `reason` is always `unknown` for it.
     terminal_reason: str | None = None
-    #: `issues/446`: the claude session id from the `started` line, and the
-    #: `model_usage=` field of the `finished` line (`<model>:<cost>,...`).
-    #: `None` for a record that predates them.
     session: str | None = None
     model_usage: str | None = None
 
@@ -1063,13 +774,7 @@ class PushRun:
 
     @property
     def ending_unknown(self) -> bool:
-        """Nobody holds the lock and the run never said how it ended.
-
-        `issues/79`'s Decision: silence means normal, a line means "I do not know".
-        A run that was killed never reaches `record_finished`, so this is the only
-        state on the board worth a reader stopping at -- and it is deliberately not
-        called "killed", because dying and being killed leave the same trace.
-        """
+        """Nobody holds the lock and the run never said how it ended."""
         return not self.in_flight and self.started_at is not None and not self.ended_cleanly
 
 
@@ -1110,44 +815,9 @@ def _no_commit_progress(directory: Path, run_id: str) -> str | None:
 
 
 def push_runs() -> list[PushRun] | None:
-    """Every `<ticket>-<stage>.lock` in the push state directory, with its holder.
-
-    **In flight is answered by the lock and by nothing else.** A `.record` with a
-    `started` line and no `finished` says "a run began", which is history -- a run
-    that was killed writes nothing, so treating that file as the present tense
-    prints "still running" where the honest answer is "I do not know how it
-    ended". `session-workflow/issues/75` is the whole ticket about two tools
-    disagreeing on one state, and this is the same shape.
-
-    The holder comes from `roster._holders`, the probe `roster.py` already uses to
-    answer "is anybody listening", and **it asks who has the file open**: it walks
-    `/proc/[0-9]*/fd` and compares each `readlink` against the lock's path. It never
-    imports `fcntl` -- `issues/79`'s ticket said it did, its own Decision withdrew
-    that ("我沒有查就寫下的斷言"), and reusing this probe rather than writing a second
-    one is still the right call. Not `fuser` either, which is what `push_one.sh`
-    tells a *person* to run.
-
-    **Open is not the same as held, and the difference is a millisecond window in
-    one direction only**: `push_one.sh` does `exec 9>"$LOCK"` and then
-    `flock -n 9`, so a process that loses the race has the fd open for the instant
-    before it exits. It is counted as in flight for that instant. Over-counting a
-    moment is the harmless direction -- the failure this section exists to prevent
-    is a run that is invisible, not one that is visible slightly too long.
-
-    Nothing here creates the directory: `board.py` is read-only and
-    `issues/75`'s ruling says a read-only tool does not create what it reports on.
-    """
+    """Every `<ticket>-<stage>.lock` in the push state directory, with its holder."""
     directory = push_state_dir()
     runs: list[PushRun] = []
-    # `os.scandir`, not `Path.glob`: **glob swallows `PermissionError` and yields
-    # nothing**, so a `chmod 000` directory came out as `（0）` -- the exact
-    # substitution `two-clients/issues/04` and `session-workflow/issues/75` each
-    # paid for, arrived at through the standard library rather than through a
-    # missing check. Measured while writing this: the `try/except` around `glob`
-    # never fired.
-    #
-    # Absent is different again, and zero is the true answer there: nothing has
-    # ever run.
     if not directory.exists():
         return runs
     try:
@@ -1166,8 +836,6 @@ def push_runs() -> list[PushRun] | None:
         if _lock_is_for_closed_ticket(slug, record, slug_index):
             continue
         runs.append(PushRun(
-            # The record's path when there is one, the slug when there is not --
-            # and the slug is not a path, so it is not presented as one.
             ticket=record.ticket if record else slug,
             stage=record.stage if record else '?',
             lock=lock,
@@ -1201,21 +869,7 @@ def _ticket_lock_slug(path: Path, stage: str) -> str:
 
 
 def _in_flight_ticket_paths(runs: list[PushRun]) -> set[str]:
-    """Repo-relative paths of tickets a `PushRun` is currently holding the lock for.
-
-    Pure over `runs` -- it asks nothing itself -- so `render()` and
-    `--in-flight-tickets` can both call it against the **same** `push_runs()`
-    result instead of each scanning the state directory on their own
-    (`session-workflow/issues/116`; `issues/75` is the ticket about what two
-    disagreeing scans of the same state cost this repo already).
-
-    When a run's slug has no `.record` (`record_found` is false), the ticket in
-    `PushRun.ticket` is the mangled lock-file slug rather than a real path
-    (`_push_records`'s docstring). Recovered the same way
-    `_lock_is_for_closed_ticket` already does: match the slug against every
-    known ticket's `implement`/`review` spelling rather than trying to invert
-    the `/`-and-`.`-collapsing by hand.
-    """
+    """Repo-relative paths of tickets a `PushRun` is currently holding the lock for."""
     paths: set[str] = set()
     for run in runs:
         if not run.in_flight:
@@ -1233,19 +887,7 @@ def _in_flight_ticket_paths(runs: list[PushRun]) -> set[str]:
 
 
 def _latest_finished_run_by_ticket(runs: list[PushRun]) -> dict[str, PushRun]:
-    """Each ticket's most recent leg that actually finished, keyed by ticket path.
-
-    `session-workflow/issues/129` design point 5: **only the latest leg, never
-    accumulated** -- a ticket that hit the cap three rounds ago and shipped
-    clean since would otherwise carry a red mark forever, which is exactly how
-    a signal teaches people to stop reading it (`issues/24`). `record_found`
-    filters out the lock-with-no-record race window `_in_flight_ticket_paths`
-    already documents; `ended_cleanly` filters out a run that was killed and
-    so has no `finished` line to read cap-hit fields from at all. A ticket can
-    have both an `implement` and a `review` slug, so the winner is the one
-    with the larger `started_at`, not the one `push_runs()` happened to yield
-    last.
-    """
+    """Each ticket's most recent leg that actually finished, keyed by ticket path."""
     latest: dict[str, PushRun] = {}
     for run in runs:
         if not run.record_found or not run.ended_cleanly:
@@ -1258,12 +900,7 @@ def _latest_finished_run_by_ticket(runs: list[PushRun]) -> dict[str, PushRun]:
 
 @dataclass(frozen=True)
 class LegOutcome:
-    """Two independent facts about one leg, never merged into one number.
-
-    `session-workflow/issues/152`〈Decision〉第 1 點：合成一個「棒數」會讓
-    「落地」與「撞牆」這兩個相反的處方看起來是同一件事——一張票撞牆三次的處方是
-    拆票，一張票落地六次的處方是重新考慮範圍，兩者不能被同一個計數器蓋過去。
-    """
+    """Two independent facts about one leg, never merged into one number."""
 
     landed: bool
     hit_limit: bool
@@ -1271,18 +908,7 @@ class LegOutcome:
 
 def classify_leg(*, ended_cleanly: bool, routed: bool, reason: str | None,
                  terminal_reason: str | None = None) -> LegOutcome:
-    """`issues/152`〈Decision〉第 1 點的兩個界限，各自獨立算。
-
-    `landed` 兩個條件都要：`ended_cleanly`（legs.tsv 裡有這一棒的 `finished` 行）
-    且 `routed`（票的 header 在這一棒之後被路由過）。`routed` 由呼叫端算好傳
-    進來——這個函式本身不讀 git，同 `push_driver.candidates()` 比較 committed
-    header `Stage` 與 record 自己的 `stage` 的做法，不是重新發明第二種判斷。
-
-    `hit_limit` 是「或」，不是「且」：沒有 `finished` 行（900s TERM，Stop hook
-    也沒跑），或 `reason == 'budget_exhausted'`，或 `terminal_reason` 是 `wall_clock`／`stalled`。落地與撞牆可以同時成立——真實樣本
-    `153` 撞牆之前已經 commit 並路由（鏈接了 review），所以 `landed` 與
-    `hit_limit` 同時為真，這是〈樣本到了〉要保留的第三種結局，不是矛盾。
-    """
+    """`issues/152`〈Decision〉第 1 點的兩個界限，各自獨立算。"""
     landed = ended_cleanly and routed
     hit_limit = ((not ended_cleanly) or reason == 'budget_exhausted'
                  or terminal_reason in ('wall_clock', 'stalled'))
@@ -1290,21 +916,7 @@ def classify_leg(*, ended_cleanly: bool, routed: bool, reason: str | None,
 
 
 def leg_hit_streak(ticket: str, stage: str, *, directory: Path | None = None) -> int:
-    """How many of this exact ticket+stage's most recent legs hit_limit
-    (`classify_leg`), counting backward from the newest and stopping at the
-    first leg that did not -- that leg finished cleanly with a reason other
-    than `budget_exhausted`, so it belongs to a different attempt at this
-    stage than the run currently unrouted.
-
-    `session-workflow/issues/168`〈Decision〉: `push_driver` calls this before
-    dispatching a ticket and refuses once it reaches `MAX_LEG_HITS`, instead
-    of redispatching without limit (`166`'s three-in-a-row `budget_exhausted`,
-    a fourth already starting when the ticket was written). `routed` is
-    irrelevant to `hit_limit` (`classify_leg`'s own `or`), so this reads every
-    run's `ended_cleanly`/`reason` straight off its `.record` file without
-    asking what `_push_records` already collapses away -- `_push_records`
-    keeps only the newest run per slug, and a streak needs every one.
-    """
+    """How many of this exact ticket+stage's most recent legs hit_limit"""
     directory = directory if directory is not None else push_state_dir()
     try:
         with os.scandir(directory) as entries:
@@ -1391,19 +1003,7 @@ def _lock_is_for_closed_ticket(slug: str, record: PushRecord | None,
 
 
 def _push_records(directory: Path) -> dict[str, PushRecord]:
-    """`started` lines by ticket-and-stage slug: the age, the run id, the path.
-
-    **Presentation only, never the criterion.** `push_runs` decides in flight from
-    the lock; this supplies what the lock cannot carry. The slug in a lock's
-    filename has `/` and `.` collapsed to `-`, so **the real ticket path cannot be
-    reconstructed from it** -- the first version of this printed
-    `feature-issues-01-a-stage-somebody-is-running-md` in a column headed 票, and
-    a test caught it. When there is no record the slug is all there is, and it is
-    printed as the slug rather than dressed up as a path.
-
-    The newest `started` for a slug wins: the same stage can be run more than once
-    and only the latest could be the current holder.
-    """
+    """`started` lines by ticket-and-stage slug: the age, the run id, the path."""
     found: dict[str, PushRecord] = {}
     try:
         with os.scandir(directory) as entries:
@@ -1411,14 +1011,6 @@ def _push_records(directory: Path) -> dict[str, PushRecord]:
     except OSError:
         return found
     files = [directory / name for name in names if name.endswith('.record')]
-    # Two passes, because a `finished` line can only be read against the run id it
-    # names: the same stage is run more than once, and matching by slug would let an
-    # earlier clean exit vouch for a later run that was killed.
-    #
-    # `finished_details` carries the cap-hit fields (`session-workflow/
-    # issues/129`) keyed by run id for the same reason: a slug's newest
-    # `started` line can point at a run whose `finished` line is not the newest
-    # one on disk (this state directory never removes old records).
     finished_runs: set[str] = set()
     finished_details: dict[str, dict[str, str | None]] = {}
     for path in files:
@@ -1475,14 +1067,7 @@ def _push_records(directory: Path) -> dict[str, PushRecord]:
             slug = f'{ticket}-{stage}'.replace('/', '-').replace('.', '-')
             run_id = next((f[4:] for f in fields if f.startswith('run=')), None)
             agent = next((f[6:] for f in fields if f.startswith('agent=')), 'claude')
-            # `None` (no `model=` field at all) is kept distinct from `''` (the
-            # field is present but empty, which is what a codex leg writes) --
-            # both print `—`, but only the missing case means "this record
-            # predates the field" (`session-workflow/issues/117`).
             model = next((f[6:] for f in fields if f.startswith('model=')), None)
-            # `None` for the same reason as `model`: a record from before
-            # `session-workflow/issues/146` never had a branch at all, which
-            # is a different fact from a codex leg's blank field.
             branch = next((f[len('branch='):] for f in fields if f.startswith('branch=')), None)
             session = next((f[len('session='):] for f in fields if f.startswith('session=')), None)
             try:
@@ -1517,12 +1102,7 @@ def _short_model(name: str) -> str:
 
 
 def format_model_usage(usage: str) -> str | None:
-    """`opus-5-5 +haiku-5-5 3%` from `claude-opus-5-5:0.97,claude-haiku-5-5:0.03`.
-
-    The first entry (largest cost, as `push_one.sh` sorts them; re-sorted here
-    so a hand-written record cannot flip it) is the main model; every other
-    model follows with its share of the total cost. Nothing is hidden.
-    """
+    """`opus-5-5 +haiku-5-5 3%` from `claude-opus-5-5:0.97,claude-haiku-5-5:0.03`."""
     pairs: list[tuple[str, float | None]] = []
     for item in usage.split(','):
         name, _, cost = item.rpartition(':')
@@ -1548,12 +1128,7 @@ def format_model_usage(usage: str) -> str | None:
 
 
 def _last_assistant_model(path: Path) -> str | None:
-    """The `message.model` of the last assistant turn in one transcript file.
-
-    Not a text search for `"model":` -- tool output can carry that string
-    (`issues/446`). Skips `<synthetic>`-style placeholder entries (`issues/570`).
-    Reads at most the last 256 KiB.
-    """
+    """The `message.model` of the last assistant turn in one transcript file."""
     try:
         with path.open('rb') as handle:
             size = handle.seek(0, os.SEEK_END)
@@ -1569,7 +1144,6 @@ def _last_assistant_model(path: Path) -> str | None:
         if isinstance(entry, dict) and entry.get('type') == 'assistant':
             message = entry.get('message')
             model = message.get('model') if isinstance(message, dict) else None
-            # `<synthetic>` and other angle-bracket values are harness placeholders, not models.
             if isinstance(model, str) and model and not model.startswith('<'):
                 return _short_model(model)
     return None
@@ -1588,11 +1162,7 @@ def transcript_model(session: str) -> str | None:
 
 
 def fastlane_model(worktree: Path) -> str | None:
-    """`issues/563`: the model working a fast-lane ticket, or None when unknown.
-
-    Needs the session `take_ticket.sh` recorded, alive in the registry, with a
-    main-loop model; a subagent transcript touched since the recording is added.
-    """
+    """`issues/563`: the model working a fast-lane ticket, or None when unknown."""
     import fastlane_session
     import list_claude_sessions
     session = fastlane_session.read(worktree)
@@ -1667,12 +1237,7 @@ def _max_concurrent() -> int:
 
 @dataclass(frozen=True)
 class DispatchRow:
-    """One `ready-for-agent` ticket's classification. `kind` is `ok`,
-    `red-held` (trunk red and no header `Red:`),
-    `undeclared` (no `Touches:`, uncertain), `clash` (overlaps `blocker`) or
-    `fastlane` (`Owner: decider`: the decider handles it, never offered a command;
-    `issues/242`), or `after` (an `After:` ticket has not landed; `blocker[0]`), or `fastlane-active` (the default `.worktrees/fix-N`
-    directory exists; still no command)."""
+    """One `ready-for-agent` ticket's classification. `kind` is `ok`,"""
     ticket: object
     kind: str
     blocker: tuple[str, str, str] | None = None
@@ -1758,14 +1323,7 @@ def dispatch_plan(tickets: list, runs: list[PushRun] | None, *, repo: Path = REP
                   cap: int | None = None, state: Path | None = None,
                   ticket_owners: dict[str, str | None] | None = None,
                   ticket_texts: dict[str, str] | None = None) -> DispatchPlan:
-    """Classify ready tickets and blocked review legs. `tickets` need only `.full_path` and
-    `.status`. Touches semantics come from `touches.py`, the same module
-    `push_one.sh` gates on. `Owner: decider` tickets are not dropped but classified
-    `fastlane` or `fastlane-active` regardless of Touches (`issues/242`, reversing `233`); `ok`,
-    `undeclared`, `clash` and `red-held` only ever hold `Owner: push` tickets.
-    `ticket_owners`, when supplied, is the caller's complete Owner snapshot;
-    otherwise read the working tree as the board does. `ticket_texts` is the same
-    for ticket contents (`Priority:` orders rows, `After:` gates them; `issues/380`)."""
+    """Classify ready tickets and blocked review legs. `tickets` need only `.full_path` and"""
     import touches
 
     def text_of(ticket) -> str:
@@ -1798,7 +1356,6 @@ def dispatch_plan(tickets: list, runs: list[PushRun] | None, *, repo: Path = REP
             busy_declared[ticket.full_path] = touches.declared(repo, ticket.full_path)
     rows: list[DispatchRow] = []
     for ticket in tickets:
-        # Review continuations and rescues share the ready queue's blockers.
         if ticket.status == 'needs-review' and ticket.full_path not in busy:
             owner = owner_of(ticket)
             if owner == 'push':
@@ -1881,9 +1438,6 @@ def ticket_status_labels(tickets: list, runs: list[PushRun] | None,
                          plan: DispatchPlan) -> dict[str, str]:
     """Display labels shared by the snapshot and terminal (`issues/295`)."""
     busy = _in_flight_ticket_paths(runs or [])
-    # `issues/454`: a blocked ticket names what it waits for. `after` waits for a
-    # landing; `clash` is a `Touches` overlap that clears when that run releases
-    # its lock, so it must not say `等 N 落地`.
     blocked = {row.ticket.full_path: row for row in plan.rows if row.kind in ('clash', 'after')}
     active = {row.ticket.full_path for row in plan.rows if row.kind == 'fastlane-active'}
     labels = {}
@@ -1895,7 +1449,7 @@ def ticket_status_labels(tickets: list, runs: list[PushRun] | None,
             if ticket.full_path in busy:
                 label = '開發中' if ticket.status == 'ready-for-agent' else '審核中'
             elif ticket.full_path in active:
-                label = '開發中'  # Active fastlane worktree.
+                label = '開發中'
             elif row is not None and row.kind == 'after':
                 label = f'等 {number} 落地'
             elif row is not None:
@@ -1940,11 +1494,7 @@ _INBOX_STATUSES = ('needs-triage', 'needs-review', 'needs-close')
 
 
 def red_handler(repo: Path, culprit: str) -> str | None:
-    """`issues/389`: the lowest-numbered open ticket whose header `Red:` names
-    this culprit (prefix match either way). Mentioning the sha in the body does
-    not count: a ticket that merely lists the culprit as its own commit is not
-    a handler. `issues/437`: a merge culprit can also be handed over by the
-    `Red:` of a commit that only its second parent brought in."""
+    """`issues/389`: the lowest-numbered open ticket whose header `Red:` names"""
     handlers = []
     open_reds = []
     for path in (repo / '.scratch').glob('*/issues/*.md'):
@@ -2021,7 +1571,6 @@ def _trunk_facts(repo: Path, *, now: float, runtime: Path | None,
             return []
 
     def estimate(kind: str) -> float | None:
-        # `issues/551`: the estimate comes from the same kind of round that runs.
         durations = []
         for line in read_lines(state_dir / ('durations-docs' if kind == 'docs' else 'durations'))[-5:]:
             try:
@@ -2033,8 +1582,6 @@ def _trunk_facts(repo: Path, *, now: float, runtime: Path | None,
         return median(durations) if durations else None
 
     def progress_pct(started: int) -> int | None:
-        # `issues/577`: the last pytest `[ NN%]` marker of this round's output;
-        # a file older than the round's start belongs to the previous round.
         best: tuple[float, Path] | None = None
         for name in ('verify-output', 'tip-output'):
             path = lock_dir / name
@@ -2099,11 +1646,7 @@ def _trunk_facts(repo: Path, *, now: float, runtime: Path | None,
 
 def paused_until_path(repo: Path = REPO, runtime: Path | None = None,
                       agent: str | None = None) -> Path:
-    """`issues/241`: the dispatcher's usage-limit pause flag, next to its lock
-    (`push_driver.watcher_lock_path`). One epoch number; the dispatcher writes
-    and clears it, the board only reads it. `issues/335`: one flag per agent,
-    `paused_until.<agent>`; the bare `paused_until` is the legacy "every agent"
-    flag, still written for a limit row that names no agent."""
+    """`issues/241`: the dispatcher's usage-limit pause flag, next to its lock"""
     runtime = runtime or Path(os.environ.get('XDG_RUNTIME_DIR') or '/tmp')
     name = f'paused_until.{agent}' if agent else 'paused_until'
     return Path(runtime) / f'claude-push-driver-{_repo_scope_id(repo)}' / name
@@ -2117,7 +1660,7 @@ def read_paused_until(repo: Path = REPO, runtime: Path | None = None,
         return None
 
 
-LEGACY_PAUSE_KEY = '*'  # `paused_agents` key for the agent-less `paused_until` flag
+LEGACY_PAUSE_KEY = '*'
 
 
 def read_paused_agents(repo: Path = REPO, runtime: Path | None = None,
@@ -2140,9 +1683,6 @@ def read_paused_agents(repo: Path = REPO, runtime: Path | None = None,
     return found
 
 
-# `issues/340`: the context size at which the board says "該 /clear 了". Absolute
-# tokens, not a share of the window: every turn re-reads the whole context, so the
-# cost tracks the token count whether the window is 200K or 1M.
 CONTEXT_CLEAR_TOKENS = 200_000
 _TAIL_CHUNK = 256 * 1024
 _PROMPT_MIN = 8
@@ -2228,12 +1768,7 @@ def _argv(pid: int) -> list[str] | None:
 def session_contexts(*, repo: Path = REPO, sessions: list[dict] | None = None,
                      transcripts: dict[str, Path] | None = None,
                      cmdline=_argv, decider_pid: int | None = None) -> list[dict]:
-    """`issues/340`: one row per live interactive session in `repo`, with the
-    tokens its context holds now. Headless `-p` sessions (PUSH legs, decider
-    turns) are dropped by argv, not by `kind`: every registry entry says
-    `interactive`, PUSH legs included."""
-    # Imported here, not at module level: these two are only needed by this
-    # function, and a module-level name would have to be re-exported by `board`.
+    """`issues/340`: one row per live interactive session in `repo`, with the"""
     import list_claude_sessions
     import session_role
     if sessions is None:
@@ -2279,15 +1814,8 @@ def snapshot(*, repo: Path = REPO, now: float, runtime: Path | None = None,
              state: Path | None = None, tickets: list | None = None,
              runs: list[PushRun] | None | str = 'scan', unmerged: list | None = None,
              dirty: list | None = None, cap: int | None = None) -> dict:
-    """`issues/239`: everything the board already computes, as one
-    JSON-serialisable dict. Decides nothing itself: dispatch comes from
-    `dispatch_plan`, runs from `push_runs`, unmerged/dirty from `unmerged_work`.
-    The keyword-only injections exist so tests (and `main()`, which already
-    scanned once) do not scan twice."""
+    """`issues/239`: everything the board already computes, as one"""
     if tickets is None:
-        # One `git log` for every ticket, not one per ticket -- the same
-        # reason `main()` builds `ages` once (`issues/153`); the per-ticket
-        # form made `board_serve.py`'s first request hang for 40+ seconds.
         ages = last_touched()
         tickets = [Ticket(path, ages, now) for path in ISSUES]
     if isinstance(runs, str):
@@ -2298,9 +1826,6 @@ def snapshot(*, repo: Path = REPO, now: float, runtime: Path | None = None,
         dirty = unmerged_work.dirty_worktrees(repo)
     paused_agents = read_paused_agents(repo, runtime, now)
     paused = max(paused_agents.values(), default=None)
-    # `issues/569`: real `Ticket`s already read their Owner (from the same
-    # `ticket_owner`); reuse it instead of re-reading every file. Simplified
-    # tickets and other repos keep the file-reading path.
     owners = None
     if tickets and all(isinstance(t, Ticket) for t in tickets) and Path(repo).resolve() == REPO.resolve():
         owners = {t.full_path: t.owner for t in tickets}
