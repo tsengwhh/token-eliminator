@@ -42,6 +42,7 @@ description: 成本分析——使用者詢問近期成本、收到 audit- 定�
 不存在則註明「走預設值」。找日期最近且早於本期的 `audits/*-audit.md` 做前後期對照：
 列出成本、品質比率與樣本數的變化，以及前期建議是否已採納；沒有上一期就明示首次檢核。
 期間或口徑不同時先揭露，不把差異當成改善或退步的證據。
+要把前後差異歸因到某項改動（「改了 X 所以變便宜」）時，先逐項過 `.protocol/docs/agents/checklists/benchmark-checklist.md`，過不了就標「無法定論」。
 
 只提出 2–4 項可執行建議，不擅自修改 `.protocol.json`、權重或程式碼，也不自動開票。
 用 `./.protocol/tools/notify.sh` 推播 5 行以內中文摘要到 Telegram，包含本期總額、
