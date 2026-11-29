@@ -65,6 +65,7 @@ fi
 cd "$REPO"
 source "$TOOLS/lib/repo_lock_scope.sh"
 SCOPE="$(repo_scope_id "$REPO")"
+BOARD_PORT=$((8800 + (16#${SCOPE:0:8} % 100) * 10))
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/claude-services-$SCOPE"
 RUNTIME="${XDG_RUNTIME_DIR:-/tmp}"
 DURATION="${SERVICES_FOR:-86400}"
@@ -138,8 +139,9 @@ for NAME in "${SELECTED[@]}"; do
             git rev-parse -q --verify refs/heads/verified >/dev/null || ENABLED=0 ;;
         board_serve)
             LOCK="$RUNTIME/claude-board-serve-$SCOPE.lock"
-            # --port 0: each repo runs its own board, so the OS picks a free port per repo.
-            CMD=(flock -n "$LOCK" "$PY" "$TOOLS/board_serve.py" --port 0 --state-dir "$STATE" --for "$DURATION") ;;
+            # Each repo gets a fixed 10-port block (8800-9799) derived from its scope; if it is busy,
+            # board_serve itself probes upward through the block (PORT_ATTEMPTS = 10).
+            CMD=(flock -n "$LOCK" "$PY" "$TOOLS/board_serve.py" --port "$BOARD_PORT" --state-dir "$STATE" --for "$DURATION") ;;
         telegram)
             LOCK="$RUNTIME/claude-telegram-watch.lock"
             CMD=("$TOOLS/telegram_watch.sh" --follow)
