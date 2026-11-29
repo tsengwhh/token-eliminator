@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 #: role: hook
-"""Refuse a Bash `kill` whose target is a live Claude session or protected path.
-WHAT THIS GATE CANNOT SEE (governed by CLAUDE.md): Python `sqlite3`, nested `bash -c`, prefixed reads (`used to be denied on purpose`, `not a regression`).
-Removal is enumerated here, not derived; `rsync --remove-source-files` is deliberately not one of them."""
+"""Refuse a Bash `kill` whose target is a live Claude session or protected path."""
 
 from __future__ import annotations
 
