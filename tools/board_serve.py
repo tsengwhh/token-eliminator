@@ -724,6 +724,56 @@ function ticketLink(rel) {
   link.rel = 'noopener';
   return link;
 }
+// `issues/639`: the 5-second refresh rebuilds every card, so expansion state and
+// the fetched replay live here, keyed by ticketKey, instead of on the DOM node.
+const expandedTickets = new Set();
+const replayCache = new Map();
+const replayScrollTop = new Map();
+const replayNodes = new Map();
+const replayInFlight = new Set();
+const REPLAY_REFRESH_MS = 15000;
+function renderReplayContent(replay, events) {
+  replay.replaceChildren();
+  if (!events || !events.length) {
+    replay.appendChild(el('div', 'replay-line', '（無紀錄）'));
+    return;
+  }
+  events.forEach((ev) => replay.appendChild(el('div', 'replay-line', formatReplayEvent(ev))));
+}
+async function fetchTicketReplay(ticket, key, replay, { silent } = {}) {
+  if (!silent) replay.replaceChildren(el('div', 'replay-line', '載入中…'));
+  if (replayInFlight.has(key)) return;
+  replayInFlight.add(key);
+  try {
+    const resp = await fetch('/api/ticket_replay?ticket=' + encodeURIComponent(ticket), {cache: 'no-store'});
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    const data = await resp.json();
+    replayCache.set(key, { events: data.events || [], fetchedAt: Date.now() });
+    const current = replayNodes.get(key);
+    if (current && expandedTickets.has(key)) {
+      const top = current.scrollTop;
+      renderReplayContent(current, data.events || []);
+      current.scrollTop = top;
+    }
+  } catch (_) {
+    const current = replayNodes.get(key);
+    if (!silent && current && expandedTickets.has(key) && !replayCache.has(key))
+      current.replaceChildren(el('div', 'replay-line', '載入失敗'));
+  } finally {
+    replayInFlight.delete(key);
+  }
+}
+function showReplay(ticket, key, replay, live) {
+  const cached = replayCache.get(key);
+  if (!cached) {
+    fetchTicketReplay(ticket, key, replay, { silent: false });
+    return;
+  }
+  renderReplayContent(replay, cached.events);
+  replay.scrollTop = replayScrollTop.get(key) || 0;
+  if (live || Date.now() - cached.fetchedAt >= REPLAY_REFRESH_MS)
+    fetchTicketReplay(ticket, key, replay, { silent: true });
+}
 function kanbanCard(t, leg, label, dispatchable, decide) {
   const card = el('div', 'card');
   if (t.status !== label && !CLASH_LABEL.test(t.status)) card.appendChild(el('span', 'chip', t.status));
@@ -765,26 +815,24 @@ function kanbanCard(t, leg, label, dispatchable, decide) {
     card.appendChild(run);
   }
   const replay = el('div', 'replay');
+  const key = ticketKey(t.ticket);
+  const live = Boolean(leg || decide);
+  replay.setAttribute('data-ticket-key', key);
+  replayNodes.set(key, replay);
   card.appendChild(replay);
-  card.addEventListener('click', async () => {
+  // `issues/639`: clicking or selecting text inside the replay must not collapse the card.
+  replay.addEventListener('click', (e) => e.stopPropagation());
+  card.addEventListener('click', () => {
+    const sel = typeof window !== 'undefined' && window.getSelection ? String(window.getSelection()) : '';
+    if (sel) return;
     const opened = replay.classList.toggle('open');
-    if (!opened || replay.dataset.loaded) return;
-    replay.dataset.loaded = '1';
-    replay.textContent = '載入中…';
-    try {
-      const resp = await fetch('/api/ticket_replay?ticket=' + encodeURIComponent(t.ticket), {cache: 'no-store'});
-      if (!resp.ok) throw new Error('HTTP ' + resp.status);
-      const data = await resp.json();
-      replay.replaceChildren();
-      if (!data.events || !data.events.length) {
-        replay.appendChild(el('div', 'replay-line', '（無紀錄）'));
-        return;
-      }
-      data.events.forEach((ev) => replay.appendChild(el('div', 'replay-line', formatReplayEvent(ev))));
-    } catch (_) {
-      delete replay.dataset.loaded;
-      replay.replaceChildren(el('div', 'replay-line', '載入失敗'));
+    if (!opened) {
+      expandedTickets.delete(key);
+      replayScrollTop.delete(key);
+      return;
     }
+    expandedTickets.add(key);
+    showReplay(t.ticket, key, replay, live);
   });
   return card;
 }
@@ -801,6 +849,14 @@ function renderKanban(snap) {
   const deciding = {};
   (snap.decider_loop.in_flight || []).forEach((d) => { deciding[ticketKey(d.ticket)] = d; });
   const kanban = $('kanban');
+  replayNodes.forEach((node, key) => {
+    if (expandedTickets.has(key) && node.classList.contains('open')) replayScrollTop.set(key, node.scrollTop);
+  });
+  replayNodes.clear();
+  const openKeySet = new Set(snap.open.map((t) => ticketKey(t.ticket)));
+  [expandedTickets, replayCache, replayScrollTop].forEach((store) => {
+    [...store.keys()].forEach((key) => { if (!openKeySet.has(key)) store.delete(key); });
+  });
   kanban.replaceChildren();
   names.forEach((name) => {
     const tickets = placed[name] || [];
@@ -810,7 +866,16 @@ function renderKanban(snap) {
     head.appendChild(el('span', 'count', String(tickets.length)));
     col.appendChild(head);
     if (!tickets.length) col.appendChild(el('div', 'empty', '（空）'));
-    tickets.forEach((t) => col.appendChild(kanbanCard(t, running[ticketKey(t.ticket)], name, snap.dispatchable, deciding[ticketKey(t.ticket)])));
+    tickets.forEach((t) => {
+      const key = ticketKey(t.ticket);
+      const leg = running[key], decide = deciding[key];
+      const card = col.appendChild(kanbanCard(t, leg, name, snap.dispatchable, decide));
+      if (expandedTickets.has(key)) {
+        const replay = replayNodes.get(key);
+        replay.classList.add('open');
+        showReplay(t.ticket, key, replay, Boolean(leg || decide));
+      }
+    });
     kanban.appendChild(col);
   });
 }
