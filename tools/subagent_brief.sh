@@ -6,7 +6,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
 #
 # `CLAUDE.md`〈規格完整的票走快車道〉：一張已有 Decision、「明確不要做的」、
 # 突變驗收的票直接派 subagent，不派 PUSH 棒。2026-09-07 那三張票的提示是
-# 手寫的（`docs/agents/2026-09-07-fast-lane.md`），每次都在補漏——這支工具
+# 手寫的（`docs/refs/2026-09-07-fast-lane.md`），每次都在補漏——這支工具
 # 把那份清單焊進來，一次寫死。
 #
 #   tools/subagent_brief.sh <票檔> [--worktree <名>]

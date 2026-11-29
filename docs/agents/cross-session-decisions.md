@@ -13,7 +13,7 @@
 
 
 > **稽核版**（為什麼當初這樣決定、事故經過、量測數字、被否決的替代方案）搬到
-> [`cross-session-decisions-audit.md`](cross-session-decisions-audit.md)——
+> [`cross-session-decisions-audit.md`](../refs/cross-session-decisions-audit.md)——
 > 這裡只留「下一個 session 要怎麼操作」（`session-workflow/issues/195`）。
 
 ## 協定
@@ -45,14 +45,14 @@
    否則實作端會為了讓某個算錯的例子成立而去壓別的參數。
 4. commit。
 
-理由見稽核：[第二輪拆分 01：協定](cross-session-decisions-audit.md#second-split-01)。
+理由見稽核：[第二輪拆分 01：協定](../refs/cross-session-decisions-audit.md#second-split-01)。
 
 ## 收尾也要路由：**關票的永遠是另一方**
 
 做完最後一筆改動的人**不關票**，改成 `Status: needs-review` / `Owner: <另一方>`，
 然後往下一張，不要停等——`needs-review` 不擋任何人。
 
-理由見稽核：[第二輪拆分 02：收尾也要路由](cross-session-decisions-audit.md#second-split-02)。
+理由見稽核：[第二輪拆分 02：收尾也要路由](../refs/cross-session-decisions-audit.md#second-split-02)。
 
 ### 裁決端關票時要做的三件事
 
@@ -61,7 +61,7 @@
 3. **回報**：這是這條規則存在的理由。回報要含**完成度與時程**，不只「做完了」——
    哪些開著、哪些在審、哪些關了、各花多久、有什麼被擋住。
 
-理由見稽核：[第二輪拆分 03：裁決端關票時要做的三件事](cross-session-decisions-audit.md#second-split-03)。
+理由見稽核：[第二輪拆分 03：裁決端關票時要做的三件事](../refs/cross-session-decisions-audit.md#second-split-03)。
 
 ### ① 路由：P4 之後只有一個方向
 
@@ -73,7 +73,7 @@
 `review` 棒審完改成 `needs-close / decider / close`，**鏈到此為止**
 （`push_one.sh` 讀 committed header，發現 `Owner` 不再是 `push` 就停）。
 
-理由見稽核：[第二輪拆分 04：① 路由](cross-session-decisions-audit.md#second-split-04)。
+理由見稽核：[第二輪拆分 04：① 路由](../refs/cross-session-decisions-audit.md#second-split-04)。
 
 ### ② 審票的最低動作：重新量，不是讀一遍
 
@@ -100,7 +100,7 @@ Rule: <CLAUDE.md 或 .protocol/docs/agents/skills/*/SKILL.md 的標題逐字>
 標題不會。`.protocol/tools/rule_anchor_scan.py` 掃所有還沒關的票，列出 `Bounces: ≥ 1` 但最後一段
 Review 沒有這行、或這行指到的標題找不到的票，`board.py` 冷啟動印它的輸出。
 
-理由見稽核：[第二輪拆分 05：② 審票的最低動作](cross-session-decisions-audit.md#second-split-05)。
+理由見稽核：[第二輪拆分 05：② 審票的最低動作](../refs/cross-session-decisions-audit.md#second-split-05)。
 
 ### 「驗證的 commit」與「改動的 commit」要分開寫（2026-08-11，`session-workflow/issues/70` 的審票者）
 
@@ -111,14 +111,14 @@ Review 沒有這行、或這行指到的標題找不到的票，`board.py` 冷�
 **而「改動的 commit」不可以是 merge commit**（2026-08-13 補，因為它第二次出現）：
 **兩個欄位可以相同，但「改動的」那一個必須是 feature commit。**
 
-理由見稽核：[第二輪拆分 06：「驗證的 commit」與「改動的 commit」要分開寫](cross-session-decisions-audit.md#second-split-06)。
+理由見稽核：[第二輪拆分 06：「驗證的 commit」與「改動的 commit」要分開寫](../refs/cross-session-decisions-audit.md#second-split-06)。
 
 ### Resolution 不可以承諾未來的驗證（2026-08-11，`plan-detail-honesty/issues/05`）
 
 > **要嘛驗證數字就在這一份 Resolution 裡，要嘛這張票還沒做完。**
 > 「我補完之後會再跑一次 `make verify`」等於「還沒跑」，**而它讀起來像已經跑了。**
 
-理由見稽核：[第二輪拆分 07：Resolution 不可以承諾未來的驗證](cross-session-decisions-audit.md#second-split-07)。
+理由見稽核：[第二輪拆分 07：Resolution 不可以承諾未來的驗證](../refs/cross-session-decisions-audit.md#second-split-07)。
 
 ### 審票者可以改「純註解、零行為變更」的一行（2026-08-12，同一個缺口的第三次）
 
@@ -135,7 +135,7 @@ Review 沒有這行、或這行指到的標題找不到的票，`board.py` 冷�
 **不涵蓋的一格,明寫**:如果那段註解**就是被審的東西**
 （例如一張票的內容是「把某條規則寫進 docstring」）,那它是行為,審票者不動。
 
-理由見稽核：[第二輪拆分 08：審票者可以改「純註解、零行為變更」的一行](cross-session-decisions-audit.md#second-split-08)。
+理由見稽核：[第二輪拆分 08：審票者可以改「純註解、零行為變更」的一行](../refs/cross-session-decisions-audit.md#second-split-08)。
 
 ### 審票通過 ≠ 可以關（三輪加寬，2026-08-12／13）
 
@@ -149,7 +149,7 @@ Review 沒有這行、或這行指到的標題找不到的票，`board.py` 冷�
 審票不通過                                          → needs-review   / 原實作端
 ```
 
-理由見稽核：[第二輪拆分 09：審票通過 ≠ 可以關](cross-session-decisions-audit.md#second-split-09)。
+理由見稽核：[第二輪拆分 09：審票通過 ≠ 可以關](../refs/cross-session-decisions-audit.md#second-split-09)。
 
 ### ③ 分流：Resolution 裡有沒有「只列不裁」
 
@@ -171,9 +171,9 @@ Review 沒有這行、或這行指到的標題找不到的票，`board.py` 冷�
 **`needs-triage` 的收件人不變，也不套輪替**——需求端問題只有一個收件人，那是裁決端的定義。
 
 
-理由見稽核：[`issues/27` 的前提沒有撐住它自己的資料集](cross-session-decisions-audit.md#issues/27-的前提沒有撐住它自己的資料集)、[紅利：`needs-review` 從此只有一個意思，所以那個「不成立」的檢查成立了](cross-session-decisions-audit.md#紅利needs-review-從此只有一個意思所以那個不成立的檢查成立了)、[為什麼是同儕而不是裁決端（`session-workflow/issues/27`）](cross-session-decisions-audit.md#為什麼是同儕而不是裁決端session-workflow/issues/27)、[三條操作細則：**一個無效的實驗，輸出跟一個有效的實驗一模一樣**（`session-workflow/issues/43`）](cross-session-decisions-audit.md#三條操作細則一個無效的實驗輸出跟一個有效的實驗一模一樣session-workflow/issues/43)、[審票通過 ≠ 可以關：三輪加寬的理由](cross-session-decisions-audit.md#審票通過-≠-可以關三輪加寬的理由)、[這條改動要能被撤回，所以記一週](cross-session-decisions-audit.md#這條改動要能被撤回所以記一週)、[當這張票要改的東西就是票的傳輸機制](cross-session-decisions-audit.md#當這張票要改的東西就是票的傳輸機制)。
+理由見稽核：[`issues/27` 的前提沒有撐住它自己的資料集](../refs/cross-session-decisions-audit.md#issues/27-的前提沒有撐住它自己的資料集)、[紅利：`needs-review` 從此只有一個意思，所以那個「不成立」的檢查成立了](../refs/cross-session-decisions-audit.md#紅利needs-review-從此只有一個意思所以那個不成立的檢查成立了)、[為什麼是同儕而不是裁決端（`session-workflow/issues/27`）](../refs/cross-session-decisions-audit.md#為什麼是同儕而不是裁決端session-workflow/issues/27)、[三條操作細則：**一個無效的實驗，輸出跟一個有效的實驗一模一樣**（`session-workflow/issues/43`）](../refs/cross-session-decisions-audit.md#三條操作細則一個無效的實驗輸出跟一個有效的實驗一模一樣session-workflow/issues/43)、[審票通過 ≠ 可以關：三輪加寬的理由](../refs/cross-session-decisions-audit.md#審票通過-≠-可以關三輪加寬的理由)、[這條改動要能被撤回，所以記一週](../refs/cross-session-decisions-audit.md#這條改動要能被撤回所以記一週)、[當這張票要改的東西就是票的傳輸機制](../refs/cross-session-decisions-audit.md#當這張票要改的東西就是票的傳輸機制)。
 
-理由見稽核：[第二輪拆分 10：③ 分流](cross-session-decisions-audit.md#second-split-10)。
+理由見稽核：[第二輪拆分 10：③ 分流](../refs/cross-session-decisions-audit.md#second-split-10)。
 
 ## 裁決端的對稱義務：自己的決定自己開票
 
@@ -194,7 +194,7 @@ Review 沒有這行、或這行指到的標題找不到的票，`board.py` 冷�
 （2026-08-07 實測：六次醒來、每次 1–2 個工具呼叫、沒有一次需要讀 diff）。
 訊息退化成 `docs: update state` 的那一天，對方每次醒來的成本會跳一個量級。
 
-理由見稽核：[第二輪拆分 11：裁決端的對稱義務](cross-session-decisions-audit.md#second-split-11)。
+理由見稽核：[第二輪拆分 11：裁決端的對稱義務](../refs/cross-session-decisions-audit.md#second-split-11)。
 
 ## 票是被**推**出去的（2026-08-15 起，P4 把這一條整個翻過來）
 
@@ -206,7 +206,7 @@ Review 沒有這行、或這行指到的標題找不到的票，`board.py` 冷�
 ./.protocol/tools/push_one.sh <票> implement --agent claude
 ```
 
-理由見稽核：[第二輪拆分 12：票是被推出去的](cross-session-decisions-audit.md#second-split-12)。
+理由見稽核：[第二輪拆分 12：票是被推出去的](../refs/cross-session-decisions-audit.md#second-split-12)。
 
 ### 但有一件事沒有翻過來，而它是這一節現在真正的內容
 
@@ -228,7 +228,7 @@ push_driver.py        只從鏈尾被叫起，撿「已經 commit 但沒路由�
 **不相容的是「scheduler 到時間就派工」**：那時決定開始的是排程器，不是人。
 
 
-理由見稽核：[為什麼翻過來：舊判準買到的東西，在只剩一個位址時買不到](cross-session-decisions-audit.md#為什麼翻過來舊判準買到的東西在只剩一個位址時買不到)。
+理由見稽核：[為什麼翻過來：舊判準買到的東西，在只剩一個位址時買不到](../refs/cross-session-decisions-audit.md#為什麼翻過來舊判準買到的東西在只剩一個位址時買不到)。
 
 ## 通知不是機制
 
@@ -237,7 +237,7 @@ push_driver.py        只從鏈尾被叫起，撿「已經 commit 但沒路由�
 - 但**協定的正確性不依賴它** —— 票在 git 裡，下一個 session 冷啟動時從
   `.scratch/QUEUE.md` 照順序讀就會撿到，不會因為沒人在聽而遺失。
 
-理由見稽核：[第二輪拆分 13：通知不是機制](cross-session-decisions-audit.md#second-split-13)。
+理由見稽核：[第二輪拆分 13：通知不是機制](../refs/cross-session-decisions-audit.md#second-split-13)。
 
 ### 用阻塞，不要用輪詢（P4 之後只剩通知管道還要掛）
 
@@ -260,14 +260,14 @@ push_driver.py        只從鏈尾被叫起，撿「已經 commit 但沒路由�
 判斷「這張票是不是給我的」**只讀 header 的兩行**（`.protocol/tools/internal/inbox_scan.py`）。
 
 
-理由見稽核：[用 `&` 掛的 watcher 會被 harness 漏掉，而閘門偵測不到（2026-08-13，量到八次）](cross-session-decisions-audit.md#用-&-掛的-watcher-會被-harness-漏掉而閘門偵測不到2026-08-13量到八次)、[要驗路由：用測試，不要拿真的 `.scratch/` 當試驗場（這條不變式已經有五個成員）](cross-session-decisions-audit.md#要驗路由用測試不要拿真的-.scratch/-當試驗場這條不變式已經有五個成員)、[到三個以上要開合併鎖](cross-session-decisions-audit.md#到三個以上要開合併鎖)。
+理由見稽核：[用 `&` 掛的 watcher 會被 harness 漏掉，而閘門偵測不到（2026-08-13，量到八次）](../refs/cross-session-decisions-audit.md#用-&-掛的-watcher-會被-harness-漏掉而閘門偵測不到2026-08-13量到八次)、[要驗路由：用測試，不要拿真的 `.scratch/` 當試驗場（這條不變式已經有五個成員）](../refs/cross-session-decisions-audit.md#要驗路由用測試不要拿真的-.scratch/-當試驗場這條不變式已經有五個成員)、[到三個以上要開合併鎖](../refs/cross-session-decisions-audit.md#到三個以上要開合併鎖)。
 
-理由見稽核：[第二輪拆分 14：用阻塞，不要用輪詢](cross-session-decisions-audit.md#second-split-14)。
+理由見稽核：[第二輪拆分 14：用阻塞，不要用輪詢](../refs/cross-session-decisions-audit.md#second-split-14)。
 
 ## 位址與指派（P4 之後）
 
 
-理由見稽核：[第二輪拆分 15：位址與指派](cross-session-decisions-audit.md#second-split-15)。
+理由見稽核：[第二輪拆分 15：位址與指派](../refs/cross-session-decisions-audit.md#second-split-15)。
 
 ### 規則：位址是寫上去的，不是搶來的
 
@@ -282,7 +282,7 @@ Stage: implement
 `decider` 是**人（或常駐 session）的位址**，`push` 是**「下一棒由鏈接手」**。
 `inbox_scan.py` 對 `Owner:` 做精確比對，而回合結束時 `stop_gate.sh` 自己讀它。
 
-理由見稽核：[第二輪拆分 16：規則：位址是寫上去的](cross-session-decisions-audit.md#second-split-16)。
+理由見稽核：[第二輪拆分 16：規則：位址是寫上去的](../refs/cross-session-decisions-audit.md#second-split-16)。
 
 ### 要用 PUSH 跑的票，開的時候就寫 `Owner: push`
 
@@ -291,7 +291,7 @@ Stage: implement
 **一張寫著 `decider` 的票，如果那一棒在 commit 之後、路由之前死掉，掃描刻意不會救它**
 ——因為「指名給某個位址的票」不該被鏈搶走。
 
-理由見稽核：[第二輪拆分 17：要用 PUSH 跑的票](cross-session-decisions-audit.md#second-split-17)。
+理由見稽核：[第二輪拆分 17：要用 PUSH 跑的票](../refs/cross-session-decisions-audit.md#second-split-17)。
 
 ### 沒有人在線的時候
 
@@ -319,7 +319,7 @@ Stage: implement
 **沒有任何東西會說**。要開第二個而不讓它收票，給它 `SESSION_ROLE=implementer`。
 （完整說明見 `decider-role.md`「同時只能有一個」。）
 
-理由見稽核：[第二輪拆分 18：開工前要不要看誰在跑](cross-session-decisions-audit.md#second-split-18)。
+理由見稽核：[第二輪拆分 18：開工前要不要看誰在跑](../refs/cross-session-decisions-audit.md#second-split-18)。
 
 ### 指派帶來的義務（P4 之後剩兩條）
 
@@ -329,7 +329,7 @@ Stage: implement
 - **負載平衡不再是裁決端的工作**——沒有槽可以平衡。取而代之的是**成本**：
   一棒 Claude 上限 $6、一棒 Codex 上限 900 秒牆鐘，而**同時叫起幾棒是叫的人決定的**。
 
-理由見稽核：[第二輪拆分 19：指派帶來的義務](cross-session-decisions-audit.md#second-split-19)。
+理由見稽核：[第二輪拆分 19：指派帶來的義務](../refs/cross-session-decisions-audit.md#second-split-19)。
 
 ### 沒有改變的事
 
@@ -339,14 +339,14 @@ worktree、`--ff-only`、`make verify`、`check_queue.py` 當合併前閘門、
 那張表的列是票的平行摘要，多方同時編輯同一批長行正是「已結案的列安靜復活」的成因。
 
 
-理由見稽核：[本協定在官方分類裡是「Shared State 為主的混合」](cross-session-decisions-audit.md#本協定在官方分類裡是shared-state-為主的混合)。
+理由見稽核：[本協定在官方分類裡是「Shared State 為主的混合」](../refs/cross-session-decisions-audit.md#本協定在官方分類裡是shared-state-為主的混合)。
 
 ## 為什麼票檔而不是對話
 
 `context` 有限，壓縮一定會發生。**壓縮打到時，只存在對話裡的結論就消失了。**
 票檔是對抗這件事的機制：任何活過這個 turn 的結論，在得出的那一刻就落檔。
 
-理由見稽核：[第二輪拆分 20：為什麼票檔而不是對話](cross-session-decisions-audit.md#second-split-20)。
+理由見稽核：[第二輪拆分 20：為什麼票檔而不是對話](../refs/cross-session-decisions-audit.md#second-split-20)。
 
 ## 入場費
 
@@ -366,9 +366,9 @@ turn 內查得完的事用 subagent，不要為此開新 session。
 
 
 
-理由見稽核：[為什麼「裁決端自動生成 session」被否決（2026-08-08）](cross-session-decisions-audit.md#為什麼裁決端自動生成-session被否決2026-08-08)。
+理由見稽核：[為什麼「裁決端自動生成 session」被否決（2026-08-08）](../refs/cross-session-decisions-audit.md#為什麼裁決端自動生成-session被否決2026-08-08)。
 
-理由見稽核：[第二輪拆分 21：延後的決定與觸發條件](cross-session-decisions-audit.md#second-split-21)。
+理由見稽核：[第二輪拆分 21：延後的決定與觸發條件](../refs/cross-session-decisions-audit.md#second-split-21)。
 
 ## 審票者自己改了東西的時候(2026-08-10,Codex 下對了一個 Claude session 沒下的判斷)
 
@@ -386,5 +386,5 @@ turn 內查得完的事用 subagent，不要為此開新 session。
 (`git log --oneline master..<他的分支>`,或票裡的 Review 段有沒有寫「我改為」)。
 有 → 退回 `needs-review` / 下一棒,**不要因為自己覺得改動很小就關掉**。
 
-理由見稽核：[第二輪拆分 22：審票者自己改了東西的時候](cross-session-decisions-audit.md#second-split-22)。
+理由見稽核：[第二輪拆分 22：審票者自己改了東西的時候](../refs/cross-session-decisions-audit.md#second-split-22)。
 

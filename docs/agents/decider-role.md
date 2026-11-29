@@ -2,7 +2,7 @@
 
 本檔講的是**角色怎麼運作**，與任何領域無關。
 要移植這套工作流到別的 repo，本檔可以整份帶走；領域規則書留在各自的 repo（這棵樹沒有領域規則書）。
-事故經過、量測與已被取代的舊做法在 [`decider-role-audit.md`](decider-role-audit.md)，不需要每次讀。
+事故經過、量測與已被取代的舊做法在 [`decider-role-audit.md`](../refs/decider-role-audit.md)，不需要每次讀。
 
 ## 這個角色是什麼
 

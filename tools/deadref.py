@@ -96,7 +96,7 @@ NAMED_FALSE_POSITIVES: dict[str, str] = {
     # 2026-09-08: eleven more, all found by running this scan on a clean master
     # (`make verify` does not run deadref, so the count had been silent).
     'legs.tsv': 'runtime artifact under $XDG_RUNTIME_DIR/claude-push-one-<scope>/ (record_decider.legs_tsv_path), never in the tree',
-    'docs/plans/': "upstream path, cited as history in cross-session-decisions-audit.md",
+    'docs/plans/': "upstream path, cited as history in docs/refs/cross-session-decisions-audit.md",
     'docs/report/': 'same as docs/plans/',
     'docs/plans/2026-08-12-push-lifecycle-migration.md': 'same as docs/plans/',
     'docs/report/2026-08-12-pull-baseline-frozen.md': 'same as docs/plans/',

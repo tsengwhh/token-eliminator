@@ -3,7 +3,7 @@
 **用途**：任何宣稱「變快了」「變便宜了」的改動，在結論寫進票或 commit 之前，逐項過這份清單。
 **按需引用，不註冊成 Skill**：只在效能／成本優化票，或 `cost-audit` 需要量測前後差異時，由票面點名閱讀。
 放在 `.protocol/docs/agents/checklists/` 而不是 `.protocol/docs/agents/skills/`，是為了不進任何 CLI 的 skill 清單，
-讓一般 push turn 的啟動前綴增量維持 0（見 [`2026-11-02-context-cost-model.md`](../2026-11-02-context-cost-model.md)）。
+讓一般 push turn 的啟動前綴增量維持 0（見 [`2026-11-02-context-cost-model.md`](../../refs/2026-11-02-context-cost-model.md)）。
 
 改寫來源：`cursor/plugins` 的 `pstack/skills/benchmark-checklist/SKILL.md` @ `4d5593ed`（MIT 授權）。
 

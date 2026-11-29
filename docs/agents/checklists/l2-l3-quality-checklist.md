@@ -2,7 +2,7 @@
 
 **用途**：`Level: L2`／`L3` 或 `Risk: 高` 的票，實作棒交棒前自檢、審票棒審核時對照。
 **按需引用，不註冊成 Skill**：只在票面顯式點名時閱讀；放在 `.protocol/docs/agents/checklists/`，
-不進任何 CLI 的 skill 清單，一般票的啟動前綴增量維持 0（見 [`2026-11-02-context-cost-model.md`](../2026-11-02-context-cost-model.md)）。
+不進任何 CLI 的 skill 清單，一般票的啟動前綴增量維持 0（見 [`2026-11-02-context-cost-model.md`](../../refs/2026-11-02-context-cost-model.md)）。
 
 改寫來源：`cursor/plugins` 的 `pstack` @ `4d5593ed`（MIT 授權）——
 `principle-laziness-protocol`、`principle-fix-root-causes`、`principle-minimize-reader-load`、
