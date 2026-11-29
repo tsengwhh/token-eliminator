@@ -42,6 +42,8 @@ description: 審票——審一張 needs-review 的票（自己審或當審票�
 **新守衛只擋列舉的寫法、票上也沒有以性質為界的兜底**（skill `open-ticket` 步驟 4）：這是票規格的缺口，不是實作沒做到，**不退回**；
 寫進「只列不擋」，點名該由哪個上限（時間、成本、負載）兜底，交裁決端決定要不要開票。
 
+**審票時發現值得機械化把關的通病或不變式**：不拿尚未存在的新規則退回眼前這張票；照 skill [`propose-lint-rule`](../propose-lint-rule/SKILL.md) 過門檻並把提案寫進「只列不擋」（裁決端／互動 session 自己審時可直接開票或更新審查清單）。
+
 ## `Rule:` 行
 
 退回或升級時，Review 段多加一行 `Rule: <CLAUDE.md 或 .protocol/docs/agents/skills/*/SKILL.md 的標題逐字>`（`issues/214`、`324`）；沒有任何一節涵蓋就寫 `Rule: none`——那本身是「規則書有缺口」的訊號。`./.protocol/tools/rule_anchor_scan.py` 會列出沒寫或指錯的票。
