@@ -53,7 +53,7 @@
 
 ### `Model:` 是可選欄位，只決定 implement 那一棒的模型
 
-票頭寫了 `Model: claude-haiku-5-5` 時，**只有 implement 棒**會用它；review、close 照各自的預設（opus）。
+票頭寫了 `Model: claude-haiku-5-5` 時，**只有 implement 棒**會用它；review、close 照各自的預設（opus；review 可由 `.protocol.json` 的 `claude_review_model` 覆寫，見 [protocol-config.md](protocol-config.md)）。
 這個欄位**只接受 `claude-` 開頭的完整名稱，給別名一律 die**，因為別名會隨 CLI 版本漂移（`session-workflow/issues/238`）。
 命令列的 `--model` 仍然優先，而且它會同時套用到所有階段、一路帶進鏈裡。
 **想讓某個模型試做實作、又要保留獨立審核，就用這個欄位，不要用 `--model`**（`session-workflow/issues/236`）。
@@ -117,6 +117,6 @@
 
 `Level` 描述的是複雜度和可以自主修改的範圍，**不等於風險**：一個 20 行的改動可以是 `L1`，同時是 `R3`。
 **兩個欄位都是選填，舊票不補**；沒寫 `Level:` 的票，在 `./.protocol/tools/agent_scorecard.py` 裡歸到 `L?`。
-`Level: L0`／`L1` 另外還會決定 implement 棒的預設模型（`issues/290`）；`Risk:` 目前沒有任何工具會讀。
+`Level: L0`／`L1` 另外還會決定 implement 棒的預設模型（`issues/290`）；`claude_implement_model`／`claude_review_model` 設成按 `Level:` 分派的物件時，`Level:` 也決定那兩棒的模型（見 [protocol-config.md](protocol-config.md)）；`Risk:` 目前沒有任何工具會讀。
 `agent_scorecard.py` 是唯讀的：依 `(agent, model, Level)` 分組，印出票數、一次過、弄紅 trunk、越界、成本與牆鐘的中位數；
 不到 5 張的組會標「（樣本不足）」（`issues/287`）。

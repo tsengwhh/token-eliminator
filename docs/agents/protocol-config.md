@@ -59,7 +59,7 @@
 | `queue_stall_cooldown_seconds` | `push_driver.py` | `push_driver` 全域 queue 停滯通知的冷卻秒數，避免連續洗版（`issues/609`） | `3600` |
 
 `domain_doc_note`、`max_concurrent`、`worktree_links`、`premerge_fast_checks`、`trunk_flake_rerun`、`push_pytest_addopts`、`claude_implement_model`、`claude_review_model` 這八個鍵只有 shell 端會讀，
-讀法是 `protocol_config.py get <key>`。shell 介面只能用鍵名查詢，程式裡沒有預設值可以讓這個守衛拿來比對，
+讀法是 `protocol_config.py get <key> [<level>]`（值是按 `Level:` 分派的物件時，第二個參數選 Level）。shell 介面只能用鍵名查詢，程式裡沒有預設值可以讓這個守衛拿來比對，
 所以這八列刻意只檢查鍵名，不加 Python 預設值的標記。
 
 **設了 `verify_prefilter_words` 的 repo，會失去 `pipeline_guard.sh` 的便宜前置過濾。**
