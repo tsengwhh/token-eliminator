@@ -443,7 +443,8 @@ h2 { font-size: 16px; margin: 24px 0 8px; }
 .replay { display: none; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--muted); }
 .replay.open { display: block; }
 .replay-line { line-height: 1.45; overflow-wrap: anywhere; }
-.cardnum { font-size: 12px; font-weight: 700; color: var(--muted); }
+.cardnum { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.replay-toggle { background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; font-size: 11px; color: var(--muted); cursor: pointer; }
 .ticket-link { color: inherit; text-decoration: none; }
 .ticket-link:hover { color: var(--blue); text-decoration: underline; }
 .chip { float: right; font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; background: var(--bg); }
@@ -731,6 +732,7 @@ const replayCache = new Map();
 const replayScrollTop = new Map();
 const replayNodes = new Map();
 const replayInFlight = new Set();
+const replayToggles = new Map();
 const REPLAY_REFRESH_MS = 15000;
 function renderReplayContent(replay, events) {
   replay.replaceChildren();
@@ -763,6 +765,12 @@ async function fetchTicketReplay(ticket, key, replay, { silent } = {}) {
     replayInFlight.delete(key);
   }
 }
+// `issues/640`: the explicit toggle button mirrors whether the replay is open.
+function syncToggleButton(btn, opened) {
+  if (!btn) return;
+  btn.textContent = opened ? '收合 ▾' : '歷程 ▸';
+  btn.setAttribute('aria-expanded', opened ? 'true' : 'false');
+}
 function showReplay(ticket, key, replay, live) {
   const cached = replayCache.get(key);
   if (!cached) {
@@ -781,6 +789,10 @@ function kanbanCard(t, leg, label, dispatchable, decide) {
   const link = ticketLink(t.ticket);
   link.addEventListener('click', (e) => e.stopPropagation());
   cardnum.appendChild(link);
+  const toggle = el('button', 'replay-toggle');
+  toggle.setAttribute('type', 'button');
+  syncToggleButton(toggle, false);
+  cardnum.appendChild(toggle);
   card.appendChild(cardnum);
   card.appendChild(el('div', 'title', t.title || baseName(t.ticket).replace(/\.md$/, '')));
   card.appendChild(el('div', 'meta', (t.agent ? t.agent + ' · ' : '') + t.owner + ' · ' + stageLabel(t.stage) + ' · 停 ' + t.age));
@@ -819,13 +831,11 @@ function kanbanCard(t, leg, label, dispatchable, decide) {
   const live = Boolean(leg || decide);
   replay.setAttribute('data-ticket-key', key);
   replayNodes.set(key, replay);
+  replayToggles.set(key, toggle);
   card.appendChild(replay);
-  // `issues/639`: clicking or selecting text inside the replay must not collapse the card.
-  replay.addEventListener('click', (e) => e.stopPropagation());
-  card.addEventListener('click', () => {
-    const sel = typeof window !== 'undefined' && window.getSelection ? String(window.getSelection()) : '';
-    if (sel) return;
+  const toggleReplay = () => {
     const opened = replay.classList.toggle('open');
+    syncToggleButton(toggle, opened);
     if (!opened) {
       expandedTickets.delete(key);
       replayScrollTop.delete(key);
@@ -833,6 +843,20 @@ function kanbanCard(t, leg, label, dispatchable, decide) {
     }
     expandedTickets.add(key);
     showReplay(t.ticket, key, replay, live);
+  };
+  // `issues/639`: clicking or selecting text inside the replay must not collapse the card.
+  replay.addEventListener('click', (e) => e.stopPropagation());
+  // `issues/640`: the explicit button always toggles, whatever text is selected.
+  toggle.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleReplay();
+  });
+  card.addEventListener('click', () => {
+    const selection = typeof window !== 'undefined' && window.getSelection ? window.getSelection() : null;
+    const sel = selection ? String(selection) : '';
+    // `issues/640`: only a selection anchored inside this card (or one we cannot locate) blocks the toggle.
+    if (sel && (!selection.anchorNode || card.contains(selection.anchorNode))) return;
+    toggleReplay();
   });
   return card;
 }
@@ -853,6 +877,7 @@ function renderKanban(snap) {
     if (expandedTickets.has(key) && node.classList.contains('open')) replayScrollTop.set(key, node.scrollTop);
   });
   replayNodes.clear();
+  replayToggles.clear();
   const openKeySet = new Set(snap.open.map((t) => ticketKey(t.ticket)));
   [expandedTickets, replayCache, replayScrollTop].forEach((store) => {
     [...store.keys()].forEach((key) => { if (!openKeySet.has(key)) store.delete(key); });
@@ -873,10 +898,24 @@ function renderKanban(snap) {
       if (expandedTickets.has(key)) {
         const replay = replayNodes.get(key);
         replay.classList.add('open');
+        syncToggleButton(replayToggles.get(key), true);
         showReplay(t.ticket, key, replay, Boolean(leg || decide));
       }
     });
     kanban.appendChild(col);
+  });
+}
+// `issues/640`: Escape collapses every expanded replay at once.
+if (typeof document !== 'undefined' && document.addEventListener) {
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !expandedTickets.size) return;
+    expandedTickets.clear();
+    replayScrollTop.clear();
+    replayNodes.forEach((node, key) => {
+      if (!node.classList.contains('open')) return;
+      node.classList.remove('open');
+      syncToggleButton(replayToggles.get(key), false);
+    });
   });
 }
 
