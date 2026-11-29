@@ -111,6 +111,10 @@ running() {
     fi
     owned
 }
+# The dashboard URL board_serve printed after its latest start marker (empty when none yet).
+board_url() {
+    awk '/^== services\.sh start /{url=""; next} /^dashboard: /{url=$2} END{print url}' "$STATE/$NAME.log" 2>/dev/null || true
+}
 # Check the entire repo even when only one service was selected.
 if [ "$ACTION" = start ]; then
     if ! "$PY" -c '
@@ -160,7 +164,12 @@ for NAME in "${SELECTED[@]}"; do
     case "$ACTION" in
         start)
             if [ "$ENABLED" = 0 ]; then echo "$NAME 停用"; continue; fi
-            if running; then echo "$NAME 已在跑"; continue; fi
+            if running; then
+                URL=''
+                [ "$NAME" != board_serve ] || URL="$(board_url)"
+                echo "$NAME 已在跑${URL:+ $URL}"
+                continue
+            fi
             # A marker per start lets `status` skip lines left by an earlier run.
             echo "== services.sh start $(date -Is) ==" >> "$STATE/$NAME.log"
             # timeout also bounds Telegram, whose own CLI has no --for flag.
@@ -175,7 +184,20 @@ for NAME in "${SELECTED[@]}"; do
                 start_ticks "$PID" >/dev/null || break
                 sleep .02
             done
-            echo "$NAME 已啟動 pid=$PID" ;;
+            URL=''
+            if [ "$NAME" = board_serve ]; then
+                # The URL appears only after board_serve binds a port; wait up to 3 s for it.
+                for ((i=0; i<60; i++)); do
+                    URL="$(board_url)"
+                    [ -z "$URL" ] || break
+                    start_ticks "$PID" >/dev/null || break
+                    sleep .05
+                done
+            fi
+            echo "$NAME 已啟動 pid=$PID${URL:+ $URL}"
+            if [ "$NAME" = board_serve ] && [ -z "$URL" ]; then
+                echo "  網址還沒出來：./.protocol/tools/services.sh status board_serve"
+            fi ;;
         status)
             LAST="$(awk '/^== services\.sh start /{last=""; next} {last=$0} END{print last}' "$STATE/$NAME.log" 2>/dev/null || true)"
             [ -n "$LAST" ] || ! grep -q '^== services\.sh start ' "$STATE/$NAME.log" 2>/dev/null || LAST='（這次啟動後還沒有輸出）'
@@ -187,7 +209,7 @@ for NAME in "${SELECTED[@]}"; do
             fi
             URL=''
             if [ "$NAME" = board_serve ]; then
-                URL="$(awk '/^== services\.sh start /{url=""; next} /^dashboard: /{url=$2} END{print url}' "$STATE/$NAME.log" 2>/dev/null || true)"
+                URL="$(board_url)"
             fi
             echo "$NAME $LABEL pid=$PID${URL:+ $URL} log=$LAST" ;;
         stop)

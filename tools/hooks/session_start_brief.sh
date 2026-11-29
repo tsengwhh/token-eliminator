@@ -186,6 +186,23 @@ print("running" if decider_loop_running() else "stopped")
     if [ "$SVC_STATE" = "stopped" ]; then
         echo "常駐服務沒在跑（decider_loop 不在）：跑 ./.protocol/tools/services.sh start（已在跑的會跳過）"
     fi
+    # issues/648: name the board while board_serve is alive. board.json is written by
+    # board_serve (issues/647); one call reads it and checks the pid. Any failure is silent.
+    if [ -z "${CLAUDE_PUSH_TICKET:-}" ]; then
+        BOARD_URL="$("$PY" -c '
+import json, os, sys
+sys.path.insert(0, os.environ["PROTOCOL_CORE_ROOT"] + "/tools/lib")
+from repo_scope import repo_scope_id
+state = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+record = json.load(open(f"{state}/claude-services-{repo_scope_id(sys.argv[1])}/board.json"))
+try:
+    os.kill(int(record["pid"]), 0)
+except PermissionError:
+    pass
+print(record["url"])
+' "$PROTOCOL_REPO_ROOT" 2>/dev/null || true)"
+        [ -z "$BOARD_URL" ] || echo "看板：$BOARD_URL"
+    fi
     echo "現在在跑哪些 session（以及各自角色的依據）：./.protocol/tools/roster.py"
     echo "上工入口：.scratch/QUEUE.md 的「冷啟動接手」段（不需要讀對話紀錄）。"
     echo "收尾規則：兩段路由，而做完最後一筆改動的人不自己關票。"
