@@ -21,7 +21,7 @@ description: trunk 紅（trunk_verify 報紅、看板「✗ trunk 紅」、使�
    - 單跑也紅 → 真的紅：culprit 就是它，票的 Decision 是修或 revert。
 3. **開票**：`./.protocol/tools/new_issue.sh <feature> <slug> push`，填：
    - `Red: <culprit 前 7 碼>`：看板「有人接」只認未結票的這個票頭，與 culprit 雙向前綴比對；多張符合時取票號最小的。內文提到 culprit 不算。
-   - `Priority: 高——trunk 紅（culprit <前 7 碼>）`；`Agent:` 依使用者當時的指定。
+   - `Priority: 高——trunk 紅（culprit <前 7 碼>）`；`Agent:` 依使用者當時的指定；`Level:` 通常是 `L1`，改到多檔時寫 `L2`（check_queue 要求 ready-for-agent 的票有 `Level: L0`–`L3`）。
    - 前提查證：紅的測試、失敗輸出裡的斷言幾行、單跑 3 次的結果、根因。
    - flake 票的驗收：有界負載下修前／修後各 10 輪（負載與迴圈都包在 `timeout` 裡），重現不到就照實寫。
    - 明確不要做的：retry／rerun 外掛、`flaky` 標記、調平行參數。

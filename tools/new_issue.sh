@@ -226,6 +226,8 @@ TICKET="$DIR/$(printf '%02d' "$NEXT")-$SLUG.md"
     echo 'Priority:'
     echo 'Touches:'
     echo 'Agent:'
+    # `issues/653`: check_queue demands L0-L3 once the ticket is ready-for-agent.
+    echo 'Level:'
     echo
     echo "# ${SLUG//-/ }"
 } > "$TICKET" || exit 1

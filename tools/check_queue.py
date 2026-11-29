@@ -623,6 +623,16 @@ def main() -> int:
                         f'push_driver 不會自動派沒有 `Touches:` 的票；'
                         f'補上 `Touches:`（integration.md〈自動派工〉） -> {rel}')
 
+    # `issues/653`: every dispatchable ticket carries a parseable `Level:` --
+    # cost reports and the per-Level model settings both key on it. Only
+    # `ready-for-agent` is checked (drafts may leave it empty), any Owner/Stage.
+    for path, text in _ready_ticket_texts():
+        if not re.fullmatch(r'L[0-3]', _header_raw(text, 'Level')):
+            rel = str(path.relative_to(REPO / '.scratch'))
+            problem('ready-ticket-without-level',
+                    f'ready-ticket-without-level: ready-for-agent 的票要有 `Level: L0`–`L3`（L1 單檔或微調、'
+                    f'L2 跨檔或含邏輯、L3 架構；skill open-ticket 步驟 2） -> {rel}')
+
     # (a4) `Stage:` must be present, legal, and agree with `Status:`
     #
     # `push-lifecycle/issues/02` (P1): two fields describing one ticket drift
