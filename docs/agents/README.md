@@ -11,6 +11,7 @@
 | [`tools.md`](tools.md) | 工具索引 | ✅ |
 | [`integration.md`](integration.md) | 整合順序與合併後驗證 | ✅ |
 | [`skills/`](skills/) | 各 skill 的 SKILL.md | ✅ |
+| [`checklists/`](checklists/) | 特定票按需引用的精簡檢核清單（不註冊成 Skill，避免增加啟動前綴成本） | ✅ |
 | `2026-*.md` | 有日期的量測與決策紀錄，不隨現況改寫 | ✅ |
 | [`issue-tracker.md`](issue-tracker.md) | 票放在哪裡、header 有哪些欄位 | ✅ |
 | [`triage-labels.md`](triage-labels.md) | `Status:` 可以填哪些值、各代表什麼 | ✅ |
