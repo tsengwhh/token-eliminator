@@ -1382,6 +1382,7 @@ if sys.argv[4] == 'codex':
     actual = rollout_model(session) if session else None
     if actual:
         model_usage_field = f'{actual}:?'
+        model_actual = actual  # issues/652: the same rollout name; unknown stays empty
     # `issues/583`: codex reports no cost, so price its tokens at API rates
     # (`token_prices.py`; a subscription, so an equivalent, not a charge). No
     # model or any `?` count -> stays `?`, never 0. claude keeps the CLI's own figure.

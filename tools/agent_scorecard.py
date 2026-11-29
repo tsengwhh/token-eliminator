@@ -37,6 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import ticket_header  # noqa: E402
 import legs_tsv  # noqa: E402
+from board_model import displayed_model  # noqa: E402
 import repo_scope  # noqa: E402
 import touches  # noqa: E402
 from protocol_roots import repo_root  # noqa: E402
@@ -229,7 +230,8 @@ def build(repo: Path, legs: Path, red_history: Path, *, days: int = 0, now: date
         if fin is None:
             continue
         agent = fin.get('agent') or '?'
-        model = fin.get('model') or '?'
+        # issues/652: model= is only the requested model; `cli-default` or empty -> what really ran.
+        model = displayed_model(fin.get('model'), fin.get('model_actual'), fin.get('model_usage')) or '?'
         model = MODEL_ALIASES.get(model, model)
         level = head.get('Level') or 'L?'
         row = groups.setdefault((agent, model, level), Row(agent, model, level))

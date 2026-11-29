@@ -409,6 +409,23 @@ def header_history() -> tuple[dict[str, list[tuple[int, str | None]]], int, int]
     return history, len(pairs), len(gone)
 
 
+def displayed_model(model: str | None, model_actual: str | None, model_usage: str | None) -> str:
+    """The model to show for a legs.tsv row (issues/652).
+
+    `model=` is the *requested* model and may be empty or `cli-default`; then the
+    model that really ran is the better label: `model_actual`, else the first
+    name in `model_usage` (`name:cost,...`). Nothing recorded -> the original value.
+    """
+    shown = (model or '').strip()
+    if shown and shown != 'cli-default':
+        return shown
+    actual = (model_actual or '').strip()
+    if actual:
+        return actual
+    first = (model_usage or '').split(',', 1)[0].partition(':')[0].strip()
+    return first or (model or '')
+
+
 def ticket_replay(
     ticket_rel: str,
     *,
@@ -488,7 +505,7 @@ def ticket_replay(
             'event': row.event,
             'stage': row.stage,
             'agent': row.get('agent', '') or '',
-            'model': row.get('model', '') or '',
+            'model': displayed_model(row.get('model'), row.get('model_actual'), row.get('model_usage')),
             'wall': row.get('wall', '') or '',
             'exit': row.get('exit', '') or '',
             'reason': row.get('reason', '') or '',

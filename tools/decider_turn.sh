@@ -61,10 +61,43 @@ case "$MARKER_EVENT" in
     info-*) MARKER_ACTION='重查條件' ;;
     *) MARKER_ACTION='裁決' ;;
 esac
+# issues/652: with no model pinned, name the one the CLI will pick, marked as a default; unknown -> cli-default.
+default_model_name() {
+    python3 - "$REPO" "$COMPANION_ROOT/tools/lib" "$1" <<'PYEOF' 2>/dev/null || true
+import json
+import os
+from pathlib import Path
+import sys
+
+repo, lib, agent = sys.argv[1:]
+name = ''
+if agent == 'claude':
+    name = os.environ.get('ANTHROPIC_MODEL', '')
+    for path in (Path(repo) / '.claude/settings.local.json', Path(repo) / '.claude/settings.json',
+                 Path.home() / '.claude/settings.json'):
+        if name:
+            break
+        try:
+            value = json.loads(path.read_text(encoding='utf-8')).get('model')
+        except (OSError, ValueError, AttributeError):
+            continue
+        name = value if isinstance(value, str) else ''
+else:
+    sys.path.insert(0, lib)
+    import codex_session
+    name = codex_session.configured_model() or ''
+print(name)
+PYEOF
+}
+marker_default_model() {
+    local name
+    name="$(default_model_name "$1")"
+    if [ -n "$name" ]; then printf '%s（預設）' "$name"; else printf 'cli-default'; fi
+}
 case "$AGENT" in
     agy) MARKER_MODEL="${DECIDER_AGY_MODEL:-gemini-4-neon-medium}" ;;
-    claude) MARKER_MODEL="${DECIDER_CLAUDE_MODEL:-cli-default}" ;;
-    *) MARKER_MODEL="${DECIDER_CODEX_MODEL:-cli-default}" ;;
+    claude) MARKER_MODEL="${DECIDER_CLAUDE_MODEL:-$(marker_default_model claude)}" ;;
+    *) MARKER_MODEL="${DECIDER_CODEX_MODEL:-$(marker_default_model codex)}" ;;
 esac
 if mkdir -p "$MARKER_DIR" 2>/dev/null && { exec 8>"$MARKER"; } 2>/dev/null; then
     flock -n 8 || true
@@ -142,6 +175,7 @@ names = ('input_tokens', 'cached_input_tokens', 'cache_write_input_tokens', 'out
 fields = dict.fromkeys(names, '?')
 # `issues/583`: appended after the measurements, row tail; `?` (never 0) when unpriceable.
 cost = None
+model_actual = ''  # issues/652: the model that really ran; empty when unmeasurable, never cli-default
 try:
     tools, agent, session_id, output = sys.argv[1:]
     if agent == 'claude':
@@ -157,6 +191,7 @@ try:
         sys.path.insert(0, str(Path(tools) / 'lib'))
         from record_decider import sum_usage
         usage = sum_usage(transcript)
+        model_actual = usage['model'] or ''
         fields.update({
             'input_tokens': usage['input_tokens'],
             'cached_input_tokens': usage['cache_read_input_tokens'],
@@ -181,8 +216,9 @@ try:
                       output_tokens=usage['output_tokens'])
         sys.path.insert(0, str(Path(tools) / 'lib'))
         from token_prices import estimate_usd
+        model_actual = payload.get('model') or os.environ.get('DECIDER_AGY_MODEL', 'gemini-4-neon-medium')
         cost = estimate_usd(
-            payload.get('model') or os.environ.get('DECIDER_AGY_MODEL', 'gemini-4-neon-medium'),
+            model_actual,
             input_tokens=fields['input_tokens'], cached_input_tokens=cached,
             cache_write_input_tokens=0, output_tokens=fields['output_tokens'],
             input_includes_cached=False)
@@ -206,6 +242,7 @@ try:
         from token_prices import estimate_usd
         thread = codex_session.thread_id(Path(output))
         model = (codex_session.rollout_model(thread) if thread else None) or codex_session.configured_model()
+        model_actual = model or ''
         cost = estimate_usd(
             model, input_tokens=fields['input_tokens'],
             cached_input_tokens=fields['cached_input_tokens'],
@@ -215,11 +252,12 @@ except Exception as exc:
     reason = ' '.join(str(exc).splitlines())
     print(f'[decider-turn] 無法量測用量：{reason}', file=sys.stderr)
 print('\t'.join([*(f'{name}={fields[name]}' for name in names),
-                  f"total_cost_usd={'?' if cost is None else cost}", 'cost_source=estimate']))
+                  f"total_cost_usd={'?' if cost is None else cost}", 'cost_source=estimate',
+                  f'model_actual={model_actual}']))
 PYEOF
 )" || {
     printf '%s\n' '[decider-turn] 無法量測用量：python3 失敗' >&2
-    MEASUREMENTS=$'input_tokens=?\tcached_input_tokens=?\tcache_write_input_tokens=?\toutput_tokens=?\tprefix_first_turn=?\tctx_last_turn=?\tcache_read_per_turn=?\ttool_result_tokens_est=?\tprefix_x_turns=?\ttotal_cost_usd=?\tcost_source=estimate'
+    MEASUREMENTS=$'input_tokens=?\tcached_input_tokens=?\tcache_write_input_tokens=?\toutput_tokens=?\tprefix_first_turn=?\tctx_last_turn=?\tcache_read_per_turn=?\ttool_result_tokens_est=?\tprefix_x_turns=?\ttotal_cost_usd=?\tcost_source=estimate\tmodel_actual='
 }
 TICKET="$(sed -n '/^票：/{s/^票：[[:space:]]*//p;q;}' <<< "$EVENT")"  # no pipe: nothing to SIGPIPE under pipefail (issues/336)
 OUTCOME=''
