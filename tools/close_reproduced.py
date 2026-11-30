@@ -1,17 +1,7 @@
 #!/usr/bin/env python3
 #: usage: ./.protocol/tools/close_reproduced.py [--check | --replay-only --tree <worktree> | --close-only] <票檔>
 #: role: cli
-"""Replay the last review's mutation commands, then close and commit the ticket.
-
-Commands belong to the reviewer. Parse them as argv, never select a mutation or
-run a shell. Failed reproduction leaves closing files untouched.
-Exit 3 means retry later: the master worktree is dirty, or the ticket's last
-commit is not yet inside `verified` (when that ref exists).
-
-Two halves (issues/495): `--replay-only --tree <wt>` replays the mutations in that
-worktree and never touches the main tree (exit 0 all killed, 1 survivor, 2 unparsable);
-`--close-only` takes the integration queue lock, then closes and commits in the main tree.
-"""
+"""Replay the last review's mutation commands, then close and commit the ticket."""
 from __future__ import annotations
 
 # Tool import bootstrap: independent of cwd and migration depth.
@@ -65,8 +55,6 @@ def git(*args: str) -> str:
 
 
 def backslash_escape_in_double_quotes(command: str) -> str:
-    # Return the escaped char ('$' or '`') when a backslash sits inside double
-    # quotes before it: bash expands that pair, shlex does not. Single quotes are literal.
     state = None
     i = 0
     while i < len(command):
@@ -125,8 +113,6 @@ def review_commands(text: str) -> list[tuple[str, list[str]]]:
 
 
 def require_clean_master() -> None:
-    # Check the caller too: invoking the main tree's executable from a linked
-    # worktree must not silently close a ticket in the main tree instead.
     caller = subprocess.run(['git', 'rev-parse', '--show-toplevel'],
                             capture_output=True, text=True)
     if caller.returncode or Path(caller.stdout.strip()).resolve() != REPO:
@@ -143,14 +129,10 @@ def require_clean_master() -> None:
 
 
 def require_verified(spec: str) -> None:
-    # No `verified` ref means the consumer does not run trunk_verify: no check.
     if run(['git', 'rev-parse', '--verify', '-q', 'verified^{commit}']).returncode:
         return
-    # Gate on code, not ticket prose: the last commit touching the declared
-    # `Touches:` paths. No code paths declared -> the ticket file itself.
     paths = [p for p in touches.declared(REPO, spec) if not p.startswith('.scratch/')]
     last = git('log', '-1', '--format=%H', 'master', '--', *paths) if paths else ''
-    # Declared paths with no commit on master: nothing to compare, same as none.
     if not last:
         paths = []
         last = git('log', '-1', '--format=%H', 'master', '--', spec)
@@ -179,7 +161,6 @@ class Unparsable(Refused):
 
 
 def replay_only(spec: str, tree: str) -> None:
-    # Reads and mutates only inside `tree`; the main tree is never opened for writing.
     root = Path(tree).resolve()
     ticket = (root / spec).resolve()
     if not ticket.is_relative_to(root / '.scratch') or not ticket.is_file():
@@ -192,8 +173,7 @@ def replay_only(spec: str, tree: str) -> None:
 
 
 def take_queue_lock():
-    from repo_scope import repo_scope_id  # only --close-only needs it; --check runs in trimmed fixtures
-    # Same address land.sh and integrate.sh queue on (tools/lib/repo_lock_scope.sh).
+    from repo_scope import repo_scope_id
     path = Path(os.environ.get('XDG_RUNTIME_DIR') or '/tmp') / f'claude-integration-queue-{repo_scope_id(REPO)}' / 'queue.lock'
     path.parent.mkdir(parents=True, exist_ok=True)
     handle = open(path, 'w')
@@ -201,7 +181,7 @@ def take_queue_lock():
     while True:
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return handle  # released at process exit
+            return handle
         except OSError:
             if time.monotonic() >= deadline:
                 raise DirtyTree('排隊逾時：整合佇列鎖一直被持有。')
@@ -240,7 +220,7 @@ def close_reproduced(spec: str, close_only: bool = False) -> None:
     try:
         result = run(['./.protocol/tools/close_ticket.sh', str(ticket)])
     except OSError:
-        restore_files()  # Undo the note even when the child never starts.
+        restore_files()
         raise
     print(result.stdout, end='')
     print(result.stderr, end='', file=sys.stderr)
@@ -259,8 +239,6 @@ def close_reproduced(spec: str, close_only: bool = False) -> None:
 
 
 def check_commands(spec: str) -> None:
-    # Parse only: no mutation, no clean-tree check, no writes. Reads master's
-    # committed copy, the same source the push gate reads the header from.
     review_commands(git('show', f'master:{spec}') + '\n')
 
 

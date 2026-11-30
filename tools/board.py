@@ -43,7 +43,6 @@ try:
 except ImportError:
     CLOSE_NOTES_HEADING = '## 關票'
 from board_model import (  # noqa: E402  -- only what board.py uses or a consumer reaches as `board.X`;
-    CLOSED,
     ISSUES,
     REPO,
     last_touched,

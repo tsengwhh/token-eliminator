@@ -1,17 +1,7 @@
 #!/usr/bin/env python3
 #: usage: ./.protocol/tools/decider_loop.py --once | --watch [--interval N] [--for SECONDS]
 #: role: cli, lib
-"""Handle D0/D1 events while no interactive decider holds the lease.
-
-Remember D1 ticket/status/last-ticket-commit identities until they disappear;
-other inbox events retain whole-line identities. Failed reproduction starts one
-decider turn with the captured evidence; D1 handbacks and unhandled red trunks
-start turns directly. Failed closing starts a turn only once; subsequent close
-script retries require a changed fingerprint and CLOSE_RETRY_SECONDS elapsed,
-and never start another close turn. Needs-info checks run on first appearance,
-then on fingerprint changes at most once per 1800 seconds. State is deliberately
-local to this process.
-"""
+"""Handle D0/D1 events while no interactive decider holds the lease."""
 from __future__ import annotations
 
 # Tool import bootstrap: independent of cwd and migration depth.
@@ -163,7 +153,6 @@ def _pick_agent(event_path: str) -> str | None:
     if agent is None:
         message = f'沒有有額度的裁決端：{event_path}：' + '；'.join(reasons)
         print(message, flush=True)
-        # Same reasons again is the same outage: tell the user once, re-arm after any successful pick.
         reason_key = '；'.join(reasons)
         if reason_key != _last_no_agent:
             _last_no_agent = reason_key
@@ -237,10 +226,7 @@ class Replay:
 
 
 class Scheduler:
-    """Non-blocking lanes (issues/494): each turn runs in its own worktree and lands through land.sh.
-
-    Invariant: at most one turn per subject ticket; a turn writes only in its worktree.
-    """
+    """Non-blocking lanes (issues/494): each turn runs in its own worktree and lands through land.sh."""
 
     def __init__(self) -> None:
         self.turns: list[Turn] = []
@@ -282,7 +268,7 @@ class Scheduler:
         held = subprocess.run([self._claim_bin(), ticket], cwd=REPO,
                               env={**env, 'DECIDER_TURN_PID': str(os.getpid())},
                               capture_output=True, text=True)
-        if held.returncode == 1:  # A held close ticket must wait.
+        if held.returncode == 1:
             print(f'關票 {ticket}：已有 turn 認領，下一輪再試：{held.stdout.strip()}', flush=True)
             self._remove_replay_files(claims)
             return DEFERRED
@@ -356,17 +342,14 @@ class Scheduler:
                 print(f'票 {subject} 已有 turn 在處理，跳過：{held.stdout.strip()}', flush=True)
                 return self._defer(prefix, content, subject, lane, on_success, undo, on_failure)
             if held.returncode != 0:
-                # Not "held": the tool refused the subject (e.g. not a ticket file), so nobody owns it.
                 print(f'認領 {subject} 失敗（exit {held.returncode}），不認領照跑：{held.stderr.strip()}', flush=True)
         event_path = _write_event(prefix, content + '\n' + ORIGIN_NOTE.format(event=Path(name).name + '.txt'))
         agent = _pick_agent(event_path)
         if agent is None:
-            # No decider agent right now is transient: keep the event for the next round.
             self._release(owner, claims)
             self._defer(prefix, content, subject, lane, on_success, undo, on_failure)
             return FAILED
         wt_bin = os.environ.get('DECIDER_LOOP_WORKTREE_BIN') or str(CORE / 'tools/new_worktree.sh')  # mount-literal
-        # A branch with no ticket is refused while services run; the ticket env is new_worktree.sh's own opt-out.
         made = subprocess.run([wt_bin, name, '--branch'], cwd=REPO, capture_output=True, text=True,
                               env={**os.environ, 'CLAUDE_PUSH_TICKET': subject or name})
         if made.returncode != 0:
@@ -633,8 +616,6 @@ def record_close(ticket: str, rc: int, wall: float = 0) -> None:
         print(f'裁決記錄無法寫入：{error}', file=sys.stderr, flush=True)
 
 
-# Whether the previous round yielded to a holder: without a line when the lease
-# comes back, `services.sh status` keeps showing the stale holder indefinitely.
 _lease_held = False
 
 
@@ -672,7 +653,6 @@ def handle_flake_alerts() -> None:
                 output.write(key + '\n')
             handled.add(key)
             print(f'trunk flake {node} ×{count}：已排一個回合', flush=True)
-        # Marked handled only once the turn lands; in flight meanwhile, so it is not started twice.
         _flake_inflight.add(key)
         if start_event('flake-', content, lane=URGENT, on_success=mark,
                        undo=lambda key=key: _flake_inflight.discard(key),
@@ -747,7 +727,6 @@ def _audit_due(repo: Path, *, interval_days: int, now: datetime | None = None) -
     return not dates or ((now or datetime.now()).date() - max(dates)).days >= interval_days
 
 
-# Process-local reservation; a deferred/failed launch releases it for the next round.
 audit_started_date = None
 
 
@@ -820,8 +799,6 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
         red_processed.clear()
         recheck_info(info_checks if info_checks is not None else {}, trunk.get('verified'))
     current = hits()
-    # Snapshot every D1 identity before starting any inbox turn. A turn can
-    # commit another handback for the same ticket; that commit is still pending.
     keys = {line: _inbox_key(line) for line in current}
     processed.intersection_update(keys.values())
     for line in list(failed_closes):
@@ -953,7 +930,6 @@ def _changed_sources(original: dict[Path, str]) -> list[str]:
 
 
 def _reexec(remaining: float) -> None:
-    # Preserve every option, replacing any spelling of the lifetime option.
     args = []
     skip = False
     for arg in sys.argv[1:]:
@@ -987,7 +963,6 @@ def main() -> int:
             print('已有另一個 decider_loop.py 在跑', flush=True)
             return 4
         global _scheduler
-        # DECIDER_LOOP_SERIAL=1: the old one-turn-at-a-time, main-tree behavior (debugging fallback).
         _scheduler = None if os.environ.get('DECIDER_LOOP_SERIAL') else Scheduler()
         fingerprints = _source_fingerprints()
         deadline = time.monotonic() + args.duration
@@ -1005,7 +980,7 @@ def main() -> int:
             changed = _changed_sources(fingerprints)
             if changed and remaining > 0 and (_scheduler is None or _scheduler.is_idle()):
                 print(f'decider_loop: 原始檔變了，重新載入（{", ".join(changed)}）', flush=True)
-                handle.close()  # Python descriptors close on exec; release before re-locking.
+                handle.close()
                 _reexec(remaining)
             time.sleep(max(0, min(args.interval, deadline - time.monotonic())))
 

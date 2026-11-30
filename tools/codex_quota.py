@@ -63,7 +63,6 @@ def app_server_request(method, timeout, params=None, *, paginate=False):
     request_id = 2
     pages = []
     deadline = time.monotonic() + timeout
-    # run() waits for EOF/process exit. Popen permits stopping on the reply.
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, start_new_session=True) as proc:
         try:
@@ -110,8 +109,6 @@ def app_server_request(method, timeout, params=None, *, paginate=False):
                     if not chunk:
                         raise ValueError('app-server 未回傳 id=2')
         finally:
-            # Kill the whole private process group (including CLI wrappers),
-            # then reap our child even on malformed replies or timeout.
             try:
                 os.killpg(proc.pid, signal.SIGTERM)
                 try:

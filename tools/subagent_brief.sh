@@ -1,18 +1,6 @@
 #!/usr/bin/env bash
 source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
 #: role: cli
-# tools/subagent_brief.sh -- print the fixed prompt for a spec-complete
-# ticket's fast-lane subagent. `session-workflow/issues/211`.
-#
-# `CLAUDE.md`〈規格完整的票走快車道〉：一張已有 Decision、「明確不要做的」、
-# 突變驗收的票直接派 subagent，不派 PUSH 棒。2026-09-07 那三張票的提示是
-# 手寫的（`docs/refs/2026-09-07-fast-lane.md`），每次都在補漏——這支工具
-# 把那份清單焊進來，一次寫死。
-#
-#   tools/subagent_brief.sh <票檔> [--worktree <名>]
-#
-# 提示詞印到 stdout、派工類型提示印到 stderr；不建樹（那是 `new_worktree.sh` 的事）、不派任何 agent。
-# `--worktree` 省略時預設 `fix-<票號>`（票號取自路徑裡 `/issues/<N>-`）。
 set -uo pipefail
 
 TOOLS_DIR="$PROTOCOL_CORE_ROOT/tools"
@@ -58,9 +46,6 @@ case "$TICKET_ARG" in
 esac
 [ -f "$TICKET_ABS" ] || die "找不到票檔：$TICKET_ABS"
 
-# Ticket number, the same regex `board.py`'s `_ticket_number` uses
-# (`/issues/(\d+)-`) -- kept in sync by eye since this is a one-line pattern,
-# not worth a shared module for.
 TICKET_NUM="$(printf '%s' "$TICKET_ABS" | grep -oE '/issues/[0-9]+-' | grep -oE '[0-9]+')"
 [ -n "$TICKET_NUM" ] || die "票路徑裡找不到 /issues/<數字>-：$TICKET_ABS"
 

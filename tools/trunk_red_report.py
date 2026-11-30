@@ -1,11 +1,7 @@
 #!/usr/bin/env python3
 #: usage: ./.protocol/tools/trunk_red_report.py [--reruns N]
 #: role: cli
-"""Print trunk red evidence without routing tickets or changing services.
-
-State follows trunk_verify.sh's XDG directories and cwd's git common root.
-TRUNK_RED_REPORT_PYTHON overrides the rerun interpreter for isolated tests.
-"""
+"""Print trunk red evidence without routing tickets or changing services."""
 from __future__ import annotations
 
 # Tool import bootstrap: independent of cwd and migration depth.

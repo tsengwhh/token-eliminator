@@ -2,7 +2,6 @@
 source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
 #: usage: ./.protocol/tools/take_ticket.sh <票檔>
 #: role: cli
-# Serialize interactive ownership transfer with driver dispatch (issues/558).
 set -euo pipefail
 
 die() { printf '%s\n' "$*" >&2; exit 2; }
@@ -38,7 +37,6 @@ SLUG="$(printf '%s' "$TICKET-implement" | tr '/.' '--')"
 mkdir -p "$STATE_DIR"
 (
     flock -x 8
-    # Another taker may have committed while we waited.
     check_ticket
     LOCK="$STATE_DIR/$SLUG.lock"
     if [ -e "$LOCK" ]; then
@@ -71,10 +69,8 @@ if [ -e "$REPO/.worktrees/$WT_NAME" ]; then
 else
     "$PROTOCOL_CORE_ROOT/tools/new_worktree.sh" "$WT_NAME" --branch
 fi
-# issues/563: remember this session so the board can show its model. Never fatal.
 python3 "$PROTOCOL_CORE_ROOT/tools/lib/fastlane_session.py" record "$REPO/.worktrees/$WT_NAME" ||
     printf '警告：fastlane_session record 失敗，看板不會顯示模型\n' >&2
-# Persistent start survives worktree cleanup; recording must never block taking.
 python3 - "$PROTOCOL_CORE_ROOT/tools/lib" "$REPO" "$REPO/.worktrees/$WT_NAME" "$TICKET_NUM" <<'PYTAKE' ||
 import sys
 from pathlib import Path

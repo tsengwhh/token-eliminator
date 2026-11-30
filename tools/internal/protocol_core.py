@@ -1,16 +1,6 @@
 #!/usr/bin/env python3
 #: role: internal, lib
-"""Version cache and per-repo lock for the protocol (`session-workflow/issues/432`).
-
-materialize <upstream> <sha>   unpack the MANIFEST file set of <sha> into the version dir
-lock-read <repo>               print the two lines of the repo's lock file
-lock-write <repo> <sha> <upstream> [<trigger>]
-consumers [--include <repo>]    list existing registered repos with services.sh
-gc                             drop version dirs nobody points at or uses
-
-The version dir is only a `git archive` cache: a missing one is re-unpacked.
-exit: 0 ok, 2 bad arguments, 3 no lock file, 1 other failure.
-"""
+"""Version cache and per-repo lock for the protocol (`session-workflow/issues/432`)."""
 from __future__ import annotations
 
 import fcntl
@@ -52,7 +42,6 @@ def ship_set(upstream: str, sha: str) -> list[str]:
     return sorted({p for p in out if not excluded(p)})
 
 
-# These names identify a file's role rather than a particular protocol tool.
 GENERIC_BASENAMES = {'__init__.py', '__main__.py', 'README', 'README.md',
                      'README.rst', 'LICENSE', 'LICENSE.md', '.gitignore', '.gitkeep'}
 
@@ -68,7 +57,6 @@ def report_consumer_references(upstream: Path, target: Path, removed: list[str])
     references = []
     for rel in consumers:
         path = target / rel
-        # Do not read through consumer symlinks (including directory symlinks).
         if any(p.is_symlink() for p in (path, *path.parents) if p != target and target in p.parents):
             continue
         if not path.is_file():
@@ -78,7 +66,7 @@ def report_consumer_references(upstream: Path, target: Path, removed: list[str])
             continue
         for line_no, line in enumerate(data.decode('utf-8', errors='replace').splitlines(), 1):
             for needle, basename in sorted(needles):
-                if needle in line:  # match-retired-reference
+                if needle in line:
                     references.append(f'{rel}:{line_no}  {basename}')
     if references:
         print('移除後會失效的引用：')
@@ -86,7 +74,7 @@ def report_consumer_references(upstream: Path, target: Path, removed: list[str])
     upstream_tests = {Path(rel).name for rel in _git(upstream, 'ls-files', '-z', '--', 'tests/').split('\0') if rel}
     duplicates = [rel for rel in consumers if rel.startswith('tests/')
                   and Path(rel).name in upstream_tests]
-    if duplicates:  # report-test-copies
+    if duplicates:
         print('可能殘留的協定測試複本：')
         print('\n'.join('  ' + rel for rel in duplicates))
 
@@ -154,7 +142,7 @@ def lock_write(repo: str, sha: str, upstream: str, trigger: str = 'install.sh') 
         with os.fdopen(fd, 'w') as f:
             f.write(f'{sha}\n# 上游：{upstream}\n')
         os.replace(tmp, p)
-        if old_sha != sha:  # record-version-switch
+        if old_sha != sha:
             with (p.parent / 'version-history').open('a') as history:
                 history.write(f'{datetime.now(timezone.utc).isoformat()}\t{old_sha}\t{sha}\t{trigger}\n')
     root = data_root()
@@ -177,7 +165,7 @@ def consumers(include: str | None = None) -> list[str]:
         repo = Path(raw).resolve()
         if not repo.is_dir() or not (repo / '.protocol/tools/services.sh').is_file():
             continue
-        if str(repo) not in result:  # deduplicate-consumers
+        if str(repo) not in result:
             result.append(str(repo))
     return result
 

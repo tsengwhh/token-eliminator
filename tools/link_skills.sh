@@ -2,13 +2,8 @@
 source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
 #: usage: ./.protocol/tools/link_skills.sh [<repo>]
 #: role: cli
-# Link every skill in docs/agents/skills/<name>/ into each agent's skill directory
-# (issues/323). The skill body lives once; each agent dir gets a relative symlink.
-# Only creates: an existing path that is not the right link is reported, never touched.
-# exit 0 ok, 2 bad arguments, 3 at least one conflict was skipped.
 set -u
 
-# The one table of agent skill directories (relative to the repo).
 AGENT_DIRS=(
     ".claude/skills"   # Claude Code
     ".agents/skills"   # codex, agy
@@ -16,7 +11,6 @@ AGENT_DIRS=(
 
 [ "$#" -le 1 ] || { echo "usage: link_skills.sh [<repo>]" >&2; exit 2; }
 REPO="${1:-$PROTOCOL_REPO_ROOT}"
-# An explicit <repo> carries its own skills; with no argument they come from the core.
 SKILLS_SRC="${1:+$REPO/.protocol}"; SKILLS_SRC="${SKILLS_SRC:-$PROTOCOL_CORE_ROOT}"
 [ -d "$REPO" ] || { echo "repo 不存在：$REPO" >&2; exit 2; }
 
@@ -26,7 +20,6 @@ for skill_md in "$SKILLS_SRC"/docs/agents/skills/*/SKILL.md; do
     name="$(basename "$(dirname "$skill_md")")"
     for dir in "${AGENT_DIRS[@]}"; do
         link="$REPO/$dir/$name"
-        # ../ per path component of $dir, then docs/agents/skills/<name>
         up=""
         IFS=/ read -ra parts <<< "$dir"
         for _ in "${parts[@]}"; do up="../$up"; done

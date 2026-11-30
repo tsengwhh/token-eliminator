@@ -1,14 +1,6 @@
 #!/usr/bin/env python3
 #: role: internal, lib
-"""Is the usage limit out right now, and when does it reset? (`issues/246`)
-
-`--json` prints {"limited", "resets_at", "source", "text"}. Two readable sources,
-both already on disk: the dispatcher's `paused_until` flag (`issues/241`) and the
-last assistant entry of THIS session's transcript. It never asks the account for
-a percentage -- it only reports "already hit" (`issues/99`).
-
-`parse_resets_at` lives here and `push_driver` imports it: one parser, not two.
-"""
+"""Is the usage limit out right now, and when does it reset? (`issues/246`)"""
 from __future__ import annotations
 
 # Tool import bootstrap: independent of cwd and migration depth.
@@ -113,8 +105,6 @@ def _from_transcript(path: Path | None, now: float) -> tuple[float, str] | None:
         text = str(record['message']['content'][0]['text'])
     except (KeyError, IndexError, TypeError):
         text = ''
-    # Anchored at when the limit was hit, not at `now`: "resets 10:40pm" read
-    # after 10:40pm would otherwise roll to tomorrow and claim a limit that ended.
     hit = _epoch(str(record.get('timestamp') or '')) or now
     resets_at = parse_resets_at(text, hit)
     return (resets_at, text) if resets_at > now else None
@@ -122,9 +112,6 @@ def _from_transcript(path: Path | None, now: float) -> tuple[float, str] | None:
 
 def quota_state(now: float, repo: Path = REPO, transcript: Path | None = None) -> dict:
     found: list[tuple[float, str, str]] = []
-    # `issues/339`: Claude's own pause flag (`paused_until.claude`, written by reap()
-    # since `issues/335`) and the legacy agent-less flag both mean Claude is limited.
-    # Other agents' flags (codex) do not: they never stop Claude answering Telegram.
     paused_by_agent = board_model.read_paused_agents(repo, now=now)
     paused = max(paused_by_agent.get('claude', 0.0),
                  paused_by_agent.get(board_model.LEGACY_PAUSE_KEY, 0.0))

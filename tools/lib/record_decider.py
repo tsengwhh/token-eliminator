@@ -1,19 +1,6 @@
 #!/usr/bin/env python3
 #: role: lib
-"""Append one decider-side leg to `legs.tsv`, `stage=decide` (`issues/160`).
-
-`push_one.sh`'s `record_finished` writes PUSH legs only -- the decider's own
-turns (triage, independent verification, mutation, close) never reach
-`legs.tsv`, so every cost total built from it undercounts by the decider's
-share. This appends the same line format, read from a session transcript
-(`~/.claude/projects/<scope>/<session-id>.jsonl`) instead of a CLI's own
-`--output-format json`.
-
-**Not wired to any hook.** A decider session has no `Stop` boundary the way a
-PUSH leg does -- it runs many rounds -- so automating this would write a pile
-of half-turn samples. This is a tool to be called, not a thing that calls
-itself.
-"""
+"""Append one decider-side leg to `legs.tsv`, `stage=decide` (`issues/160`)."""
 
 from __future__ import annotations
 
@@ -37,16 +24,9 @@ from pathlib import Path
 import repo_scope
 import legs_tsv
 
-#: The rate table and the cost formula live in `token_prices.py` (`issues/583`).
 from token_prices import RATES_USD_PER_MTOK, estimate_usd
 
 
-#: `tools/lib/repo_scope.py` is the one place this hash is computed
-#: (`session-workflow/issues/172` -- this used to be a third, hand-written
-#: copy that drifted from the other two once already). `--repo` defaults to
-#: `Path.cwd()`, so running this from a worktree relies on `repo_scope_id`
-#: anchoring on `--git-common-dir`'s parent rather than `repo` itself, which
-#: is `repo_scope.py`'s job now, not this file's.
 repo_scope_id = repo_scope.repo_scope_id
 
 
@@ -55,16 +35,7 @@ def legs_tsv_path(repo: Path) -> Path:
 
 
 def sum_usage(transcript_path: Path) -> dict:
-    """Sum `message.usage` across every unique assistant message.
-
-    Claude Code's transcript writes one line per *streamed content block*,
-    and every block of the same assistant message repeats the same
-    `message.id` carrying a byte-identical `usage` dict (`issues/160`
-    review, 2026-08-22: 0 of 893 real messages had a disagreeing duplicate
-    line). Counting every line instead of every unique id over-counted a
-    real session 1.85-3.13x. A line with no `id` (e.g. a hand-built
-    transcript) is never treated as a duplicate of anything.
-    """
+    """Sum `message.usage` across every unique assistant message."""
     totals = {
         'model': None, 'turns': 0,
         'input_tokens': 0, 'cache_read_input_tokens': 0,
@@ -122,8 +93,7 @@ def cost_usd(totals: dict) -> float | None:
 def build_line(totals: dict, *, session_id: str, timestamp: str) -> str:
     """Same field shape as `push_one.sh`'s `record_finished` -- `board.py`'s
     parser only scans for `total_cost_usd=` and checks `fields[2]`/`fields[3]`
-    by position, so column alignment (not just field presence) is what a
-    consumer reading both stages side by side depends on."""
+    by position, so column alignment (not just field presence) is what a"""
     cost = cost_usd(totals)
     fields = (
         f"model={totals['model'] or 'unknown'}",
@@ -173,9 +143,6 @@ def main(argv: list[str]) -> int:
         with path.open('a', encoding='utf-8') as handle:
             handle.write(line + '\n')
     except OSError as exc:
-        # No `|| true` here (`issues/148`'s own rule for the persistent
-        # copy): a decider leg that silently isn't recorded is exactly the
-        # failure this ticket exists to remove.
         print(f'record_decider.py: 無法寫入 {path}：{exc}', file=sys.stderr)
         return 1
 

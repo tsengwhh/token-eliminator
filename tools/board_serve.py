@@ -1,14 +1,6 @@
 #!/usr/bin/env python3
 #: role: cli
-"""issues/240: a read-only local web dashboard over `board_model.snapshot()`.
-
-    ./tools/board_serve.py [--port 8765] [--for 28800]
-
-Binds 127.0.0.1 only, optionally registers its address, decides nothing: `/api/snapshot` calls
-`board_model.snapshot()` fresh on every request and `/` is one self-contained page
-(inline CSS/JS, no external resources) that polls it every 5 seconds.
-`--port 0` picks an ephemeral port; `--for` bounds the process lifetime.
-"""
+"""issues/240: a read-only local web dashboard over `board_model.snapshot()`."""
 from __future__ import annotations
 
 # Tool import bootstrap: independent of cwd and migration depth.
@@ -51,16 +43,12 @@ import unmerged_work  # noqa: E402
 
 HOST = '127.0.0.1'
 PORT_ATTEMPTS = 10
-# issues/272: the page polls /api/codex_quota once a minute; the app-server
-# query (~2 s, one subprocess) runs at most once per QUOTA_TTL seconds.
 QUOTA_TTL = 60
-# issues/566: the CLI fallback for claude costs ~25 s and a whole claude session,
-# so it is refreshed far less often than the cheap sources.
 CLAUDE_CLI_TTL = 300
 CLAUDE_SNAPSHOT_MAX_AGE = 600
 _quota_lock = threading.Lock()
-_quota_cache: dict = {}  # name -> (monotonic time of the query, payload, ttl)
-_quota_refreshing: dict = {}  # name -> the background refresh thread (tests may join it)
+_quota_cache: dict = {}
+_quota_refreshing: dict = {}
 _quota_fetch_locks = {name: threading.Lock() for name in ('codex', 'claude', 'agy')}
 
 
@@ -68,7 +56,7 @@ def _quota_fetch_store(name: str, fetch, ttl_of) -> dict:
     """Run `fetch` and write the result (or an error payload) to the cache."""
     try:
         payload = dict(fetch())
-    except Exception as exc:  # the server must outlive a failed query
+    except Exception as exc:
         payload = {'error': f'{type(exc).__name__}: {exc}'}
     payload['fetched_at'] = time.time()
     with _quota_lock:
@@ -127,20 +115,13 @@ def codex_quota_payload() -> dict:
     return _quota_serve('codex', _codex_fetch, _fixed_ttl)
 
 
-# `issues/327`: one snapshot serves every request for SNAPSHOT_TTL seconds;
-# requests that arrive while one is being computed wait for it instead of
-# each computing their own (several tabs polling used to pile up).
 SNAPSHOT_TTL = 2
 _snapshot_lock = threading.Lock()
-_snapshot_cache = None  # (monotonic time it was computed, JSON bytes)
+_snapshot_cache = None
 
 
-# `issues/565`: what does not change between two snapshots is not recomputed.
-# `ages` (one `git log` over all history) is reused while HEAD is the same; a
-# `Ticket` is reused while its file's (mtime, size) is the same -- only `age`
-# depends on `now`, and it is reset on every reuse.
-_ages_cache = None  # (HEAD sha, ages)
-_ticket_cache: dict = {}  # path -> (st_mtime_ns, st_size, Ticket)
+_ages_cache = None
+_ticket_cache: dict = {}
 
 
 def _head_sha() -> str | None:
@@ -187,13 +168,7 @@ def _cached_tickets(ages: dict, now: float) -> list:
     return tickets
 
 
-# `issues/569`: `unmerged_non_document_commits` (22 git subprocesses, ~0.25 s) is a
-# pure function of the branches and the worktree list: master's sha, each
-# branch's sha and the diff against master are all decided by the
-# `refs/heads` (name, sha) pairs, `DOCUMENT_PREFIXES` is read once at import.
-# So the result is reused while both stay the same. A key that cannot be read
-# is never cached -- the scan then runs fresh, as before.
-_unmerged_cache = None  # (key, unmerged list)
+_unmerged_cache = None
 
 
 def _unmerged_key(repo) -> tuple[str, str] | None:
@@ -225,8 +200,6 @@ def snapshot_body() -> bytes:
     with _snapshot_lock:
         if _snapshot_cache is not None and time.monotonic() - _snapshot_cache[0] < SNAPSHOT_TTL:
             return _snapshot_cache[1]
-        # Same single `git log` scan `board.main()` does, injected so
-        # `snapshot()` does not scan again itself (issues/153, issues/240).
         now = board_model._board_now()
         ages = _cached_ages()
         tickets = _cached_tickets(ages, now)
@@ -1339,7 +1312,6 @@ def _render_markdown_parts(md_text: str) -> tuple[str, list[tuple[str, str, str]
     toc_items: list[tuple[str, str, str]] = []
     header_map: dict[str, str] = {}
 
-    # Leading ticket header `Key: Value` lines before first blank line or heading.
     header_rows: list[tuple[str, str]] = []
     while idx < n:
         line = lines[idx]
@@ -1696,8 +1668,6 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802 (http.server naming)
         path = self.path.split('?', 1)[0]
         if path == '/api/snapshot':
-            # Same single `git log` scan `board.main()` does, injected so
-            # `snapshot()` does not scan again itself (issues/153, issues/240).
             self._send(200, snapshot_body(), 'application/json; charset=utf-8')
         elif path == '/api/agy_quota':
             self._send(200, json.dumps(agy_quota_payload(), ensure_ascii=False).encode(),
@@ -1789,7 +1759,6 @@ def _changed_sources(original: dict[Path, str]) -> list[str]:
 
 
 def _reexec(remaining: float, port: int) -> None:
-    # Preserve other options, replacing lifetime and the actual bound port.
     args = []
     skip = False
     for arg in sys.argv[1:]:
@@ -1843,7 +1812,6 @@ def main() -> int:
                 return
     checker = threading.Thread(target=check_sources, daemon=True)
     checker.start()
-    # issues/566, issues/586: fill the quota caches now so the first page load does not wait on a CLI.
     _quota_prewarm('codex', _codex_fetch, _fixed_ttl)
     _quota_prewarm('claude', _claude_fetch, _claude_ttl)
     _quota_prewarm('agy', _agy_fetch, _fixed_ttl)

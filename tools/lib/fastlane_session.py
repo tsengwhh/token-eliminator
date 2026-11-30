@@ -1,13 +1,7 @@
 #!/usr/bin/env python3
 #: usage: python tools/lib/fastlane_session.py record <worktree>
 #: role: lib, cli
-"""Remember which Claude session took a fast-lane ticket (`issues/563`).
-
-The board shows the model for PUSH legs from the leg's session id. A fast-lane
-ticket has no push record, so `take_ticket.sh` writes the taking session's id into
-the worktree's own git dir (`.git/worktrees/fix-N/fastlane-session`): it goes away
-with the worktree, and is in no ticket, commit or state directory.
-"""
+"""Remember which Claude session took a fast-lane ticket (`issues/563`)."""
 from __future__ import annotations
 
 # Tool import bootstrap: independent of cwd and migration depth.

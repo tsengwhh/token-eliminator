@@ -93,8 +93,6 @@ def union_seconds(intervals: list[tuple[datetime, datetime]]) -> float:
 def measure(path: Path, number: str, start: datetime, stop: datetime) -> dict:
     events = [e for e in read_events(path)
               if not e.get('isSidechain') and start <= e['_time'] <= stop]
-    # Streaming blocks share an id: a later tool block also identifies the
-    # earlier thinking/text block of that same assistant message.
     refs_by_id: dict[str, set[str]] = {}
     for event in events:
         if event.get('type') == 'assistant':
@@ -148,7 +146,6 @@ def measure(path: Path, number: str, start: datetime, stop: datetime) -> dict:
         else:
             sub_cost += cost
         intervals.append((rows[0]['_time'], rows[-1]['_time']))
-    # Stored precision: whole seconds, USD rounded to 6 places (strips float noise only).
     return dict(model=model or 'unknown', main_cost_usd=round(main, 6) if main_known else '?',
                 subagent_cost_usd=round(sub_cost, 6) if sub_known else '?',
                 total_cost_usd=round(main + sub_cost, 6) if main_known and sub_known else '?',

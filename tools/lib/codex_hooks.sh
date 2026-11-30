@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 #: role: lib
-# Shared Codex hook registration for PUSH legs and decider turns.
 CODEX_HOOKS_JSON="$(cat <<'EOF'
 {"hooks":{"PreToolUse":[{"matcher":"^Bash$","hooks":[{"type":"command","command":"bash .protocol/tools/hooks/kill_guard.sh","timeout":10},{"type":"command","command":"bash .protocol/tools/hooks/pipeline_guard.sh","timeout":10},{"type":"command","command":"bash .protocol/tools/hooks/push_suite_guard.sh","timeout":10}]}],"Stop":[{"hooks":[{"type":"command","command":"bash .protocol/tools/hooks/codex_stop_dispatch.sh","timeout":15}]}]}}
 EOF
@@ -33,10 +32,6 @@ write_codex_hooks_json() {
     if mkdir -p "$dir" 2>/dev/null &&
        printf '%s\n' "$CODEX_HOOKS_JSON" > "$tmp" 2>/dev/null &&
        mv "$tmp" "$file" 2>/dev/null; then
-        # `session-workflow/issues/262`: a consumer's `.gitignore` does not
-        # know this file (the protocol repo's own does), so untracked it is
-        # `?? .codex/` -- the main-tree-dirty predicate of `push_stop_gate.sh`.
-        # `info/exclude` is per-clone, so no consumer file changes.
         local exclude
         exclude="$(git -C "$REPO" rev-parse --git-path info/exclude 2>/dev/null)"
         case "$exclude" in /*) ;; ?*) exclude="$REPO/$exclude" ;; esac

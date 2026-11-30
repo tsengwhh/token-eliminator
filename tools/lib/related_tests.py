@@ -1,29 +1,7 @@
 #!/usr/bin/env python3
 #: role: lib, internal
 """Print the test files worth running beyond what a leg named itself, one per
-line, sorted and de-duplicated (`session-workflow/issues/278`).
-
-Three rules, all plain text matching -- no import graph, no coverage:
-
-1. **File reference.** Every file changed in `base...head` outside `tests/` and
-   `.scratch/` is matched against `tests/test_*.py`:
-   - `.py` files match Python import statements, full filename mentions
-     (`name.py`), or quoted module/path strings (`'stem'`, `'.../stem.py'`),
-     avoiding bare English word false positives (`session-workflow/issues/629`).
-   - `.sh` files match full filename mentions (`name.sh`) with no adjacent word
-     character, dot, or hyphen.
-   - Suffixless code files keep whole-word stem matching (`\\b<stem>\\b`).
-   - Other files match their full name with no adjacent word character, dot, or
-     hyphen.
-2. **Added file.** An *added* file also pulls in the inventory-style tests that
-   scan a whole directory -- they name no module, so rule 1 cannot see them.
-   The lists below are literal on purpose: adding an entry is a new ruling.
-3. **Changed file.** An *added or modified* file pulls in directory guards
-   listed in `CHANGED_FILE_TESTS`. Deleted files do not trigger this rule.
-   As with rule 2, adding an entry is a new ruling.
-
-Three dots: only what `head` changed since it forked from `base`.
-"""
+line, sorted and de-duplicated (`session-workflow/issues/278`)."""
 from __future__ import annotations
 
 # Tool import bootstrap: independent of cwd and migration depth.
@@ -51,14 +29,8 @@ except ImportError:
     def configured(key, default):  # type: ignore[misc]
         return default
 
-# Code files keep whole-word stem matching (session-workflow/issues/418).
 CODE_SUFFIXES = ('.py', '.sh', '')
 
-#: Inventory tests, by the directory a new file landed in. Bare file names under
-#: `TESTS_DIR`, joined and checked with `.is_file()` at use: `tests/` is never
-#: shipped, so a consumer without them simply gets none (`issues/139`).
-#: `issues/278`'s own trunk red added the last three: a new tool with a config
-#: key and a `.venv` call turned exactly those red.
 TESTS_DIR = 'tests'
 ADDED_FILE_TESTS: dict[str, tuple[str, ...]] = {
     'tools/': (
@@ -164,10 +136,7 @@ def rank_related(
     root: Path = ROOT,
 ) -> list[str]:
     """Deterministically rank related tests into three tiers (lexicographical within tier):
-    1. Direct match: test filename stem contains a changed code file's stem.
-    2. Directory guards: matched via ADDED_FILE_TESTS or CHANGED_FILE_TESTS.
-    3. Remaining reference matches.
-    """
+    1. Direct match: test filename stem contains a changed code file's stem."""
     code_stems = {
         Path(path).stem
         for _, path in rows
@@ -190,8 +159,6 @@ def rank_related(
 
 def main(argv: list[str]) -> int:
     if argv == ['--enabled']:
-        # `integrate.sh` asks this instead of reading the key itself: a shell
-        # `get` cannot tell an unset boolean from false.
         return 0 if configured('premerge_related_tests', True) is not False else 1
     if len(argv) == 3 and argv[0] == '--ranked':
         rows = changed(argv[1], argv[2])

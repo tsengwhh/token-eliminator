@@ -1,27 +1,6 @@
 #!/usr/bin/env python3
 #: role: internal
-"""Read a getUpdates response on stdin; print allowlisted message texts.
-
-Split out of `telegram_watch.sh` because inlining it was the bug. The shell had
-`printf '%s' "$BODY" | python - ... <<'PY'`, and a heredoc wins over a pipe: the
-program was read from stdin, so `json.load(sys.stdin)` got an empty stream, threw,
-and the caller's `except ValueError` turned that into "no messages". Four real
-messages sat unread for half an hour while the watcher looked healthy -- and the
-`2>/dev/null` on that call is what kept the traceback from saying so.
-
-Two rules from this repo were broken in one line: silencing the evidence, and a
-failure path that resembles the quiet success path.
-
-`issues/187`: a message with only an attachment used to be fully consumed
-(offset advanced, logged ACCEPT) while `text` -- the only thing this module
-read -- was empty, so nothing reached the session. Attachments are now
-downloaded to `$CLAUDE_TELEGRAM_FILE_DIR` and delivered as a path line; a
-download failure is still delivered (as `[附件下載失敗] ...`) because the
-update is already confirmed by the time we know it failed.
-
-Exit codes: 0 wrote whatever was allowlisted (possibly nothing), 3 the API
-returned an error (already logged), 4 the body was not JSON.
-"""
+"""Read a getUpdates response on stdin; print allowlisted message texts."""
 from __future__ import annotations
 
 import datetime
@@ -36,16 +15,13 @@ import urllib.request
 
 ATTACHMENT_KINDS = ('document', 'photo', 'audio', 'video', 'voice')
 
-# Kept alongside ASCII word characters when sanitizing a user-supplied filename
-# (issues/187 Decision 三): Han, Hiragana/Katakana, Hangul -- "CJK" as the
-# ticket names it. Everything else becomes '_'.
 _KEEP_RE = re.compile(
     '[A-Za-z0-9._\\-'
-    '\u4e00-\u9fff'   # CJK Unified Ideographs
-    '\u3400-\u4dbf'   # CJK Extension A
-    '\uf900-\ufaff'   # CJK Compatibility Ideographs
-    '\u3040-\u30ff'   # Hiragana + Katakana
-    '\uac00-\ud7a3'   # Hangul syllables
+    '\u4e00-\u9fff'
+    '\u3400-\u4dbf'
+    '\uf900-\ufaff'
+    '\u3040-\u30ff'
+    '\uac00-\ud7a3'
     ']'
 )
 
@@ -55,8 +31,6 @@ class DownloadError(Exception):
 
 
 def _sanitize_component(name: str) -> str:
-    # Basename only -- `document.file_name` is attacker-controlled and can be
-    # `../../.ssh/authorized_keys`.
     base = name.rsplit('/', 1)[-1].rsplit('\\', 1)[-1] or '_'
     cleaned = ''.join(ch if _KEEP_RE.match(ch) else '_' for ch in base)
     if cleaned.startswith('.'):
@@ -74,8 +48,6 @@ def _truncate_keep_ext(name: str, limit: int) -> str:
 
 
 def _dest_filename(update_id: int, file_name: str, file_unique_id: str, file_path: str) -> str:
-    # The `<update_id>-` prefix guarantees uniqueness: two attachments with the
-    # same original name must not overwrite each other.
     if file_name:
         return f'{update_id}-{_sanitize_component(file_name)}'
     ext = ''
@@ -137,9 +109,6 @@ def _attach_line(token: str, file_dir: str, update_id: int, kind: str, entry: di
     except DownloadError as exc:
         return False, f'[附件下載失敗] {label} :: {exc}'
     except OSError as exc:
-        # os.makedirs/os.path.getsize around the download, not the download
-        # itself (issues/191 (1)) -- e.g. CLAUDE_TELEGRAM_FILE_DIR points at
-        # a file, not a directory.
         return False, f'[附件處理失敗] {label} :: {exc}'
     return True, f'[附件] {dest} ({kind}, {size})'
 
@@ -160,9 +129,6 @@ def _process(
     file_dir: str,
     stamp: str,
 ) -> tuple[list[str], int]:
-    # An API error is not an empty inbox. 409 (a second poller), 401 (revoked
-    # token) and rate limits all arrive here, and all of them used to look
-    # identical to "nobody wrote to you".
     if not data.get('ok'):
         with open(log, 'a') as fh:
             fh.write(f"{stamp} API-ERROR {data.get('error_code')} {data.get('description')}\n")
@@ -172,9 +138,6 @@ def _process(
     if not updates:
         return [], 0
 
-    # Confirm every update, including rejected ones: leaving a stranger's message
-    # unconfirmed would make the poller replay it forever. Position is
-    # deliberate -- it stays before selection (issues/187 Decision 四).
     with open(offset_file, 'w') as fh:
         fh.write(str(max(int(u['update_id']) for u in updates) + 1))
 

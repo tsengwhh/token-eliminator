@@ -1,32 +1,6 @@
 #!/usr/bin/env bash
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/protocol_roots.sh"
 #: role: internal
-# tools/internal/sweep_worktrees.sh -- sweep .worktrees/ for trees and branches git
-# itself already says are safe to remove, so a leg that never reached
-# `integrate.sh` (killed, review-bounced, chain-capped) doesn't sit there
-# until a human notices (`session-workflow/issues/206`: 14 trees / 126M,
-# and the trigger both times was the user pointing it out).
-#
-# Safety is git's, not a check written here: `git worktree remove` (no
-# escape hatch) refuses a dirty tree, and `git branch -d` (never -D) refuses
-# an unmerged branch. There is deliberately no merge-base gate like
-# `integrate.sh --prune` runs before it will even attempt a removal --
-# that gate is *why* these accumulated. A leg that was killed or bounced
-# never merges, so it is by definition never an ancestor of master, and
-# `--prune` skipped it forever even once its tree had been clean for days.
-# Here there is no such gate: a clean-but-unmerged tree's checkout is freed
-# (disk only -- the branch still holds every commit), and only the branch
-# itself, which still needs a human to judge, is left standing.
-#
-# One gate that *is* kept, and it is not optional: a worktree whose PUSH run
-# is still holding its stage lock is left alone, whether or not its tree
-# happens to be clean at this instant. `.claude/settings.json`'s Stop hook
-# has no matcher, so `stop_gate.sh` -- and this script through it -- runs at
-# the end of *every* session's turn, including a live PUSH leg's own. Without
-# this, a leg's own tree going momentarily clean between two commits would
-# have its own Stop hook delete the very directory it is running in. This
-# reuses the exact lock probe `integrate.sh --prune` already has
-# (`board_model.push_runs()`'s `in_flight`), not a second, divergent one.
 set -uo pipefail
 
 TOOLS_DIR="$PROTOCOL_CORE_ROOT/tools"
@@ -35,12 +9,6 @@ PY="$PROTOCOL_REPO_ROOT/.venv/bin/python"
 
 die() { printf '%s\n' "$1" >&2; exit 2; }
 
-# Resolved the same way `integrate.sh`'s `target_repo_root()` is: via
-# `--git-common-dir`, not `cd "$(dirname ...)/.."`. This script's own tools/
-# directory can be a worktree's *copy* of the tree (every worktree carries
-# its own `tools/internal/sweep_worktrees.sh`), while `.worktrees/` itself only ever
-# exists once, at the main tree's path -- `--git-common-dir` finds that path
-# regardless of which checkout invoked this script.
 repo_root() {
     local common
     common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" \
@@ -95,23 +63,12 @@ REMOVED_BRANCHES=0
 FREED_BYTES=0
 REJECTED=()
 
-# One call per row from `git worktree list --porcelain`, triggered the same
-# way `integrate.sh --prune` triggers it: by the *next* "worktree " line
-# starting, or by the loop ending for the last row -- not a blank-line
-# separator (`integrate.sh`'s own comment on this: command substitution
-# strips every trailing newline, so a blank-line trigger silently drops
-# whichever worktree happens to be last in the listing).
 process_entry() {  # process_entry <path> <branch, empty if detached>
     local path="$1" branch="$2"
     case "$path" in
         "$WT_DIR"/*) : ;;
         *) return 0 ;;
     esac
-    # sweep 的定義域是 PUSH 棒的產物: a worktree whose dirname isn't `push-*`
-    # is never touched, listed, or printed -- it's another session's tree,
-    # and clearing it is that session's call, not this script's
-    # (`session-workflow/issues/212`: this gate's absence swept clean trees
-    # the decider had open -- `int-205`, `fix-208`..`fix-211` -- once each).
     case "$(basename "$path")" in
         push-*) : ;;
         *) return 0 ;;
@@ -120,15 +77,6 @@ process_entry() {  # process_entry <path> <branch, empty if detached>
         printf 'detached，不動：%s\n' "$path"
         return 0
     fi
-    # Matched against the worktree's directory name, not the branch: by
-    # convention (`integrate.sh`'s own comment: "worktree 名字與 run id 是同一個
-    # 字串") the path *is* the run id, but the branch is not always -- a leg
-    # created with `push/<ticket-slug>/<run-id>` as its branch (this ticket's
-    # own worktree, for one) would never match a bare run id by exact string
-    # comparison, which is silently the same failure this whole gate exists
-    # to prevent. Measured against the real repo while writing this: three
-    # live legs' branches did not equal their run ids, and matching on branch
-    # would have offered all three up for removal.
     if grep -qxF "$(basename "$path")" <<<"$LOCKED"; then
         printf '鎖被持有，不動：%s（run %s）\n' "$path" "$(basename "$path")"
         return 0
@@ -150,10 +98,6 @@ process_entry() {  # process_entry <path> <branch, empty if detached>
             REJECTED+=("branch -d 被拒絕：$branch -- $(tr '\n' ' ' <"$err")")
         fi
     else
-        # `branch -d` is not attempted here: the worktree still has this
-        # branch checked out, so it would only fail for that same reason
-        # under a different message, and reporting the one real cause once
-        # is clearer than reporting the same refusal twice.
         REJECTED+=("worktree remove 被拒絕：$path -- $(tr '\n' ' ' <"$err")")
     fi
     rm -f "$err"
@@ -175,18 +119,8 @@ while IFS= read -r line; do
 done < <(git -C "$REPO" worktree list --porcelain)
 [ -n "$path" ] && process_entry "$path" "$branch"
 
-# A leg that was killed, review-bounced, or chain-capped before its worktree
-# was ever removed leaves an orphan here: `git worktree list --porcelain` has
-# no row for it once the tree is gone, so the loop above never gets a chance
-# to try its branch (`session-workflow/issues/206`'s review bounce: 14 trees
-# but 16 branches -- the 2 extra were exactly this, and silently, since the
-# loop's `exit 0` never mentioned them). Only `refs/heads/push*` is walked --
-# never `master`, `__master_sync`, or anything without that prefix.
 process_orphan_branch() {  # process_orphan_branch <branch>
     local branch="$1"
-    # Run id is the branch's last '/'-separated segment, not the whole branch
-    # -- same reason as the worktree lock check above: a descriptive branch
-    # like `push/<ticket-slug>/<run-id>` never equals a bare run id.
     if grep -qxF "${branch##*/}" <<<"$LOCKED"; then
         printf '鎖被持有，不動：%s（run %s）\n' "$branch" "${branch##*/}"
         return 0
@@ -208,11 +142,6 @@ process_orphan_branch() {  # process_orphan_branch <branch>
 
 while IFS= read -r orphan; do
     [ -n "$orphan" ] || continue
-    # Filtered here in bash, not via `for-each-ref`'s own glob: git's ref
-    # pattern matching treats `*` like fnmatch(FNM_PATHNAME) -- it does not
-    # cross `/` -- so `refs/heads/push*` would silently miss every
-    # `push/<ticket-slug>/<run-id>` branch, which is most of them. A `case`
-    # glob has no such restriction.
     case "$orphan" in
         push/*|push-*) : ;;
         *) continue ;;

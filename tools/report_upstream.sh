@@ -2,7 +2,6 @@
 source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
 #: usage: ./.protocol/tools/report_upstream.sh <草稿檔>
 #: role: cli
-# Submit an explicitly requested report to the installed protocol's upstream.
 set -uo pipefail
 cd "$PROTOCOL_REPO_ROOT" || exit 2
 

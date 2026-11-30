@@ -1,48 +1,6 @@
 #!/usr/bin/env python3
 #: role: lib
-"""The values a consumer of this protocol has to change, in one place.
-
-`session-workflow/issues/94`. Installing this protocol into a second repo
-(a Godot project) meant editing the source of seven tools -- and not one of
-those edits was "that repo needs different behaviour". Every one of them was
-"that repo is called something else": `app.db` instead of `saves/`, `COACH.md`
-instead of `AGENTS.md`, `frontend/node_modules` instead of `.godot`. The copy
-therefore could not be diffed back against upstream, so every later upstream
-change had to be reconciled by hand, line by line.
-
-**What this module buys is that syncing becomes overwriting.** A consumer edits
-one file it owns; `tools/` stays byte-identical to upstream.
-
-Three properties it exists to hold:
-
-**A missing config file is not an error and prints nothing.** This repo has no
-`.protocol.json` and never will -- it runs the defaults, and that is what keeps
-the defaults honest (a default nobody exercises is a default nobody notices
-breaking). A warning on every single run of every single tool is a warning
-nobody reads.
-
-**Defaults live at the call sites, not here.** `kill_guard.PROTECTED_NAMES` is
-still spelled `('app.db',)` in `kill_guard.py`, next to the docstring that
-argues for it. Moving the values here would have created the exact thing the
-ticket forbids -- two copies of every default, free to drift -- and would have
-separated each value from the argument for it. This module knows how to *read
-an override*; it does not know what any of the keys mean.
-
-**A missing config file falls back to the default, silently; a present-but-broken
-one fails loudly instead** (`session-workflow/issues/95`, decided after the first
-release of this module shipped the opposite rule for both cases). The two are
-not the same failure: a missing file is this repo's own everyday path, exercised
-by every run, so it must stay quiet. A file that exists and cannot be parsed
-means a consumer wrote one and it does not say what they think it says -- a tool
-that answers "so I'll use my own default" in that case lets the consumer believe
-their override took effect when it did not. That is worse than a crash, because
-a crash is at least noticed.
-
-Shell tools reach the same values through the CLI at the bottom rather than
-growing their own parsers -- seven parsers would be seven things to keep in
-agreement. Empty output means "no override, keep your built-in default", which
-is why no subcommand here ever prints a default of its own.
-"""
+"""The values a consumer of this protocol has to change, in one place."""
 
 from __future__ import annotations
 
@@ -62,40 +20,17 @@ import sys
 from pathlib import Path
 from typing import Any
 
-#: Repo root, derived from this file's location so that a worktree reads its own
-#: config rather than the main tree's -- the same reason `app/db.py` compares
-#: basenames: a tool that silently consults another tree's settings is a tool
-#: whose behaviour cannot be reproduced from the tree you are looking at.
 from protocol_roots import repo_root  # noqa: E402
 ROOT = repo_root()
 
-#: Dot-prefixed and at the repo root, beside `.worktreeinclude`: it is
-#: infrastructure the protocol reads, not a document anyone edits daily.
 CONFIG_NAME = '.protocol.json'
 
-#: JSON, not TOML, for one measured reason: these tools run under bare `python3`
-#: (the hooks deliberately avoid `.venv`, see `pipeline_guard.sh`), so the
-#: interpreter version is whatever the machine has. `tomllib` is 3.11+; `json`
-#: has always been there. The ticket's other candidate cost a dependency or a
-#: version floor to buy comments, and a consumer editing seven values does not
-#: need comments badly enough to risk the guard silently not loading.
 
-#: Floor for `decider_min_quota_percent` when no config sets it: the value this
-#: repo actually runs (user ruling 2026-11-09, `issues/411`), so the default path
-#: is the one exercised every day. Shared by agent_pick, decider_select, push_driver.
 DEFAULT_MIN_QUOTA_PERCENT = 1
 
 
 class ConfigError(Exception):
-    """`.protocol.json` exists but is not a JSON object this module can read.
-
-    Never raised for a missing file -- that path is `FileNotFoundError`, handled
-    separately, and stays silent by design. This is only for a file that is
-    *present* and unreadable: invalid JSON syntax, or valid JSON whose top level
-    is not an object. Callers must let this propagate rather than catching it
-    down to a default; the whole point (`issues/95`) is that a broken override
-    must not look like "no override".
-    """
+    """`.protocol.json` exists but is not a JSON object this module can read."""
 
 
 _cache: dict[str, Any] | None = None
@@ -159,15 +94,7 @@ def _valid_agent_weights(value: Any) -> bool:
 
 
 def configured(key: str, default: Any) -> Any:
-    """Return the configured value for `key`, or `default` if there is none.
-
-    The default's *type* is the schema: a tuple default accepts a JSON array and
-    is handed back as a tuple, a string default accepts only a string. A config
-    file that gets the shape wrong loses to the default rather than handing a
-    list where the caller will index a string -- a wrong type here would surface
-    as a crash inside a PreToolUse hook, which fails open, which means the guard
-    is off and nothing said so.
-    """
+    """Return the configured value for `key`, or `default` if there is none."""
     global _error
     try:
         value = _document().get(key)
@@ -209,15 +136,7 @@ def has_override(key: str) -> bool:
 
 def exemption_regex(entries: tuple[str, ...] | list[str]) -> str:
     """Render the document-exemption list as the alternation `needs_reverify.sh`
-    greps with.
-
-    One list, two renderings: `unmerged_work.py` asks `str.startswith`, the shell
-    asks a regex. The distinction that both have to agree on -- a trailing `/`
-    means "prefix", anything else means "this exact path" -- is expressed once,
-    here. Two parsers would have been free to disagree about `docs/` versus
-    `docs`, and the drift is silent in the dangerous direction (one extra
-    exemption means a rerun that was needed and did not happen).
-    """
+    greps with."""
     parts = [
         re.escape(entry) if entry.endswith('/') else re.escape(entry) + '$'
         for entry in entries
@@ -229,7 +148,7 @@ def _print_lines(value: Any) -> None:
     if isinstance(value, str):
         print(value)
     elif isinstance(value, bool):
-        pass  # not a shape any key uses; printing 'True'/'False' would misread as a string override
+        pass
     elif isinstance(value, (int, float)):
         print(value)
     elif isinstance(value, list):
@@ -244,12 +163,7 @@ USAGE = 'usage: protocol_config.py {get <key> [<level>]|exemption-regex}'
 
 
 def _print_level_choice(key: str, mapping: dict, level: str) -> int:
-    """Pick the value for `level` out of a per-`Level:` object (`issues/641`).
-
-    Keys are matched case-insensitively; `default` is the fallback. A malformed
-    object is an error, never a silent fall back to the built-in default.
-    Empty / unmatched prints nothing so the caller keeps its own default.
-    """
+    """Pick the value for `level` out of a per-`Level:` object (`issues/641`)."""
     normalised: dict[str, str] = {}
     for name, val in mapping.items():
         if not isinstance(name, str) or not name.strip() or not isinstance(val, str):
@@ -267,13 +181,7 @@ def _print_level_choice(key: str, mapping: dict, level: str) -> int:
 
 
 def main(argv: list[str]) -> int:
-    """Print an override, or nothing at all.
-
-    Exit status is 0 for "no override" and for "you asked for a key nobody
-    set" -- those are the same answer, and neither is a failure. A present but
-    malformed `.protocol.json` is a different thing: it exits non-zero with a
-    message on stderr rather than being folded into "no override" (`issues/95`).
-    """
+    """Print an override, or nothing at all."""
     if not argv:
         print(USAGE, file=sys.stderr)
         return 2
@@ -306,7 +214,4 @@ if __name__ == '__main__':
     except SystemExit:
         raise
     except Exception:
-        # Never take a caller down: every consumer of this CLI treats empty
-        # output as "use your built-in default", which is the upstream
-        # behaviour.
         raise SystemExit(0)

@@ -1,45 +1,6 @@
 #!/usr/bin/env python3
 #: role: hook
-"""Refuse the whole test suite inside a PUSH leg (`session-workflow/issues/440`).
-
-2026-11-12: 427's implement leg had its ticket's test file green at 20:34:57, then
-ran `timeout 600 .venv/bin/python -m pytest -q > log 2>&1` while trunk verification
-was loading the machine, hit the timeout at 78%, and idled 400 s with no commit.
-About 17 minutes of wall clock plus one extra full suite at peak load. The prose ban
-named `make verify` only; `pytest -q` is the same thing and was not named.
-
-Separate hook entry rather than a rule inside `pipeline_guard.py` or `kill_guard.py`:
-those files' docstrings are complete arguments about other invariants.
-
-Only a PUSH leg is judged: `CLAUDE_PUSH_RUN` (exported by `push_one.sh` before any
-agent starts) must be non-empty, otherwise everything is allowed silently.
-
-A segment is denied when, after dropping leading `VAR=val`, `env`, `nice`,
-`timeout <secs>` wrappers, it is
-  * `make` with target `verify`, `verify-steps` or `test`;
-  * `pytest` / `py.test` / `python* -m pytest` with no test target. A test target
-    is a token not starting with `-` that contains `.py` or `::`, or is `tests` or
-    starts with `tests/`. Redirections and their target files never count;
-  * `integrate.sh`, whose part after `--` is judged by the pytest rule.
-
-Two more shapes of a leg-made wait with no bound (428, 2026-11-12: `until ! pgrep -f
-'integrate.sh --post-merge <wt>' …; do sleep 5; done` matched the tool's own outer
-`bash -c`, whose cmdline carries the same literal, and idled ~20 minutes):
-  * a top-level `until` / `while` statement when the command contains `sleep`
-    (wrapped in `timeout N bash -c '…'` it is not top-level, which is the wanted form);
-  * `pgrep` / `pkill` with `-f` (also `-af`, `-fl`) whose pattern has no `[`.
-
-WHAT THIS GATE CANNOT SEE (same honesty as `pipeline_guard.py`):
-  * a nested shell: `bash -c 'pytest -q'`;
-  * a command that exists only after expansion: `$CMD`, `eval "$line"`;
-  * a script that runs the whole suite internally;
-  * a path that covers all of `tests/` (`pytest tests/`) -- deliberately allowed;
-  * a `pgrep -f` pattern that comes from a variable (`pgrep -f "$P"`), a loop that
-    lives in a script file, a loop with a `break` condition but no `sleep`.
-Scripts and file lists are also bounded by the collected test-file count in
-`tests/conftest.py`. This fallback protects only the protocol repo: consumers
-do not load that conftest, so their Bash hook remains the only layer.
-"""
+"""Refuse the whole test suite inside a PUSH leg (`session-workflow/issues/440`)."""
 
 from __future__ import annotations
 
@@ -69,8 +30,6 @@ PUSH_TEST_FILE_LIMIT = 30
 
 MAKE_SUITE_TARGETS = ('verify', 'verify-steps', 'test')
 
-#: `>`, `>>`, `2>`, `2>&1`, `>file`, `<file`. A bare operator (no target glued on)
-#: also consumes the next token, which is its file.
 _REDIRECT = re.compile(r'^\d*(>>?|<)(&\d+|&-)?(.*)$')
 
 DENY_REASON = (
@@ -99,7 +58,6 @@ PGREP_REASON = (
     "把 pattern 的第一個字元寫成字元類別，例如 '[i]ntegrate.sh …'。"
 )
 
-#: Shell keywords that may precede a command inside `until ! pgrep …`.
 _LEADING_KEYWORDS = frozenset({'until', 'while', 'if', 'then', 'do', '!'})
 
 

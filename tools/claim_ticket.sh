@@ -2,15 +2,6 @@
 source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
 #: usage: ./.protocol/tools/claim_ticket.sh <票檔> | --release <claims 檔> | --rebind <票檔> <pid>
 #: role: cli
-# Claim a ticket other than the turn's subject before editing it (issues/494).
-# decider_loop pre-claims the subject and exports DECIDER_CLAIMS_FILE (this turn's
-# claims) and DECIDER_TURN_OWNER; a ticket is held by at most one owner at a time.
-# exit 0 claimed (or already ours)  1 held by someone else (holder printed)  2 usage.
-# DECIDER_CLAIMS_DIR overrides the claims directory (decider_loop passes its own).
-# A claim is an flock on claims/<n>.lock held by a guardian child that lives while the pid in
-# <n>.pid does (DECIDER_TURN_PID, else the caller's parent): it ends with the turn, not the loop (issues/509).
-# --release drops every claim listed in the file that this owner holds (kills the guardian);
-# --rebind <票檔> <pid> (loop-internal) re-points an owned claim at the turn's real pid.
 set -euo pipefail
 
 die() { printf '%s\n' "$1" >&2; exit 2; }
@@ -74,7 +65,6 @@ if ! grep -qxF -- "$TICKET" "$CLAIMS" 2>/dev/null; then
     else
         printf '%s' "$OWNER" > "$BASE.owner"
         printf '%s' "${DECIDER_TURN_PID:-$PPID}" > "$BASE.pid"
-        # Guardian: inherits the lock fd, never the mutex; dies with the pid in <n>.pid.
         (
             exec 9>&-
             while kill -0 "$(cat "$BASE.pid" 2>/dev/null)" 2>/dev/null; do sleep 1 7>&-; done
@@ -84,7 +74,6 @@ if ! grep -qxF -- "$TICKET" "$CLAIMS" 2>/dev/null; then
     fi
 fi
 grep -qxF -- "$TICKET" "$CLAIMS" 2>/dev/null || printf '%s\n' "$TICKET" >> "$CLAIMS"
-# land.sh (iv): remember the header as master has it now, so a later change to it discards the turn.
 if [ -n "${DECIDER_SNAPSHOT_FILE:-}" ] && ! grep -qF -- "$TICKET"$'\t' "$DECIDER_SNAPSHOT_FILE" 2>/dev/null; then
     SUM="$(git -C "$REPO" show "HEAD:$TICKET" 2>/dev/null | head -n 3 | sha1sum | cut -d' ' -f1)" || true
     [ -z "$SUM" ] || printf '%s\t%s\n' "$TICKET" "$SUM" >> "$DECIDER_SNAPSHOT_FILE"

@@ -2,10 +2,6 @@
 source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
 #: usage: ./.protocol/tools/decider_turn.sh [--tree <worktree>] <agent> <event-file>
 #: role: cli
-# Run one headless decider turn; event selection and leases belong to the caller.
-# --tree runs the agent inside that worktree (issues/494); locks and markers stay keyed to the main tree.
-# Tests replace CLAUDE_BIN and CODEX_BIN; Codex requires Stop hook evidence.
-# claude gets only the tools it uses and no MCP (issues/342); Agent stays for subagent review.
 set -euo pipefail
 
 TREE=''
@@ -18,7 +14,6 @@ fi
 AGENT="$1"
 [[ "$AGENT" = claude || "$AGENT" = codex || "$AGENT" = agy ]] || { printf '尚未支援的 agent：%s\n' "$1" >&2; exit 2; }
 EVENT_FILE="$2"
-# Read before changing directory, so relative event paths refer to the caller.
 EVENT="$(cat -- "$EVENT_FILE" && printf '.')"
 EVENT="${EVENT%.}"
 SCRIPT_REPO="$PROTOCOL_REPO_ROOT"
@@ -38,13 +33,11 @@ WORK_DIR="${TREE:-$REPO}"
 cd "$WORK_DIR"
 START="$(date +%s)"
 RUN_ID="decider-turn-$(date +%Y%m%dT%H%M%S)-$$"
-# Claims made by this turn end with this pid (issues/509).
 export DECIDER_TURN_PID="${DECIDER_TURN_PID:-$$}"
 RESULT=0
 SESSION_UUID=''
 OUTPUT=''
 PROBE=''
-# In-flight marker (issues/461): the flock on fd 8 is what the board trusts, so a SIGKILLed turn leaves no ghost.
 MARKER_DIR="${XDG_RUNTIME_DIR:-/tmp}/claude-decider-loop-$(repo_scope_id "$REPO")/turns"
 MARKER="$MARKER_DIR/$RUN_ID.running"
 cleanup() { rm -f -- "$MARKER" ${PROBE:+"$PROBE"} ${OUTPUT:+"$OUTPUT"}; }
@@ -61,7 +54,6 @@ case "$MARKER_EVENT" in
     info-*) MARKER_ACTION='重查條件' ;;
     *) MARKER_ACTION='裁決' ;;
 esac
-# issues/652: with no model pinned, name the one the CLI will pick, marked as a default; unknown -> cli-default.
 default_model_name() {
     python3 - "$REPO" "$COMPANION_ROOT/tools/lib" "$1" <<'PYEOF' 2>/dev/null || true
 import json
@@ -162,7 +154,6 @@ else
         [ "$RESULT" -ne 0 ] || RESULT=5
     fi
 fi
-# Measurement is best-effort and must never replace the agent's exit status.
 MEASUREMENTS="$(python3 - "$COMPANION_ROOT/tools" "$AGENT" "$SESSION_UUID" "$OUTPUT" <<'PYEOF'
 import json
 from pathlib import Path
@@ -173,7 +164,6 @@ names = ('input_tokens', 'cached_input_tokens', 'cache_write_input_tokens', 'out
          'prefix_first_turn', 'ctx_last_turn', 'cache_read_per_turn',
          'tool_result_tokens_est', 'prefix_x_turns')
 fields = dict.fromkeys(names, '?')
-# `issues/583`: appended after the measurements, row tail; `?` (never 0) when unpriceable.
 cost = None
 model_actual = ''  # issues/652: the model that really ran; empty when unmeasurable, never cli-default
 try:
@@ -269,7 +259,6 @@ fi
 TICKET="${TICKET//$'\t'/ }"
 TICKET="${TICKET//$'\r'/ }"
 WALL=$(( $(date +%s) - START ))
-# Keep each record on one TSV line even when the filename contains whitespace.
 REASON="${EVENT_FILE//$'\t'/ }"
 REASON="${REASON//$'\n'/ }"
 REASON="${REASON//$'\r'/ }"

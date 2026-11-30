@@ -1,24 +1,6 @@
 #!/usr/bin/env python3
 #: role: cli
-"""Give the person who kills a PUSH leg on purpose a place to write that down.
-
-`session-workflow/issues/127`. `PushRun.ending_unknown`'s own docstring is right
-that a run's `.record` cannot tell a kill from a crash -- both leave the same
-trace, a `started` line and no `finished` one. But the person holding the
-terminal *does* know, and until this tool existed the only way to write it down
-was a hand edit of the `.record` file -- which is how `issues/111`'s stuck review
-leg actually got cleared off the board. This does that one edit, guarded the way
-a hand edit never is:
-
-  * refuses a run whose lock is still held (design point 3 -- a live run is not
-    this tool's business, and "make the board look better" is not a reason to
-    touch one)
-  * never invents `wall=` or `total_cost_usd=` (design point 2 -- unknown stays
-    unknown rather than being written as zero)
-  * leaves `PushRun.ending_unknown`'s criterion untouched (design point 4): this
-    only ever supplies the same `finished` line a clean exit would have written,
-    it does not change what counts as "ended cleanly"
-"""
+"""Give the person who kills a PUSH leg on purpose a place to write that down."""
 
 from __future__ import annotations
 
@@ -50,13 +32,7 @@ class RecordKillError(Exception):
 
 
 def _find_started(directory: Path, run_id: str) -> tuple[Path, str, str] | None:
-    """The `.record` file, ticket and stage for `run_id`'s own `started` line.
-
-    Scans every `*.record` file rather than guessing the filename from `run_id`:
-    `push_one.sh` names the file after the run id with `tr '/.' '--'` applied,
-    but nothing here should have to re-derive that mangling to find the file --
-    `board.py`'s own `_push_records` reads this way for the same reason.
-    """
+    """The `.record` file, ticket and stage for `run_id`'s own `started` line."""
     try:
         names = sorted(p.name for p in directory.iterdir())
     except OSError:
@@ -89,12 +65,7 @@ def _already_finished(path: Path, run_id: str) -> bool:
 
 
 def record_kill(run_id: str, reason: str, *, directory: Path | None = None) -> str:
-    """Append a `finished` line for `run_id` saying it was killed by `reason`.
-
-    Returns the `terminal_reason` value written. Raises `RecordKillError` --
-    and writes nothing -- when `run_id` cannot be found, already has a
-    `finished` line, or its lock is still held by somebody.
-    """
+    """Append a `finished` line for `run_id` saying it was killed by `reason`."""
     directory = directory or push_state_dir(repo_root())
     found = _find_started(directory, run_id)
     if found is None:
@@ -103,11 +74,6 @@ def record_kill(run_id: str, reason: str, *, directory: Path | None = None) -> s
     if _already_finished(path, run_id):
         raise RecordKillError(f'run={run_id} 已經有 finished 行了，不要重複記')
 
-    # The same slug `push_one.sh` names the lock after (`TICKET-STAGE`, `/` and
-    # `.` collapsed to `-`) -- matched here rather than reusing `_ticket_lock_slug`,
-    # which takes a repo-relative `Path` and would need the ticket resolved back
-    # into one first for no benefit, since the `started` line already carries
-    # the exact string `push_one.sh` used.
     slug = f'{ticket}-{stage}'.replace('/', '-').replace('.', '-')
     lock = directory / f'{slug}.lock'
     holders = roster._holders(lock)

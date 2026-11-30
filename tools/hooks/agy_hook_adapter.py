@@ -1,19 +1,6 @@
 #!/usr/bin/env python3
 #: role: hook
-"""Translate agy's hook payloads to the guards this repo already has (`session-workflow/issues/283`).
-
-agy reads `.agents/hooks.json` from its workspace (no trust step). Its shapes differ from
-Claude's, so this adapter sits between: it does not re-implement any rule.
-
-    pre   agy PreToolUse  {"toolCall":{"args":{"CommandLine":...}},"workspacePaths":[...]}
-          -> kill_guard.sh, pipeline_guard.sh, push_suite_guard.sh (Claude Bash-hook shape)
-          -> {"decision":"allow"|"deny","reason":...}
-    stop  agy Stop -> push_stop_gate.sh or stop_gate.sh; its {"decision":"block"} becomes
-          {"decision":"continue","reason":...}, anything else {"decision":"stop"}
-
-An adapter failure errs on the side each hook can afford: `pre` denies (a guard that cannot
-run must not read as "allowed"), `stop` stops (a leg must always be able to end).
-"""
+"""Translate agy's hook payloads to the guards this repo already has (`session-workflow/issues/283`)."""
 from __future__ import annotations
 
 import json

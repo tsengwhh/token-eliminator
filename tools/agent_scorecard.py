@@ -1,16 +1,6 @@
 #!/usr/bin/env python3
 #: role: cli
-"""Per (agent, model, Level) scorecard of implement legs. Read-only; prints a table.
-
-`session-workflow/issues/287`. One ticket = one sample, taken from its implement
-leg (the last one with commits rebuilt from `Merge master (x) into push/<branch>` merges; else the last one). Columns: ticket
-count, first-pass rate (`Bounces: 0` and last review verdict `pass`), tickets
-whose commit turned trunk red, tickets that touched non-doc files outside their
-`Touches:`, median cost, median wall. Groups under 5 tickets are marked.
-Review and implement/review cross tables count verdicts and leaked trunk reds.
-A final table groups finished decider-turn/decider-close rows from legs.tsv by agent.
-Use --days N for a recent window (0, the default, includes all history).
-"""
+"""Per (agent, model, Level) scorecard of implement legs. Read-only; prints a table."""
 from __future__ import annotations
 
 # Tool import bootstrap: independent of cwd and migration depth.
@@ -42,7 +32,6 @@ import repo_scope  # noqa: E402
 import touches  # noqa: E402
 from protocol_roots import repo_root  # noqa: E402
 
-#: Same list as `needs_reverify.sh` (`tests/test_agent_scorecard.py` compares them).
 DOC_EXEMPT_PATTERN = r'^(\.scratch/|docs/|CLAUDE\.md$|COACH\.md$|CONTEXT\.md$|FITTER\.md$|TRAINING_STATE\.md$)'
 MIN_SAMPLES = 5
 
@@ -84,11 +73,7 @@ def _num(s: str | None) -> float | None:
 
 
 def red_culprits(repo: Path, red_history: Path) -> dict[str, list[str]]:
-    """Full sha -> messages that record it: `red-history.tsv` column 2, plus every `trunk red at <sha>` commit message.
-
-    The recording message is kept because legs integrated by plain fast-forward (before
-    `integrate.sh` left merge commits) can only be tied to a ticket by its `issues/NN`.
-    """
+    """Full sha -> messages that record it: `red-history.tsv` column 2, plus every `trunk red at <sha>` commit message."""
     try:
         cols = [ln.split('\t') for ln in red_history.read_text(encoding='utf-8').splitlines()]
     except OSError:
@@ -97,7 +82,7 @@ def red_culprits(repo: Path, red_history: Path) -> dict[str, list[str]]:
     for msg in (git(repo, 'log', '--all', '--format=%B%x1e') or '').split('\x1e'):
         candidates += [(sha, msg) for sha in re.findall(r'trunk red at ([0-9a-f]{7,40})\b', msg)]
     found: dict[str, list[str]] = {}
-    resolved: dict[str, str] = {}   # one rev-parse per distinct candidate, not per mention
+    resolved: dict[str, str] = {}
     for c, msg in candidates:
         if c not in resolved:
             resolved[c] = (git(repo, 'rev-parse', '--verify', '-q', c + '^{commit}') or '').strip()
@@ -111,11 +96,7 @@ MERGE_RE = re.compile(r'^Merge master \([0-9a-f]+\) into push/(\S+)$')
 
 
 def run_commits(repo: Path) -> dict[str, set[str]]:
-    """run id -> the commits that leg made, rebuilt from `Merge master (x) into push/<branch>` merges.
-
-    The branch is deleted after integration and `legs.tsv` only has `finished` rows,
-    so the merge commits `integrate.sh` leaves on master are the one surviving record.
-    """
+    """run id -> the commits that leg made, rebuilt from `Merge master (x) into push/<branch>` merges."""
     out: dict[str, set[str]] = {}
     log = git(repo, 'log', '--all', '--merges', '--format=%H\t%P\t%s') or ''
     for line in log.splitlines():
@@ -147,8 +128,8 @@ class Ctx:
     """What the three ticket-based tables share: computed once per `main()`, from git."""
     commits_of: dict[str, set[str]]
     culprits: dict[str, list[str]]
-    own_msgs: dict[str, str]   # culprit sha -> its own commit message
-    show_names: dict[str, list[str]] = field(default_factory=dict)   # commit -> files it touched
+    own_msgs: dict[str, str]
+    show_names: dict[str, list[str]] = field(default_factory=dict)
 
 
 def _own_messages(repo: Path, shas: list[str]) -> dict[str, str]:
@@ -211,7 +192,7 @@ def build(repo: Path, legs: Path, red_history: Path, *, days: int = 0, now: date
           ctx: Ctx | None = None) -> list[Row]:
     repo = Path(repo)
     ctx = ctx or _load(repo, red_history)
-    runs: dict[str, dict[str, dict]] = {}   # ticket -> run -> finished fields
+    runs: dict[str, dict[str, dict]] = {}
     verdict: dict[str, str] = {}
     for leg in _window_rows(legs, days, now):
         ticket, stage, event = leg.run, leg.stage, leg.event
@@ -230,7 +211,6 @@ def build(repo: Path, legs: Path, red_history: Path, *, days: int = 0, now: date
         if fin is None:
             continue
         agent = fin.get('agent') or '?'
-        # issues/652: model= is only the requested model; `cli-default` or empty -> what really ran.
         model = displayed_model(fin.get('model'), fin.get('model_actual'), fin.get('model_usage')) or '?'
         model = MODEL_ALIASES.get(model, model)
         level = head.get('Level') or 'L?'

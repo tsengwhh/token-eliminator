@@ -1,45 +1,6 @@
 #!/usr/bin/env python3
 #: role: lib
-"""Close one ticket: the three files that have to agree, done once.
-
-`session-workflow/issues/71`. Closing a ticket is a `Status:` line, a row removed
-from `QUEUE.md` with the survivors renumbered, and an index row appended to
-`QUEUE-archive.md`. The decider closed four tickets on 2026-08-11 and wrote that
-python out by hand four times. `check_queue.py` catches a mismatch, but it catches
-it afterwards, and `QUEUE.md` drifting from the ticket headers happened three
-times in one day -- the third time the user found it.
-
-Deliberately does not commit and does not `git add`. The person closing the ticket
-still has to write the `## 關票` section into the ticket body, and that section
-belongs in the same commit as these three files; a tool that committed would split
-it in two. It prints the `git add` line instead.
-
-Parsing comes from `check_queue.py` -- `ticket_status`, `CLOSED`, `ROW` -- for the
-reason `issues/68` gives for `board.py`: a second parser is a second truth, and
-this repo has already paid for one of those (`issues/46`).
-
-    usage: tools/close_ticket.sh <feature>/<NN> [--commit SHA[+SHA...]] [--wontfix]
-           tools/close_ticket.sh <path to ticket>.md [...]
-
-`session-workflow/issues/153`: closing also refuses a ticket whose leg left an
-unmerged branch behind (`issues/146` made that branch findable by deriving its
-name from the ticket) -- closing would otherwise be the one place that makes
-progress nobody merged look, from every file this protocol reads, exactly like
-progress that never existed.
-
-`session-workflow/issues/188`: the override used to be a bare
-`--allow-unmerged-branch` flag -- pressing it recorded nothing, so the one
-person who still knew *why* a branch was being left behind never wrote it
-down anywhere a later reader could find. `--branch-dropped <branch>=<reason>`
-replaces it: one required per unmerged branch this ticket's own leg left
-behind, and the reason is copied verbatim into the ticket's own `## 關票`
-section, not just printed to a terminal nobody kept.
-
-A branch whose name does not parse back to any ticket at all
-(`unmerged_work.branch_slug` returns `None`) is not this ticket's problem
-(`issues/168`〈Decision 二〉③) -- it is named in the output and never blocks
-the close.
-"""
+"""Close one ticket: the three files that have to agree, done once."""
 from __future__ import annotations
 
 # Tool import bootstrap: independent of cwd and migration depth.
@@ -75,42 +36,18 @@ from unmerged_work import (  # noqa: E402
 from protocol_roots import core_root, repo_root  # noqa: E402
 REPO = repo_root()
 
-#: The shape `tests/test_queue_archive_stays_an_index.py` enforces (`issues/67`
-#: ruling three). Restated here rather than imported, because a tool importing
-#: from `tests/` is backwards -- and
-#: `test_the_tool_and_the_guard_agree_on_the_row_shape` asserts the two strings
-#: are identical, so this copy is checked rather than believed. If a generated row
-#: ever fails to match, the fix is the generator, never this pattern.
 INDEX_ROW = re.compile(r'^\| `[^`]+` \| [^|]* \| [^|]* \| .+ \|$')
 
-#: Exact empty-table anchors, also checked against the archive guard.
 TABLE_HEADER = '| 票 | 結案日 | commit | 一句話（該票自己的標題） |'
 TABLE_SEPARATOR = '|---|---|---|---|'
 
-#: Same ceiling the `issues/67` rewrite used, so hand-written history and
-#: generated rows read alike.
 TITLE_MAX = 60
 
 CLOSING_STATE = 'needs-close'
 
 
 class Refused(Exception):
-    """A stated assumption is wrong, so stop and say which one.
-
-    No `--force`, for every check but one. Most conditions that raise this mean
-    somebody's assumption about the tree is false, and `kill_guard.py`'s
-    docstring already settled the repo's position on bypass flags for those:
-    the person who wants to skip the check is the person the check is for.
-
-    **The one exception is named, not silent**: an unmerged leg branch
-    (`session-workflow/issues/153`) is not always a mistake -- the ticket
-    itself may say the branch is meant to be abandoned -- so `close()` takes
-    `branch_dropped` rather than pretending every `Refused` here is the same
-    shape. Surfacing that gap in this docstring is the point: widening a "no
-    bypass" rule silently is exactly what `CLAUDE.md`'s〈不一致要說出來〉asks
-    not to do. `session-workflow/issues/188` narrowed the override further:
-    it is not a blanket bypass, it is one named reason per branch.
-    """
+    """A stated assumption is wrong, so stop and say which one."""
 
 
 def resolve_ticket(spec: str, repo: Path = REPO) -> Path:
@@ -128,8 +65,6 @@ def resolve_ticket(spec: str, repo: Path = REPO) -> Path:
         raise Refused(f'{spec!r} is neither a ticket path nor <feature>/<NN>')
 
     issues = repo / '.scratch' / feature / 'issues'
-    # Both spellings: tickets are `01-...` early on and `67-...` later, and the
-    # decider types whichever the ticket is called.
     wanted = {number, number.lstrip('0') or '0', number.zfill(2)}
     matches = sorted(p for p in issues.glob('*.md')
                      if p.name.split('-', 1)[0] in wanted)
@@ -142,12 +77,7 @@ def resolve_ticket(spec: str, repo: Path = REPO) -> Path:
 
 
 def ticket_title(ticket: Path) -> str:
-    """The ticket's own H1, which is the archive row's sentence.
-
-    Derived rather than hand-written on purpose (`issues/67` step 2): a reviewer
-    re-derives every row by running this again, where 141 hand-written summaries
-    could only be taken on trust.
-    """
+    """The ticket's own H1, which is the archive row's sentence."""
     for line in ticket.read_text(encoding='utf-8').splitlines():
         if line.startswith('# '):
             title = line[2:].strip().replace('|', r'\|')
@@ -158,13 +88,7 @@ def ticket_title(ticket: Path) -> str:
 
 
 def format_commits(commit: str | None) -> str:
-    """`a+b` in, `` `a`+`b` `` out. Empty means the em dash, which is legal.
-
-    Never derived from git: `git log -- <ticket>` gives the commits that edited the
-    ticket, not the ones that implemented it, and `issues/67` measured that 72 of
-    141 archived rows never carried a SHA at all. An em dash is the truth about
-    those; a guess would not be.
-    """
+    """`a+b` in, `` `a`+`b` `` out. Empty means the em dash, which is legal."""
     if not commit:
         return '—'
     parts = [p.strip() for p in commit.split('+') if p.strip()]
@@ -184,17 +108,12 @@ def queue_rows(text: str) -> list[tuple[int, str]]:
 
 
 def rewrite_queue(text: str, drop: str) -> str:
-    """Remove `drop`'s row and renumber the survivors from 1.
-
-    The renumbering is the part that was done by hand four times, and it is also
-    the part that goes wrong silently: a stale `| **3** |` still reads as an
-    ordering, just the wrong one.
-    """
+    """Remove `drop`'s row and renumber the survivors from 1."""
     lines = text.splitlines(keepends=True)
     rows = queue_rows(text)
     targets = [index for index, path in rows if path == drop]
     if not targets:
-        return text  # Rendered queues have no stored ticket rows (issues/296).
+        return text
     for index in reversed(targets):
         del lines[index]
 
@@ -206,12 +125,7 @@ def rewrite_queue(text: str, drop: str) -> str:
 
 
 def append_archive_row(text: str, row: str) -> str:
-    """Put the row at the end of the last table, not at the end of the file.
-
-    End-of-file is the same place today, but it stops being the same place the
-    moment somebody adds a closing prose section -- and a row stranded below the
-    last table still matches `INDEX_ROW`, so nothing would say so.
-    """
+    """Put the row at the end of the last table, not at the end of the file."""
     lines = text.splitlines()
     last = max((i for i, line in enumerate(lines) if INDEX_ROW.match(line)),
                default=None)
@@ -230,12 +144,7 @@ CLOSE_NOTES_HEADING = '## 關票'
 
 def append_close_notes(lines: list[str], notes: list[str]) -> list[str]:
     """Add `notes` at the end of the ticket's `## 關票` section, creating one
-    at the end of the file if it does not exist yet.
-
-    Operates on the same `str.split('\\n')` line list `close()` already
-    builds for the header edits, so the header rewrite and this one land in
-    a single `'\\n'.join(...)` -- no second read/write round trip.
-    """
+    at the end of the file if it does not exist yet."""
     if CLOSE_NOTES_HEADING in lines:
         start = lines.index(CLOSE_NOTES_HEADING)
         end = len(lines)
@@ -263,29 +172,6 @@ def close(spec: str, *, commit: str | None = None, wontfix: bool = False,
 
     leg_stage = os.environ.get('CLAUDE_PUSH_STAGE') or '（沒有 CLAUDE_PUSH_STAGE）'
     if os.environ.get('CLAUDE_PUSH_TICKET') and os.environ.get('CLAUDE_PUSH_STAGE') != 'close':
-        # `session-workflow/issues/113`: a PUSH leg routed its review to
-        # `needs-close` (its real, correct exit) and then called this tool on
-        # itself, because nothing here asked who was calling. `CLAUDE_PUSH_TICKET`
-        # is the same env var `push_stop_gate.sh` already reads to know "I am a
-        # PUSH leg" -- it is set for the whole life of the leg's process tree, not
-        # just at routing time, so it is still there for this call too.
-        #
-        # `session-workflow/issues/170` made `close` a real PUSH stage whose
-        # entire job is to independently re-verify and then run exactly this
-        # tool -- so the blanket refusal above would make that stage unable to
-        # ever do the thing it was dispatched to do. `CLAUDE_PUSH_STAGE` is the
-        # same env var `push_one.sh` already exports for its own gate
-        # (`push_stop_gate.sh`'s Actor/BASE check); reusing it here rather than
-        # inventing a second signal keeps `implement`/`review` refused exactly
-        # as before -- only `close` is exempt.
-        # `issues/170`〈Decision 三〉乙: the message names the stage, not the
-        # role. "Closing is not a PUSH leg's job" stopped being true when
-        # `close` became one, and a `review` leg could disprove both stated
-        # causes -- it is a PUSH leg, and PUSH legs *can* close -- and conclude
-        # the refusal was not about it. That is `issues/113`'s failure shape
-        # arriving from the other side. Same principle `push_stop_gate.sh`
-        # applies to its own two mechanisms (`issues/177`): two different
-        # reasons need two different messages.
         raise Refused(
             f'{ticket.name} is `{status}` -- that is already correct, leave it there.\n'
             f'Only a `close` leg may close a ticket, and you are a `{leg_stage}` leg. '
@@ -307,13 +193,6 @@ def close(spec: str, *, commit: str | None = None, wontfix: bool = False,
             'that the ticket is still somebody\'s work and this tool would be '
             'taking it off them.'
         )
-    # `session-workflow/issues/153`: a killed leg's branch is findable now
-    # that its name is derived from the ticket (`issues/146`), so closing can
-    # check for one instead of leaving it for nobody to notice. Scanned once
-    # (`commits_for_ticket`'s own docstring gives the reason) and split two
-    # ways: this ticket's own unmerged branches (which can block), and every
-    # branch nobody could attribute to any ticket at all (which never can --
-    # `session-workflow/issues/188` Decision 二).
     branch_dropped = branch_dropped or {}
     scanned = unmerged_non_document_commits(repo)
     ticket_relative_posix = ticket.relative_to(repo).as_posix()
@@ -339,8 +218,6 @@ def close(spec: str, *, commit: str | None = None, wontfix: bool = False,
     day = today or date.today().isoformat()
     row = f'| `{relative}` | {day} | {format_commits(commit)} | {ticket_title(ticket)} |'
     if not INDEX_ROW.match(row):
-        # Defence in depth: the guard in tests/ would catch this on the next
-        # `make verify`, but by then the file is already written.
         raise Refused(f'generated row does not match INDEX_ROW, refusing to write:\n{row}')
 
     old_queue = queue_path.read_text(encoding='utf-8')
@@ -350,14 +227,6 @@ def close(spec: str, *, commit: str | None = None, wontfix: bool = False,
 
     ticket_lines = ticket.read_text(encoding='utf-8').split('\n')
     ticket_lines[0] = 'Status: wontfix' if wontfix else 'Status: resolved'
-    # `Owner:` (line 2) is left alone on purpose: on a closed ticket it records who
-    # did the work, and check_queue.py skips closed tickets, so it is audit trail.
-    #
-    # `Stage:` has to move with `Status:` -- `push-lifecycle/issues/02` made
-    # check_queue.py compare the two, so closing without this leaves the checker
-    # red and the tool's own `run_checks()` would report it. Rewritten in place
-    # when present rather than inserted, because the migration put it on line 3
-    # and its position is not this tool's business.
     for index, line in enumerate(ticket_lines):
         if not line.strip():
             break
@@ -371,12 +240,6 @@ def close(spec: str, *, commit: str | None = None, wontfix: bool = False,
             '(push-lifecycle/issues/02).'
         )
 
-    # `session-workflow/issues/188` Decision 三: the reason for dropping a
-    # branch has to land in the ticket itself, not only in this call's return
-    # value -- a terminal nobody kept is exactly how the last override
-    # (`--allow-unmerged-branch`) lost its reasons. Only for branches this
-    # ticket actually owns and that were actually named in `branch_dropped`;
-    # an unrelated extra key in the dict writes nothing.
     drop_notes = [f'- `{c.branch}` 未併回：{branch_dropped[c.branch]}'
                   for c in own_branches if c.branch in branch_dropped]
     if drop_notes:
@@ -396,13 +259,6 @@ def close(spec: str, *, commit: str | None = None, wontfix: bool = False,
     }
 
 
-#: `MANIFEST` deliberately never ships `tests/` (its own comment: "協定的測試測的是
-#: 協定... 那幾條是消費者自己的、不隨投放來"). `run_checks()` used to build this
-#: path as one literal, hardcoded straight into the argv list below, and run it
-#: unconditionally -- so every consumer's `close_ticket.sh` printed "the close is
-#: not clean" and exited 1 on a close that was actually clean
-#: (`session-workflow/issues/139`). Built from `Path` parts and checked with
-#: `.is_file()` below instead, so absence is a skip, not a crash.
 ARCHIVE_GUARD = Path('tests') / 'test_queue_archive_stays_an_index.py'
 
 
@@ -452,10 +308,6 @@ LEGACY_ALLOW_UNMERGED_BRANCH_MSG = (
 
 
 def main(argv: list[str] | None = None) -> int:
-    # `session-workflow/issues/200`: without this, an unrecognised flag falls
-    # straight into argparse's generic "unrecognized arguments" error, which
-    # says nothing about what replaced it. Checked before the parser is built
-    # so the old spelling never reaches argparse's own error path.
     if '--allow-unmerged-branch' in list(argv if argv is not None else sys.argv[1:]):
         print(LEGACY_ALLOW_UNMERGED_BRANCH_MSG, file=sys.stderr)
         raise SystemExit(1)

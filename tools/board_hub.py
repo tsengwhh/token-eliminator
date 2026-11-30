@@ -1,21 +1,6 @@
 #!/usr/bin/env python3
 #: role: cli
-"""issues/649: one fixed entry page for every repo's board, redirecting to the right one.
-
-    ./tools/board_hub.py [--port 8765] [--for 28800] [--state-root DIR]
-
-Each repo runs its own `board_serve` on a port derived from its scope (issues/647). This hub is the
-one address worth remembering: it reads the registry on every request (no cache, so a board that
-came or went shows up at once) and only ever *redirects* -- it never proxies a board's content and
-writes no state.
-
-* `/`: no board -> a page saying so; one board -> 302 to it; several -> a list.
-* `/<name>/` (or `/<name>`): exactly one board with that name -> 302; otherwise 404 with the list.
-* `/boards.json`: the registry as JSON.
-
-Binds 127.0.0.1 only. If the port is taken it exits 1 and does not probe upward: the point of this
-entry is that the address never moves. `--port 0` picks an ephemeral port (tests).
-"""
+"""issues/649: one fixed entry page for every repo's board, redirecting to the right one."""
 from __future__ import annotations
 
 # Tool import bootstrap: independent of cwd and migration depth.
@@ -60,7 +45,7 @@ def render_page(boards: list[dict]) -> str:
 
 
 class Handler(BaseHTTPRequestHandler):
-    def log_message(self, *_args) -> None:  # the services log stays free of per-request noise
+    def log_message(self, *_args) -> None:
         pass
 
     def _send(self, code: int, body: bytes, content_type: str, location: str | None = None) -> None:

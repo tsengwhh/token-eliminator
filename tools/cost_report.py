@@ -1,16 +1,7 @@
 #!/usr/bin/env python3
 #: usage: ./.protocol/tools/cost_report.py [--days N] [--top N] [--json]
 #: role: cli, lib
-"""Read-only cost report over legs.tsv and ticket headers (issues/614).
-
-Summarizes finished leg rows into six sections:
-  1. windows (today since local midnight, last 24h, last N days or all history)
-  2. daily trend
-  3. breakdown by (agent, model) with codex cli-default resolved from model_usage
-  4. breakdown by ticket class (Level, Red tickets, and stage)
-  5. top N most expensive tickets
-  6. anomalies (negative total_cost_usd rows without mutating raw totals, unpriced counts)
-"""
+"""Read-only cost report over legs.tsv and ticket headers (issues/614)."""
 from __future__ import annotations
 
 # Tool import bootstrap: independent of cwd and migration depth.
@@ -204,7 +195,6 @@ def build_report(
         'period': period_summary,
     }
 
-    # 2. daily
     daily_groups: dict[str, list[LegEntry]] = {}
     for r in period_rows:
         daily_groups.setdefault(r.dt.date().isoformat(), []).append(r)
@@ -227,7 +217,6 @@ def build_report(
             'by_agent': {a: _round_usd(v) for a, v in sorted(agent_totals.items())},
         })
 
-    # 3. by_model
     model_groups: dict[tuple[str, str], list[LegEntry]] = {}
     for r in period_rows:
         model_groups.setdefault((r.agent, r.model), []).append(r)
@@ -248,7 +237,6 @@ def build_report(
         })
     by_model.sort(key=lambda item: (-item['total_usd'], item['agent'], item['model']))
 
-    # 4. by_ticket_class & 5. top_tickets
     meta_cache: dict[str, tuple[str, bool]] = {}
     ticket_groups: dict[str, list[LegEntry]] = {}
     for r in period_rows:
@@ -318,7 +306,6 @@ def build_report(
     ticket_records.sort(key=lambda rec: (-float(rec['total_usd']), str(rec['ticket'])))
     top_tickets = ticket_records[:top] if top > 0 else []
 
-    # 6. anomalies
     negative_rows = []
     non_negative_total = 0.0
     unpriced_by_agent: dict[str, int] = {}
@@ -370,7 +357,6 @@ def format_text(report: dict[str, object]) -> str:
     lines.append(f'成本報表（基準時間：{report["now"]}，視窗：{period_label}）')
     lines.append('')
 
-    # 1. windows
     lines.append('## 1. 期間總覽')
     win = report['windows']
     for label, key in (('今天', 'today'), ('近 24h', 'last_24h'), (period_label, 'period')):
@@ -380,7 +366,6 @@ def format_text(report: dict[str, object]) -> str:
         )
     lines.append('')
 
-    # 2. daily
     lines.append(f'## 2. 每日趨勢（{period_label}）')
     daily = report['daily']
     if not daily:
@@ -393,7 +378,6 @@ def format_text(report: dict[str, object]) -> str:
             )
     lines.append('')
 
-    # 3. by_model
     lines.append(f'## 3. 依 Model／Agent 拆解（{period_label}）')
     by_model = report['by_model']
     if not by_model:
@@ -408,7 +392,6 @@ def format_text(report: dict[str, object]) -> str:
             )
     lines.append('')
 
-    # 4. by_ticket_class
     lines.append(f'## 4. 依票類與階段拆解（{period_label}）')
     btc = report['by_ticket_class']
     by_level = btc['by_level']
@@ -432,7 +415,6 @@ def format_text(report: dict[str, object]) -> str:
             )
     lines.append('')
 
-    # 5. top_tickets
     lines.append(f'## 5. 最貴票排行（{period_label}）')
     top = report['top_tickets']
     if not top:
@@ -446,7 +428,6 @@ def format_text(report: dict[str, object]) -> str:
             )
     lines.append('')
 
-    # 6. anomalies
     lines.append('## 6. 資料異常揭露')
     anom = report['anomalies']
     neg = anom['negative_rows']

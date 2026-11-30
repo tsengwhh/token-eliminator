@@ -2,12 +2,9 @@
 source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
 #: usage: ./.protocol/tools/services.sh [--all] start|stop|status [<service>...]
 #: role: cli
-# Detached, bounded services; locks say whether a service is running, while
-# pid + start ticks say whether we are allowed to signal it (issues/297).
 set -euo pipefail
 COMMON="$(git -C "$PROTOCOL_REPO_ROOT" rev-parse --path-format=absolute --git-common-dir)"
 REPO="$(cd -P "$(dirname "$COMMON")" && pwd -P)"
-# Detached services must survive cleanup of the linked worktree that invoked us.
 if [ ! -f "$PROTOCOL_CORE_ROOT/.protocol-core" ] && [ "$PROTOCOL_CORE_ROOT" != "$REPO" ]; then
     MAIN_SERVICES="$REPO/.protocol/tools/services.sh"
     if [ -f "$MAIN_SERVICES" ]; then
@@ -35,7 +32,6 @@ if [ "$ACTION" != status ] && [ -n "${CLAUDE_PUSH_TICKET:-}" ]; then
 fi
 TOOLS="$PROTOCOL_CORE_ROOT/tools"
 if [ "$MANAGE_ALL" = 1 ]; then
-    # Discover before any local lock or start preflight: each repo owns its control.
     TARGETS="$(python3 "$TOOLS/internal/protocol_core.py" consumers --include "$REPO")"
     RESULT=0
     FIRST=1
@@ -77,14 +73,12 @@ fi
 PY="$PROTOCOL_REPO_ROOT/.venv/bin/python"
 [ -x "$PY" ] || PY=python3
 PD_LOCK="$("$PY" -c 'import sys; sys.path.insert(0, sys.argv[1]); import push_driver; print(push_driver.watcher_lock_path())' "$TOOLS")"
-# Named services only: the fixed order wins over argument order, duplicates collapse.
 SELECTED=()
 for NAME in "${ALL_SERVICES[@]}"; do
     if [ "$#" -eq 0 ]; then SELECTED+=("$NAME"); continue; fi
     case " $* " in *" $NAME "*) SELECTED+=("$NAME") ;; esac
 done
 mkdir -p "$STATE"
-# Serialise concurrent starts/stops; children must not inherit this descriptor.
 exec 9>"$STATE/control.lock"
 flock 9
 
@@ -111,15 +105,12 @@ running() {
     fi
     owned
 }
-# The dashboard URL service $1 printed after its latest start marker (empty when none yet).
 board_url() {
     awk '/^== services\.sh start /{url=""; next} /^dashboard: /{url=$2} END{print url}' "$STATE/$1.log" 2>/dev/null || true
 }
-# Services whose start/status lines carry the URL they printed.
 prints_url() {
     case "$1" in board_serve|board_hub) return 0 ;; *) return 1 ;; esac
 }
-# Check the entire repo even when only one service was selected.
 if [ "$ACTION" = start ]; then
     if ! "$PY" -c '
 import sys
@@ -134,7 +125,6 @@ sys.exit(2 if pending else 0)
         exit 2
     fi
 fi
-# `start` is the only way back, so it withdraws the standing stop marker first.
 [ "$ACTION" != start ] || [ "$#" -gt 0 ] || rm -f "$STATE/stopped"
 RESULT=0
 for NAME in "${SELECTED[@]}"; do
@@ -147,11 +137,8 @@ for NAME in "${SELECTED[@]}"; do
             git rev-parse -q --verify refs/heads/verified >/dev/null || ENABLED=0 ;;
         board_serve)
             LOCK="$RUNTIME/claude-board-serve-$SCOPE.lock"
-            # Each repo gets a fixed 10-port block (8800-9799) derived from its scope; if it is busy,
-            # board_serve itself probes upward through the block (PORT_ATTEMPTS = 10).
             CMD=(flock -n "$LOCK" "$PY" "$TOOLS/board_serve.py" --port "$BOARD_PORT" --state-dir "$STATE" --for "$DURATION") ;;
         board_hub)
-            # One per machine, not per repo: the lock has no scope and the port is fixed (issues/649).
             LOCK="$RUNTIME/claude-board-hub.lock"
             CMD=(flock -n "$LOCK" "$PY" "$TOOLS/board_hub.py" --port 8765 --for "$DURATION") ;;
         telegram)
@@ -178,15 +165,12 @@ for NAME in "${SELECTED[@]}"; do
                 echo "$NAME 已在跑${URL:+ $URL}"
                 continue
             fi
-            # A marker per start lets `status` skip lines left by an earlier run.
             echo "== services.sh start $(date -Is) ==" >> "$STATE/$NAME.log"
-            # timeout also bounds Telegram, whose own CLI has no --for flag.
             setsid timeout --signal=TERM --kill-after=5 "$DURATION" "${CMD[@]}" \
                 </dev/null >>"$STATE/$NAME.log" 2>&1 9>&- &
             PID=$!
             TICKS="$(start_ticks "$PID")" || { echo "$NAME 啟動失敗"; RESULT=1; continue; }
             printf '%s\t%s\n' "$PID" "$TICKS" > "$STATE/$NAME.pid"
-            # Let a lock-owning service acquire its lock before another start.
             for ((i=0; i<100; i++)); do
                 running && break
                 start_ticks "$PID" >/dev/null || break
@@ -194,7 +178,6 @@ for NAME in "${SELECTED[@]}"; do
             done
             URL=''
             if prints_url "$NAME"; then
-                # The URL appears only after the service binds a port; wait up to 3 s for it.
                 for ((i=0; i<60; i++)); do
                     URL="$(board_url "$NAME")"
                     [ -z "$URL" ] || break
@@ -241,17 +224,12 @@ for NAME in "${SELECTED[@]}"; do
             fi ;;
     esac
 done
-# An undeclared session that claimed the lease before decider_loop ran gives it
-# back now, not at its next Stop (issues/341 invariant; the same call stop_gate.sh makes).
 if [ "$ACTION" = start ] && [ -f "$TOOLS/lib/session_role.py" ] && { [ "$#" -eq 0 ] || case " $* " in *" decider_loop "*) true ;; *) false ;; esac; }; then
-    # The pid file already counts as running; the lock is what session_role probes,
-    # and asking before the loop holds it would claim the lease instead (5s bound).
     for ((i=0; i<250; i++)); do
         [ -e "$LOOP_LOCK" ] && ! flock -n "$LOOP_LOCK" true 2>/dev/null && break
         sleep .02
     done
     "$PY" "$TOOLS/lib/session_role.py" --claim-decider 9>&- || true
 fi
-# `stop` stays stopped until the next `start`; watcher_standdown.py --is-down reads this.
 [ "$ACTION" != stop ] || [ "$#" -gt 0 ] || date -Is > "$STATE/stopped"
 exit "$RESULT"

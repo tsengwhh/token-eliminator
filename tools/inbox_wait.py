@@ -1,24 +1,6 @@
 #!/usr/bin/env python3
 #: role: cli, lib
-"""Block until a new ticket handback to the decider, then print it and exit.
-
-`session-workflow/issues/269`: legs started by `push_driver.py --watch` are not
-the decider's background tasks, so nothing wakes the decider when one routes a
-ticket back. Run this as a background task: when it exits, the harness notifies
-the session. It holds `claude-inbox-wait.lock` while waiting, so `stop_gate.sh`
-can tell whether it is already armed.
-
-The test for "something is waiting" is `stop_gate.sh`'s, applied to the output
-of the same `inbox_scan.py` -- no second copy of the rule. No slots, no
-presence check (the deleted `inbox_watch.sh`'s cost); this only wakes.
-
-Existing hits form a startup baseline (`issues/277`). Only new lines wake the
-waiter; a status change counts as new. Drop baseline hits when they disappear
-so a ticket handed back again can wake it too.
-
-Exit: 0 a new handback is waiting (printed), 3 `--for` ran out, 4 another waiter holds
-the lock.
-"""
+"""Block until a new ticket handback to the decider, then print it and exit."""
 from __future__ import annotations
 
 import argparse

@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/protocol_roots.sh"
 #: role: hook
-# PreToolUse hook (Bash + the four write tools): keep a `SESSION_ROLE=remote` turn
-# inside `.scratch/` and `docs/` of its own worktree (`session-workflow/issues/488`).
-#
-# Separate entry from `push_write_guard.sh`: that predicate is about PUSH legs
-# (`CLAUDE_PUSH_TICKET`), this one is about the remote-chat role. Any other role
-# exits before reading stdin. Fails open: a broken guard must not freeze the turn.
 set -uo pipefail
 [ "${SESSION_ROLE:-}" = remote ] || exit 0
 

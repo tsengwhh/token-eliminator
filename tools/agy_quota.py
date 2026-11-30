@@ -30,8 +30,6 @@ def pool_remaining(quota: dict, pool: str) -> float | None:
 
 def fetch_quota():
     command = [os.environ.get('AGY_BIN', 'agy'), '-p', '/usage', '--output-format', 'json']
-    # `agy -p` waits for stdin to close; a caller started from a terminal would
-    # hand it the tty and every query would time out.
     result = subprocess.run(command, capture_output=True, text=True, timeout=20,
                             stdin=subprocess.DEVNULL)
     if result.returncode != 0:

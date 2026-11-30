@@ -1,35 +1,6 @@
 #!/usr/bin/env bash
 #: usage: ./.protocol/tools/trunk_verify.sh [--once | --watch [--interval N] [--for SECONDS]]
 #: role: cli
-# The single background verifier behind the `verified` ref (`issues/223`,
-# Scion-style post-merge verification).
-#
-#   master    = optimistic trunk, may be briefly red.
-#   verified  = the last master commit that passed the full suite. Moved only by
-#               this script, and only by compare-and-swap
-#               (`git update-ref refs/heads/verified <new> <old>`).
-#
-# One round: pin master, verify it in a dedicated detached tree
-# (<repo>/.worktrees/trunk-verify), then either advance `verified` (green) or
-# bisect the first-parent range VER..TIP to name the first red commit (red).
-# It reports the culprit and never reverts anything, never touches master, never
-# commits and never opens a ticket.
-#
-# The command is `make verify-steps` by default, deliberately not `make verify`:
-# that target wraps `verify_lock.sh`, which exists for the pre-merge path. This
-# script is already single-flight (its own flock), so the lock would only add a
-# queue behind PUSH legs.
-#
-# exit: 0 caught up (or another verifier holds the lock)   1 trunk is red
-#       2 usage                                            6 lost the CAS on `verified`
-#
-# A red file whose tip (column 2) is the current master is a red already
-# reported: `--once` answers 1 without running anything, `--watch` stays alive
-# and waits for master to move. Each new red is reported only once, using the
-# red file tip to recognise a previously reported commit.
-#
-# No `cd` for git: every git call is `git -C <absolute path>`; only the verify
-# command itself runs from inside the verify tree (in its own process group).
 set -uo pipefail
 
 TOOLS_DIR="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -64,13 +35,10 @@ STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/claude-trunk-verify-$SCOPE"
 RED_FILE="$STATE_DIR/red"
 TREE="$REPO/.worktrees/trunk-verify"
 CMD="${TRUNK_VERIFY_CMD:-make verify-steps}"
-# `issues/501`: a range that only touched documents runs just the tests that
-# read the repo's real documents. ACTIVE_CMD is what `green_at` runs this round.
 DOCS_CMD="${TRUNK_VERIFY_DOCS_CMD:-make verify-docs}"
 ACTIVE_CMD="$CMD"
 ROUND_KIND=full
 LIMIT="${TRUNK_VERIFY_TIMEOUT:-1800}"
-# Node reruns are a suite subset; 200 sequential nodes cost roughly one suite, then fall back.
 RED_NODES_MAX="${TRUNK_RED_NODES_MAX:-200}"
 ZERO=0000000000000000000000000000000000000000
 
@@ -83,8 +51,6 @@ if ! flock -n 9; then
 fi
 printf '%s\n' "$$" > "$LOCK_DIR/trunk.pid"
 
-# Keep the timeout leader's PID: GNU timeout creates a process group with this
-# same ID. The verifier must stay responsive to signals while waiting for it.
 VERIFY_PID=''
 YIELD_PID=''
 interrupt_verification() {
@@ -106,10 +72,6 @@ interrupt_verification() {
 }
 trap interrupt_verification TERM INT HUP
 
-# `issues/228`: the paths a tree borrows from the main tree are the same list
-# `new_worktree.sh` reads -- `worktree_links` in `.protocol.json`, default
-# `.venv` + `frontend/node_modules`. Hard-coding `.venv` here made every new
-# consumer's first round a fake trunk red (its verify lints the frontend).
 link_list() {
     local configured=''
     if [ -f "$PROTOCOL_CORE_ROOT/tools/lib/protocol_config.py" ]; then
@@ -122,11 +84,6 @@ link_list() {
     fi
 }
 
-# Checked every round, not only when the tree is built: a tree left by an
-# older version of this script (or built by hand) must not stay half-built.
-# A source the main tree does not have is not a refusal -- this repo has no
-# `frontend/` at all -- it is remembered in MISSING_LINKS, and a red round
-# says so (`round` below).
 MISSING_LINKS=''
 ensure_links() {
     local list rel
@@ -135,10 +92,6 @@ ensure_links() {
     while IFS= read -r rel; do
         [ -n "$rel" ] || continue
         if [ ! -e "$REPO/$rel" ]; then
-            # `issues/235`: only a gap when the repo has the place it would
-            # live -- no `frontend/` at all means `frontend/node_modules` is
-            # not this repo's dependency, and saying "可能不是 trunk 紅" on
-            # every red there was noise. `.venv`'s parent is the root: always counts.
             [ -d "$REPO/$(dirname "$rel")" ] && MISSING_LINKS="${MISSING_LINKS:+$MISSING_LINKS }$rel"
             continue
         fi
@@ -147,7 +100,6 @@ ensure_links() {
             ln -sT "$REPO/$rel" "$TREE/$rel" 2>/dev/null || true
         fi
     done <<< "$list"
-    # `.env` is copied, not linked -- same as `new_worktree.sh`.
     if [ -f "$REPO/.env" ] && [ ! -e "$TREE/.env" ]; then
         cp "$REPO/.env" "$TREE/.env" 2>/dev/null || true
     fi
@@ -161,8 +113,6 @@ ensure_tree() {  # ensure_tree <sha>
     ensure_links
 }
 
-# Every candidate starts without output from a different version. Clean only
-# this verifier-owned disposable tree, then recreate borrowed dependencies.
 prepare_tree() {  # prepare_tree <sha>
     ensure_tree "$1" || return 1
     git -C "$TREE" checkout -q -f --detach "$1" || return 1
@@ -175,8 +125,6 @@ prepare_tree() {  # prepare_tree <sha>
     ensure_links
 }
 
-# Do not inherit the controller's roots into candidate commands. A mounted
-# consumer keeps its pinned core; a source checkout uses the candidate's code.
 candidate_core() {
     local core="$TREE"
     if [ -e "$TREE/.protocol" ]; then
@@ -187,11 +135,6 @@ candidate_core() {
     printf '%s\n' "$core"
 }
 
-# `issues/413`: integration holds `yield.lock` shared while its covering tests
-# run; take it exclusive for the whole verification so the two never contend for
-# CPU. Bounded (`TRUNK_YIELD_MAX`) so back-to-back integrations cannot starve
-# trunk; on timeout run anyway. The wait is a background `flock` so SIGTERM can
-# interrupt it. fd 7 stays open (held) until the next round or exit.
 yield_to_integration() {
     local lock max waited=0 started=$SECONDS pid
     lock="$(integration_yield_lock "$REPO")"
@@ -212,11 +155,6 @@ yield_to_integration() {
     fi
 }
 
-# `issues/518`: do not open a round on a busy machine -- time-bound tests in the
-# suite time out under load and read as flakes. Wait until the 1-minute load
-# average drops below the threshold (`TRUNK_ADMIT_LOAD`, default 0.75 x cores),
-# at most `TRUNK_ADMIT_MAX_WAIT` seconds, then run anyway. The sleep is a
-# background job so SIGTERM can interrupt it (same as `yield_to_integration`).
 admit_when_quiet() {
     local file load limit max poll started=$SECONDS waited pid announced=0
     file="${TRUNK_LOADAVG_FILE:-/proc/loadavg}"
@@ -247,18 +185,11 @@ admit_when_quiet() {
     return 0
 }
 
-# green_at <sha>: exit 0 iff the verify command passes with <sha> checked out.
-# `-f`: the tree is this script's own throwaway; a leftover build artefact must
-# not make the next checkout fail and look like a red trunk.
 green_at() {
     prepare_tree "$1" || { printf '建不出驗證用的樹：%s\n' "$TREE" >&2; return 2; }
     admit_when_quiet
     yield_to_integration
-    # `issues/500`: the lock only orders the start; integrations no longer wait
-    # for this round to finish.
     exec 7>&-
-    # `issues/227`: what is being verified right now, for `board.py`. Runtime
-    # dir, beside the lock: it means nothing once the lock is gone.
     local started rc output="${2:-$LOCK_DIR/verify-output}"
     started="$(date +%s)"
     printf '%s\t%s\t%s\t%s\n' "$1" "$started" "${BISECT_STEP:-0}" "$ROUND_KIND" > "$LOCK_DIR/current"
@@ -269,8 +200,6 @@ green_at() {
     VERIFY_PID=''
     cat "$output" >&2
     rm -f "$LOCK_DIR/current"
-    # `durations` is the full suite's estimate (the board's "about N seconds"):
-    # a documents round would drag it down, so it keeps its own (`issues/551`).
     local times=durations
     [ "$ROUND_KIND" = full ] || times=durations-docs
     mkdir -p "$STATE_DIR"
@@ -280,9 +209,6 @@ green_at() {
     return "$rc"
 }
 
-# `issues/548`: re-run only named pytest nodes. node_prefix sets NODE_PREFIX
-# (the `trunk_flake_rerun` command, same default as confirm_flake) and fails
-# when it is `off` or unreadable; run_nodes returns the raw exit code.
 node_prefix() {
     local prefix='' py
     if [ -f "$PROTOCOL_CORE_ROOT/tools/lib/protocol_config.py" ]; then
@@ -308,7 +234,6 @@ run_nodes() {  # run_nodes <sha> <output> <node>...
     return "$rc"
 }
 
-# pytest 4/5: node missing / nothing collected -- that commit lacks the test yet.
 nodes_green_at() {  # nodes_green_at <sha>  (uses BISECT_NODES)
     NODES_RC=0
     run_nodes "$1" "$LOCK_DIR/rerun-output" "${BISECT_NODES[@]}" || NODES_RC=$?
@@ -318,9 +243,6 @@ nodes_green_at() {  # nodes_green_at <sha>  (uses BISECT_NODES)
 NODES_RC=0
 BISECT_NODES=()
 
-# Bisect over the first-parent candidates (oldest first). The newest one is
-# known red; find the first red. Sets the caller's CULPRIT (no subshell, so
-# signals can interrupt wait and the active verification PID stays visible).
 bisect_first_red() {  # bisect_first_red <sha>...
     local -a C=("$@")
     local lo=0 hi=$(( ${#C[@]} - 1 )) mid rc BISECT_STEP=0
@@ -348,15 +270,11 @@ bisect_first_red() {  # bisect_first_red <sha>...
     CULPRIT="${C[$lo]}"
 }
 
-# Confirm only a small pytest failure set at the pinned tip. Other failures
-# retain the existing red/bisect path; the full suite is never rerun here.
 confirm_flake() {  # confirm_flake <tip>
     local node attempt count stamp joined
     local -a nodes
     mapfile -t nodes < <(awk '/^FAILED / { name = substr($0, 8); sub(/ - .*/, "", name); print name }' \
         "$LOCK_DIR/tip-output")
-    # `issues/505`: up to 20 -- a niced suite can lose a handful of time-bound
-    # tests to load at once; the rerun below is what tells them from real reds.
     [ "${#nodes[@]}" -ge 1 ] && [ "${#nodes[@]}" -le 20 ] || return 1
     node_prefix || return 1
     for attempt in 1 2 3; do
@@ -376,11 +294,6 @@ confirm_flake() {  # confirm_flake <tip>
     return 0
 }
 
-# `issues/501`: choose_round <ver> <tip> sets ROUND_KIND / ACTIVE_CMD. Documents
-# round only when VER exists, every path in VER..TIP matches the exemption list
-# (the one `needs_reverify.sh` applies -- no second copy here) and the tree has a
-# way to run it. Anything else, including a failed lookup, is the full suite:
-# a mis-marked test is then verified at the next code commit at the latest.
 choose_round() {  # choose_round <ver> <tip>
     local ver="$1" tip="$2" regex files
     ROUND_KIND=full
@@ -407,8 +320,6 @@ if [ -f "$RED_FILE" ]; then
     LAST_RED_TIP="$(cut -f2 "$RED_FILE" | head -n1)"
 fi
 
-# `issues/548`: a known red whose 1-RED_NODES_MAX nodes are still red at the new tip is the
-# same red -- no full suite. Returns 0 (and records it) only in that case.
 known_red_still_red() {  # known_red_still_red <tip> <ver>
     local tip="$1" known nodes_n
     local -a nodes
@@ -433,7 +344,6 @@ known_red_still_red() {  # known_red_still_red <tip> <ver>
     printf 'trunk red（沿用 culprit %s：紅的 %d 條在新 tip 仍紅，不跑全套）\n' "${known:0:12}" "$nodes_n"
 }
 
-# One round. Returns 0 caught up/green, 1 red, 6 CAS lost.
 round() {
     local TIP VER OLD NEW
     while true; do
@@ -469,8 +379,6 @@ round() {
             fi
             rm -f "$RED_FILE" "$STATE_DIR/red-tests" "$STATE_DIR/red-nodes"
             printf 'verified -> %s\n' "$TIP"
-            # Publish only where the tool exists (protocol repo; downstream copies
-            # never ship it). Its exit code does not change this round's verdict.
             if [ -x "$REPO/tools/publish_release.sh" ]; then  # mount-literal: 只有協定 repo 自己切版，消費者沒有這個檔就跳過
                 "$REPO/tools/publish_release.sh" --repo "$REPO" || true  # mount-literal: 只有協定 repo 自己切版，消費者沒有這個檔就跳過
             fi
@@ -479,20 +387,14 @@ round() {
             continue    # master moved while we were verifying: catch up
         fi
 
-        # Only the pinned tip's FAILED lines describe what is red now.
-        # Bisection writes a different output file, so it cannot replace them.
         awk '/^FAILED / { n++; name = substr($0, 8); sub(/ - .*/, "", name);
                           if (n <= 20) print name }
              END { if (n > 20) printf "…另外 %d 條\n", n - 20 }' \
             "$LOCK_DIR/tip-output" > "$STATE_DIR/red-tests.tmp"
-        # Full, untruncated node ids of this tip (issues/472): lets the next red
-        # tell "same failures, only master moved" from "something new broke".
         mkdir -p "$STATE_DIR"
         awk '/^FAILED / { name = substr($0, 8); sub(/ - .*/, "", name); print name }' \
             "$LOCK_DIR/tip-output" > "$STATE_DIR/red-nodes.tmp"
 
-        # Reuse the known culprit when it is still an ancestor and this tip fails
-        # nothing the last red did not (empty set counts). Otherwise bisect.
         local KNOWN=''
         if [ -f "$RED_FILE" ] && [ -f "$STATE_DIR/red-nodes" ]; then
             KNOWN="$(cut -f1 "$RED_FILE" | head -n1)"
@@ -543,7 +445,6 @@ round() {
         printf '%s\t%s\t%s\t%s\n' "$CULPRIT" "$TIP" "$(date -Is)" "$ENV_NOTE" > "$RED_FILE"
         mv "$STATE_DIR/red-tests.tmp" "$STATE_DIR/red-tests"
         mv "$STATE_DIR/red-nodes.tmp" "$STATE_DIR/red-nodes"
-        # `issues/286`: red/red-tests vanish on the next green; this one never does.
         local FAILED
         FAILED="$(awk '/^FAILED / { n++ } END { print n + 0 }' "$LOCK_DIR/tip-output")"
         printf '%s\t%s\t%s\t%s\t%s\n' "$(date -Is)" "$CULPRIT" "$TIP" "$FAILED" "$SUBJECT" \
@@ -562,7 +463,6 @@ if [ "$MODE" = once ]; then
     exit $?
 fi
 
-# Watch only this script and its sourced helper, never freshly executed children.
 WATCHED=("$0" "$TOOLS_DIR/lib/repo_lock_scope.sh")
 FINGERPRINTS=()
 for file in "${WATCHED[@]}"; do

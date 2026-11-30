@@ -2,12 +2,7 @@
 #: role: lib
 """`Touches:` header parsing and overlap -- the single source for
 `push_one.sh` (exit-6 gate, `session-workflow/issues/231`) and `board.py`
-(`現在可以派`, `issues/233`).
-
-`declared(repo, ticket_rel)`: the comma-separated `Touches:` of a ticket,
-read from the header block (line 4 up to the first blank line).
-`overlaps(a, b)`: fnmatch both ways, plus directory-prefix containment.
-"""
+(`現在可以派`, `issues/233`)."""
 from __future__ import annotations
 
 # Tool import bootstrap: independent of cwd and migration depth.

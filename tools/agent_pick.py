@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
     import agy_quota
 except ImportError:
-    agy_quota = None  # minimal test trees copy only claude/codex quota tools
+    agy_quota = None
 import claude_quota
 import codex_quota
 from decider_select import SUPPORTED, quota_reason
@@ -67,8 +67,7 @@ def pick(records, quotas, weights, *,
          exclude=(), unknown_allowed=True, agy_fallback_model_name='') -> tuple[str | None, list[str]]:
     """Pure selection by deficit weighted by remaining quota, with soft exclusion.
     Unlike decider selection, unknown quota permits PUSH by default:
-    dispatch failures already have a separate rate_limit recovery path.
-    """
+    dispatch failures already have a separate rate_limit recovery path."""
     reasons = []
     eligible = {}
     effective_quotas = dict(quotas)

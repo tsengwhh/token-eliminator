@@ -1,17 +1,7 @@
 #!/usr/bin/env python3
 #: role: internal
 """Resolve QUEUE.md merge-conflict hunks that contain only table rows
-(`session-workflow/issues/243`).
-
-Usage: queue_merge.py <QUEUE.md> <repo>
-
-Every `<<<<<<<` / `=======` / `>>>>>>>` hunk is replaced by the union of the
-rows on both sides: ours first, then theirs-only rows. Rows are keyed by the
-first `` `.../issues/NN-....md` `` path. When both sides list the same ticket,
-the row whose status column equals line 1 `Status:` of that ticket in <repo>
-wins; if neither matches, ours wins. A hunk with any non-table line is not
-touched: exit 1 and the file stays byte-identical. Exit 0 on success.
-"""
+(`session-workflow/issues/243`)."""
 from __future__ import annotations
 
 import re
@@ -64,10 +54,6 @@ def _union(ours: list[str], theirs: list[str], repo: Path) -> list[str] | None:
         want = _ticket_status(repo, key)
         if want is not None and _row_status(out[i]) != want and _row_status(row) == want:
             out[i] = row
-    # A union cannot express "one side deleted this row" -- closing a ticket
-    # removes its row and moves it to the archive. Closed tickets never belong
-    # in QUEUE.md, so drop them (issues/243, decider fix after 243's own
-    # integration resurrected 242's row).
     return [row for row in out
             if (key := _row_key(row)) is None or _ticket_status(repo, key) not in CLOSED]
 

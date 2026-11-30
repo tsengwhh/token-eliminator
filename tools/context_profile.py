@@ -1,39 +1,6 @@
 #!/usr/bin/env python3
 #: role: cli
-"""Print a decider session's context-cost breakdown from one transcript.
-
-`session-workflow/issues/221`: a real turn's cost is dominated by the fixed
-prefix (`cache_read` + `cache_creation` on the first turn) multiplied by the
-number of turns, not by tool I/O -- measured on six decider transcripts
-(75-148k token/turn prefix vs. 40-137k *characters* of `tool_result` text
-across the whole session, i.e. roughly 10-35k token). The first half of that
-measurement (turn counting and token totals) already had a tool
-(`record_decider.py`'s `sum_usage`); the second half (`tool_result` chars
-grouped by tool name) was hand-written Python. This is that second half,
-made reusable and combined with the first.
-
-## Dedupe
-
-Claude Code's transcript writes one line per *streamed content block*, and
-every block of the same assistant message repeats the same `message.id`
-carrying a byte-identical `usage` dict (see `record_decider.py`'s own
-docstring for the measurement backing that). `turns` and every aggregate
-token total below come from `record_decider.sum_usage`, imported rather than
-reimplemented, so this file never drifts from that dedupe rule. Per-turn
-first/last values (not available from a plain sum) are read by iterating the
-transcript directly, applying the identical rule: a repeated `message.id` is
-the same turn, and a missing id is never treated as a duplicate of anything.
-
-## What this deliberately does not do
-
-* No USD. `record_decider.py` already prices tokens; this counts tokens and
-  characters only.
-* No directory scan. This takes one transcript path; iterating a project
-  directory is the caller's `for` loop.
-* No routing, no second model, no hook. This is a read-only measurement.
-
-Read-only. Never writes anything.
-"""
+"""Print a decider session's context-cost breakdown from one transcript."""
 from __future__ import annotations
 
 # Tool import bootstrap: independent of cwd and migration depth.
@@ -74,14 +41,7 @@ def _iter_docs(path: Path):
 
 def per_turn_cache_usage(path: Path) -> list[tuple[int, int]]:
     """`(cache_read_input_tokens, cache_creation_input_tokens)` for every
-    unique assistant turn, in first-seen order.
-
-    Reimplemented rather than derived from `sum_usage` because `sum_usage`
-    only returns an aggregate -- but it applies the exact same dedupe rule
-    `sum_usage` documents (a repeated `message.id` is the same turn; a
-    missing id is never a duplicate of anything), so the length of the
-    returned list matches `sum_usage(path)['turns']`.
-    """
+    unique assistant turn, in first-seen order."""
     seen_ids: set[str] = set()
     turns: list[tuple[int, int]] = []
     for doc in _iter_docs(path):
@@ -102,13 +62,7 @@ def per_turn_cache_usage(path: Path) -> list[tuple[int, int]]:
 
 
 def build_tool_use_index(path: Path) -> dict[str, tuple[str, str | None]]:
-    """`tool_use_id -> (tool name, Bash command's first whitespace token)`.
-
-    A `tool_result` block only carries `tool_use_id`, not the tool's name --
-    the name lives on the matching `tool_use` block, keyed by its own `id`.
-    The Bash first token (e.g. `ls`, `git`, `cd`) is captured here too, so
-    the per-tool pass below does not need to walk the transcript twice.
-    """
+    """`tool_use_id -> (tool name, Bash command's first whitespace token)`."""
     index: dict[str, tuple[str, str | None]] = {}
     for doc in _iter_docs(path):
         msg = doc.get('message')
@@ -134,9 +88,7 @@ def build_tool_use_index(path: Path) -> dict[str, tuple[str, str | None]]:
 def _result_text_chars(content) -> int:
     """A `tool_result` block's `content` is a string in the common case
     (checked against real transcripts, `session-workflow/issues/221`), or a
-    list of content blocks in others -- counts visible text either way; a
-    non-text block or an unrecognised shape contributes 0 rather than
-    guessing."""
+    list of content blocks in others -- counts visible text either way; a"""
     if isinstance(content, str):
         return len(content)
     if isinstance(content, list):
@@ -150,10 +102,7 @@ def _result_text_chars(content) -> int:
 
 def tool_result_chars(path: Path, tool_index: dict[str, tuple[str, str | None]]) -> tuple[Counter, Counter]:
     """`(chars per tool name, chars per Bash first token)`, both built from
-    every `tool_result` block, mapped back to its tool via `tool_use_id`.
-    A `tool_use_id` this session never issued a matching `tool_use` for
-    (truncated transcript, or a fixture that only builds one side) is
-    counted under `'unknown'` rather than dropped."""
+    every `tool_result` block, mapped back to its tool via `tool_use_id`."""
     by_tool: Counter = Counter()
     by_bash_token: Counter = Counter()
     for doc in _iter_docs(path):
@@ -176,8 +125,7 @@ def tool_result_chars(path: Path, tool_index: dict[str, tuple[str, str | None]])
 def text_chars_by_role(path: Path) -> dict[str, int]:
     """Visible text characters for `assistant` and `user` messages (`type ==
     'text'` content blocks, or a plain string `content`). Does not count
-    `thinking` blocks or `tool_use`/`tool_result` blocks -- those are
-    counted elsewhere."""
+    `thinking` blocks or `tool_use`/`tool_result` blocks -- those are"""
     totals = {'assistant': 0, 'user': 0}
     for doc in _iter_docs(path):
         msg = doc.get('message')
@@ -291,16 +239,7 @@ def format_report(p: dict) -> str:
 def summary_line(path: Path) -> str | None:
     """One tab-separated `key=value` line for `legs.tsv` (`issues/222`):
     `prefix_first_turn`, `ctx_last_turn`, `cache_read_per_turn`,
-    `tool_result_tokens_est`, `prefix_x_turns`, in that fixed order.
-
-    `None` when the transcript has no usable `message.usage` at all (an
-    unreadable or truncated transcript, or a fixture with none) -- the
-    caller's job is to print nothing and exit non-zero, not this
-    function's, so it stays a pure query.
-
-    Reuses `profile()` rather than recomputing anything: every number here
-    is already one of `profile()`'s fields, or a one-line derivation of it.
-    """
+    `tool_result_tokens_est`, `prefix_x_turns`, in that fixed order."""
     totals = record_decider.sum_usage(path)
     if totals['turns'] == 0:
         return None

@@ -15,9 +15,6 @@ import os
 from repo_scope import repo_scope_id
 
 
-#: Where `push_one.sh` keeps its per-run state. Read from the same environment it
-#: writes from, so a test can point both at a `tmp_path` without either side
-#: knowing (`session-workflow/issues/79`).
 def push_state_dir(repo: Path) -> Path:
     override = os.environ.get('CLAUDE_PUSH_STATE_DIR')
     if override:

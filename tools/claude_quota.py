@@ -12,8 +12,6 @@ import subprocess
 def fetch_quota() -> dict:
     command = [os.environ.get('CLAUDE_BIN', 'claude'), '-p', '/usage', '--output-format', 'json',
                '--no-session-persistence']
-    # `claude -p` waits for stdin to close; a caller started from a terminal would
-    # hand it the tty and every query would time out.
     result = subprocess.run(command, capture_output=True, text=True, timeout=30,
                             stdin=subprocess.DEVNULL)
     if result.returncode != 0:

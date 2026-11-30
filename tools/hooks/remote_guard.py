@@ -1,14 +1,7 @@
 #!/usr/bin/env python3
 #: role: hook, lib
 """Deny a remote-chat turn's writes outside `.scratch/` and `docs/`, and the
-commands that would land or dispatch from inside the turn (`issues/488`).
-
-Only called by `remote_guard.sh` when `SESSION_ROLE=remote`. Paths resolve against
-the toplevel of the hook's cwd (the remote-chat worktree), not the main tree.
-Bash matching is a substring list, not a parser: a nested shell or an expanded
-command is not seen; `land.sh` still refuses out-of-whitelist paths at landing.
-Fails open on any parse error.
-"""
+commands that would land or dispatch from inside the turn (`issues/488`)."""
 
 from __future__ import annotations
 

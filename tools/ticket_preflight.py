@@ -1,18 +1,7 @@
 #!/usr/bin/env python3
 #: usage: ./.protocol/tools/ticket_preflight.py <票檔>
 #: role: cli
-"""List the guards a ticket's declared changes will meet (issues/298).
-
-Read-only and manual: paths in Touches are relative to this tool's repo,
-with existing paths treated as modifications and absent paths as additions.
-Related tests use the integration selector's literal matching rules. This
-predicts which files run, not which assertions a change might break.
-
-New tools need their #: usage: string in CLAUDE.md and an entry in the tools
-index. A filename mentioned in any '明確不要做的' section conflicts with that
-requirement; this is a literal check, not an interpretation of the prose.
-Exit 1 for conflicts, 0 otherwise, 2 for invalid invocation or unreadable input.
-"""
+"""List the guards a ticket's declared changes will meet (issues/298)."""
 from __future__ import annotations
 
 # Tool import bootstrap: independent of cwd and migration depth.

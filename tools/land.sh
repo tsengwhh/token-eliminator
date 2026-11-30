@@ -2,19 +2,6 @@
 source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
 #: usage: ./.protocol/tools/land.sh <worktree> [--claims <檔>] [--snapshot <檔>]
 #: role: cli
-# tools/land.sh -- 文件類改動從 worktree 落地到 master（`session-workflow/issues/493`）。
-#
-# 不變式：(i) 一次只有一個在落地；(ii) 只含文件類路徑；(iii) 改到的票都在
-# --claims 內；(iv) --snapshot 記下的票頭落地當下仍然一樣；(v) 新票的
-# `Red:`／`Origin:` 在 master 上沒有重複。任一條不成立就中止，不改 master；
-# 失敗時一律保留 worktree 與分支，不還原、不 --force。
-#
-# exit 0 落地  2 用法  3 主樹 ff 失敗（可重試）  4 rebase 衝突
-#      5 路徑不在白名單  6 改到未認領的票  7 票頭已被改  8 `Red:`／`Origin:` 重複
-#      9 check_queue 失敗  10 worktree 不乾淨／不是具名 branch
-#
-# 不跑測試：與直接在主樹 commit 相同，由 trunk_verify.sh 合併後驗。
-# `LAND_CHECK_QUEUE`：覆寫 check_queue 的指令（測試用的 fixture 沒有 QUEUE.md）。
 set -uo pipefail
 
 TOOLS_DIR="$PROTOCOL_CORE_ROOT/tools"
@@ -49,14 +36,12 @@ if [ -n "$(git -C "$WT" status --porcelain)" ]; then
     die "工作區沒 commit 乾淨，先處理再落地" 10
 fi
 
-# (i) 和 integrate.sh 同一把鎖，等到輪到為止。
 QLOCK="$(bash -c 'source "$1/lib/repo_lock_scope.sh"; integration_queue_lock "$2"' _ "$TOOLS_DIR" "$REPO")"
 mkdir -p "$(dirname "$QLOCK")" && exec 9>"$QLOCK" || die "取不到整合佇列鎖：$QLOCK"
 flock -x -w "${LAND_QUEUE_WAIT:-1800}" 9 || die "排隊逾時" 3
 
 TRUNK="$(git -C "$REPO" rev-parse --abbrev-ref HEAD)"
 
-# (iv) 票頭快照：master 上那張票前 3 行的 sha1 要跟呼叫端記的一樣。
 if [ -n "$SNAPSHOT" ]; then
     while IFS=$'\t' read -r path sum; do
         [ -n "$path" ] || continue
@@ -68,7 +53,6 @@ fi
 CHANGED="$(git -C "$WT" diff --name-status --no-renames "$TRUNK"...HEAD)"
 [ -n "$CHANGED" ] || die "沒有東西可以落地：$BRANCH 相對 $TRUNK 沒有改動" 2
 
-# (ii) 路徑白名單
 BAD=''
 while IFS=$'\t' read -r st path; do
     case "$path" in
@@ -79,7 +63,6 @@ while IFS=$'\t' read -r st path; do
 done <<< "$CHANGED"
 [ -z "$BAD" ] || { printf '%s' "$BAD" >&2; die "有不在白名單的路徑，請改走 integrate.sh" 5; }
 
-# (iii) 認領範圍、(v) 新票唯一鍵
 while IFS=$'\t' read -r st path; do
     case "$path" in .scratch/*/issues/*.md) ;; *) continue ;; esac
     if [ "$st" != A ]; then
@@ -100,7 +83,6 @@ while IFS=$'\t' read -r st path; do
     done
 done <<< "$CHANGED"
 
-# 衝突 → abort 並列出衝突檔
 if ! git -C "$WT" rebase "$TRUNK" >/dev/null 2>&1; then
     git -C "$WT" diff --name-only --diff-filter=U >&2
     git -C "$WT" rebase --abort >/dev/null 2>&1

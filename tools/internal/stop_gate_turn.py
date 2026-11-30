@@ -1,12 +1,6 @@
 #!/usr/bin/env python3
 #: role: internal
-"""Track which tickets this session has already reported in this turn.
-
-The Stop payload tells us whether this is a continuation, but it does not give
-us a stable cross-client turn identifier.  The session pid is the shared
-identity derived by ``roster.py``; the state is deliberately kept in the
-watcher's runtime directory rather than in the repository.
-"""
+"""Track which tickets this session has already reported in this turn."""
 from __future__ import annotations
 
 # Tool import bootstrap: independent of cwd and migration depth.

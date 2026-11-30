@@ -2,51 +2,8 @@
 source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
 #: usage: ./.protocol/tools/needs_reverify.sh <worktree>
 #: role: cli
-# Answer one boolean: does losing the master race actually cost you a rerun of
-# `make verify`?
-#
-# `session-workflow/issues/62`. The rule has lived in `CLAUDE.md` since
-# 2026-08-09 and it is a procedure you hand-copy, carrying three traps that each
-# cost a ticket to learn:
-#
-#   1. three dots, not two (`issues/38`) -- two dots blames the branch for its own
-#      commits, so the rule answered "rerun" for every code change ever made and
-#      never once managed to say "no rerun" before the dots were fixed;
-#   2. `$MASTER` pinned to a SHA, and the follow-up merge using that same SHA
-#      (`readiness-signals/issues/14`) -- otherwise master is read twice and can
-#      move in between, and `--ff-only` still succeeds while its loud failure has
-#      quietly stopped meaning anything;
-#   3. the exemption list is named, not prefixed (`issues/37`) -- `README.md`
-#      looks like the other root `.md` files but three tests read its contents.
-#
-# Why it is worth a tool: on 2026-08-10 nearly every commit landing on master is
-# `.scratch/` or `docs/`, so the answer is almost always "no rerun needed", and
-# every needless rerun is 4m09s. `CLAUDE.md` also says, of itself, that rules are
-# the weakest form of enforcement.
-#
-# Bash rather than Python, deliberately: it replaces a bash snippet, so the
-# exemption pattern below can be compared *verbatim* with the one in `CLAUDE.md`
-# (`tests/test_needs_reverify.py`) instead of parsed into a list and compared
-# semantically. There is no domain logic here to justify anything larger.
-#
-# What it deliberately does NOT do:
-#   - it never runs git for effect. It answers and prints what to type next. A
-#     tool that merged for you would behave unpredictably exactly when you lost
-#     the race, and `--ff-only`'s loud failure is the thing worth protecting.
-#   - it does not judge whether a given change "affects me". `CLAUDE.md`: "這不是
-#     判斷，是布林值——一旦允許判斷，第一次判斷錯會是靜默的".
-#   - it does not check that your last `make verify` actually ran on the
-#     worktree's current HEAD. It cannot know that; `tools/internal/verify_head_guard.sh`
-#     is what answers that question, and guessing here would block legitimate
-#     runs (the `issues/52` ruling).
 set -uo pipefail
 
-# The exemption list, verbatim from `CLAUDE.md`. Adding an entry is a fresh
-# ruling, not a maintenance edit: the drift is silent in the dangerous direction
-# (one extra exemption means a rerun that was needed and did not happen).
-# `tests/` and `tools/` are deliberately absent -- a test change changes what
-# `make verify` decides, which is precisely the case that needs a rerun. So is
-# `README.md`, which three tests read.
 EXEMPT_PATTERN="$(cat <<'PATTERN'
 grep -vE '^(\.scratch/|docs/|CLAUDE\.md$|COACH\.md$|CONTEXT\.md$|FITTER\.md$|TRAINING_STATE\.md$)'
 PATTERN
@@ -54,9 +11,6 @@ PATTERN
 EXEMPT_REGEX="${EXEMPT_PATTERN#grep -vE \'}"
 EXEMPT_REGEX="${EXEMPT_REGEX%\'}"
 
-# `issues/95`: a present broken config is not the same thing as no config. This
-# consumer's answer is an exit code, so make the error non-zero instead of
-# turning it into the default silently.
 if ! CONFIGURED_EXEMPT="$(python3 "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_config.py" exemption-regex)"; then
     printf '%s\n' 'protocol 設定檔無法讀取；不能判斷是否需要重跑。' >&2
     exit 2
@@ -104,11 +58,6 @@ die() {
 SELF="$PROTOCOL_CORE_ROOT/tools/$(basename "${BASH_SOURCE[0]}")"
 REPO_ROOT="$PROTOCOL_REPO_ROOT"
 
-# `--do-integrate` is this script re-entering itself under the verify lock
-# (`issues/77`). It carries the four values the git half needs, so the boolean is
-# **not** recomputed -- recomputing it would read master a second time, and
-# reading master twice is exactly the bug `readiness-signals/issues/14` pinned
-# down. Not a public flag: `--help` does not list it and nothing else calls it.
 _DO_ONLY=
 if [ "${1:-}" = '--do-integrate' ]; then
     [ "$#" -eq 5 ] || { printf '%s\n' '--do-integrate 要四個值（內部用）' >&2; exit 2; }
@@ -116,7 +65,6 @@ if [ "${1:-}" = '--do-integrate' ]; then
     WT="$2"; BRANCH="$3"; MASTER="$4"; REPO="$5"
 fi
 
-# --- parse ------------------------------------------------------------------
 MODE=tree
 TARGET=.
 PAIR_BASE=
@@ -131,8 +79,6 @@ case "${1:-}" in
         exit 0
         ;;
     --exempt-regex)
-        # Read-only: the regex this script actually applies (configured one, or
-        # the built-in), so `integrate.sh` does not keep a second list (issues/285).
         printf '%s\n' "$EXEMPT_REGEX"
         exit 0
         ;;
@@ -168,7 +114,6 @@ case "${1:-}" in
         ;;
 esac
 
-# --- resolve the two commits ------------------------------------------------
 if [ "$MODE" = pair ]; then
     REPO="$PAIR_REPO"
     git -C "$REPO" rev-parse --git-dir >/dev/null 2>&1 || die "不是 git repo：$REPO"
@@ -179,17 +124,9 @@ if [ "$MODE" = pair ]; then
     BRANCH=
 else
     [ -d "$TARGET" ] || die "路徑不存在：$TARGET"
-    # Absolute, because the commands printed below are meant to be copied and
-    # `CLAUDE.md` requires `git -C <absolute path>` for exactly this sequence
-    # (`session-workflow/issues/21` and `issues/35`: one round ran
-    # `merge --ff-only <branch>` from inside the worktree, so the branch merged
-    # itself and reported `Already up to date.` -- the second way that message is
-    # produced). A tool that prints `git -C .` hands you that failure.
     WT="$(cd "$TARGET" && pwd -P)" || die "進不去這個路徑：$TARGET"
     git -C "$WT" rev-parse --git-dir >/dev/null 2>&1 || die "不是 git worktree：$WT"
 
-    # The main tree is the one holding the shared object store, which is where
-    # master lives -- and using it means this works from either tree.
     COMMON="$(git -C "$WT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
     [ -n "$COMMON" ] || die "問不出主樹的位置：$WT"
     REPO="$(dirname "$COMMON")"
@@ -202,21 +139,9 @@ else
     [ "$BRANCH" != HEAD ] || BRANCH=
 fi
 
-# --- the boolean ------------------------------------------------------------
-# Three dots. `git diff A...B` is `git diff $(git merge-base A B) B` -- only
-# master's side. Two dots compares the endpoints, which hands back every file the
-# branch itself touched. Changing this to `..` turns
-# `test_three_dots_not_two_dots` red, and that test is the whole value here.
 CHANGED="$(git -c core.quotepath=off -C "$REPO" diff --name-only "${BASE}...${MASTER}" 2>/dev/null)" \
     || die "算不出 diff：${BASE}...${MASTER}"
 
-# `.scratch/` remains exempt except for the files whose contents are read by a
-# test. POSIX ERE cannot express a general negative exact-name exception, so
-# add those named exceptions back after applying the shared prefix list.
-# `QUEUE.md` joined `QUEUE-archive.md` here in `session-workflow/issues/197`:
-# `tests/test_cross_session_decisions_split.py` reads it, so a change to it can
-# invalidate an already-passed `make verify` the same way `QUEUE-archive.md`'s
-# reader can.
 BLOCKING="$(
     {
         printf '%s\n' "$CHANGED" | grep -vE "$EXEMPT_REGEX" | grep -v '^$' || true
@@ -224,7 +149,6 @@ BLOCKING="$(
     } | sort -u
 )"
 
-# --- report -----------------------------------------------------------------
 printf 'BASE   %s\n' "$BASE"
 printf 'MASTER %s\n' "$MASTER"
 
@@ -234,9 +158,6 @@ if [ -n "$BLOCKING" ]; then
     printf '%s\n' "$BLOCKING" | sed 's/^/  /'
     printf '照舊：git -C %s merge %s && make verify（文字不衝突 ≠ 語意不衝突）\n' \
         "${WT:-<wt>}" "$MASTER"
-    # `--integrate` deliberately changes nothing here: the boolean is still the
-    # boolean, and this flag only removes the typing between the answer and the
-    # merge -- never the verification.
     exit 1
 fi
 
@@ -253,11 +174,6 @@ else
     printf '  接著跑：git -C <wt> merge %s，再從主樹 --ff-only 你的 branch\n' "$MASTER"
 fi
 printf '  （merge 的是印出來這個 SHA，不是 `merge master`——readiness-signals/issues/14）\n'
-# The one way this answer misleads, printed where the answer is read rather than
-# in --help. It measures master's side only; if BASE is not the commit your last
-# `make verify` actually ran on -- because you committed something after it --
-# then "no rerun" is answering a question you did not ask, and it fails silently.
-# Hit while using this tool on its own branch.
 printf '  前提：BASE 就是你上次 make verify 跑過的那個 commit。之後又 commit 過就不是。\n'
 
 fi
@@ -265,37 +181,11 @@ fi
 
 [ "$INTEGRATE" = 1 ] || exit 0
 
-# The merge and the `--ff-only` run holding the verify lock, so the next session
-# starts its verify on a master nobody is about to move (`issues/77`). The whole
-# point of that ticket is that a lock around verify alone puts the rerun chain
-# straight back: A releases, B starts verifying, *then* A merges.
-#
-# Re-entering this script is how the lock gets held across both git commands --
-# `verify_lock.sh` holds it for one command, and that command is "the rest of
-# this file". The alternative was a second copy of the waiting logic here, and a
-# second implementation of a lock is how two tools start disagreeing about who
-# holds it.
 if [ -z "${CLAUDE_VERIFY_LOCK_HELD:-}" ]; then
     exec bash "$PROTOCOL_CORE_ROOT/tools/internal/verify_lock.sh" \
         bash "$SELF" --do-integrate "$WT" "$BRANCH" "$MASTER" "$REPO"
 fi
 
-# --- `--integrate`: do the two commands, in one run --------------------------
-#
-# Decision 二 (decider, 2026-08-10 22:20) withdrew "the tool must not merge".
-# Measured during this ticket's own integration: seven `--ff-only` attempts lost,
-# and the window they were lost in was the 30-60s between a human reading the
-# answer and typing the next command. A tool that only answers leaves that window
-# where it was.
-#
-# Two things are kept from the original ruling, and they are what made it right:
-#
-#   * git's exit code passes through untouched -- no pipeline, no `&&` chain that
-#     could substitute another command's status. `--ff-only`'s loud failure is the
-#     entire safety property here.
-#   * it does not retry. Losing means printing and exiting non-zero, so a human
-#     decides. A tool that retried until it won would spin against a fast-moving
-#     master, which is the other half of the load loop `issues/61` measured.
 [ -n "$BRANCH" ] || die '--integrate 需要一個具名 branch（現在是 detached HEAD）'
 
 printf '\n--integrate：merge %s\n' "$MASTER"
@@ -317,15 +207,6 @@ if [ "$FF_STATUS" -ne 0 ]; then
     exit "$FF_STATUS"
 fi
 
-# `--ff-only` exits 0 for `Already up to date.` too, and that is not a success:
-# `CLAUDE.md` calls it a red flag, because it means the branch carries no commit
-# master lacks -- usually work that was never committed. Before this check the
-# tool printed `合併完成` directly underneath git's own warning, which answers
-# the reader's real question ("did my work land?") with a yes. The upstream
-# boolean cannot catch it: it asks what *master* did, and master did nothing.
-#
-# Comparing master's HEAD is the whole test. There is no false positive to trade
-# off -- master stays put exactly when nothing was integrated.
 if [ "$(git -C "$REPO" rev-parse HEAD)" = "$MASTER_BEFORE_FF" ]; then
     printf '\nmaster 沒有前進：`Already up to date.` 是紅旗，不是成功（CLAUDE.md）。\n' >&2
     printf '你的 branch 相對 master 沒有任何新 commit——十之八九是忘了 commit。\n' >&2

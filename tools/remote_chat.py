@@ -1,14 +1,7 @@
 #!/usr/bin/env python3
 #: usage: ./.protocol/tools/remote_chat.py --once | --watch [--interval N] [--for SECONDS]
 #: role: cli
-"""Consume the Telegram pending file in its own turns, apart from decider_loop (issues/485).
-
-The pending file has exactly one consumer: this tool. A round first settles the
-previous turn's tree (land.sh), then turns everything pending into one event and
-runs one turn in the fixed worktree `.worktrees/remote-chat`. It never looks at
-the decider lease, the inbox or trunk state. The turn writes only in its tree;
-its changes reach master through land.sh with ticket claims.
-"""
+"""Consume the Telegram pending file in its own turns, apart from decider_loop (issues/485)."""
 from __future__ import annotations
 
 # Tool import bootstrap: independent of cwd and migration depth.
@@ -145,7 +138,7 @@ def _paths(stamp: str) -> tuple[Path, Path]:
     directory = runtime_dir() / 'claims'
     directory.mkdir(parents=True, exist_ok=True)
     claims, snapshot = directory / f'{stamp}.claims', directory / f'{stamp}.snapshot'
-    claims.touch()  # land.sh dies on a --claims/--snapshot file that does not exist
+    claims.touch()
     snapshot.touch()
     return claims, snapshot
 
@@ -236,7 +229,7 @@ def run_turn(event: Path, session_id: str, mode: str) -> str:
     finally:
         if done:
             _release(claims)
-        else:  # exit 3: the retry next round must present the same claims
+        else:
             (runtime_dir() / 'leftover-stamp').write_text(stamp, encoding='utf-8')
     return output
 

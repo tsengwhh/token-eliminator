@@ -2,13 +2,6 @@
 source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
 #: usage: ./.protocol/tools/remote_revert.sh <sha>
 #: role: cli
-# Emergency remote revert tool for trunk-red recovery (`session-workflow/issues/613`).
-#
-# Only operates when trunk is red (`claude-trunk-verify-<scope>/red` exists and
-# has a non-empty first line), and only reverts a single non-merge commit in
-# `verified..master` inside a disposable worktree, landing via
-# `integrate.sh --post-merge`. Never edits code, never resolves conflicts,
-# never guesses `-m` for merge commits, never touches `verified`.
 set -uo pipefail
 
 usage() {
