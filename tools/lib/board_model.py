@@ -27,7 +27,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ticket_header import block as _header_block, field as _header_value, status as _header_status  # noqa: E402
+from ticket_header import LEG_STAGES, block as _header_block, field as _header_value, status as _header_status  # noqa: E402
 
 from push_state import push_state_dir as _push_state_dir  # noqa: E402
 import repo_scope  # noqa: E402
@@ -456,7 +456,7 @@ def decider_cost_samples() -> list[DeciderCostSample]:
         samples.append(DeciderCostSample(cost=cost))
     return samples
 
-PUSH_LEG_STAGES = ('implement', 'review', 'close', 'triage')
+PUSH_LEG_STAGES = LEG_STAGES
 
 
 def push_legs_cost_samples() -> list[PushCostSample]:

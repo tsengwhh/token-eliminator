@@ -32,27 +32,10 @@ ADDRESSES = (DECIDER,)
 
 PUSH = 'push'
 
-OWNER_VALUES = (*ADDRESSES, PUSH)
-
-STAGE_OPEN = 'open'
-STAGE_IMPLEMENT = 'implement'
-STAGE_REVIEW = 'review'
-STAGE_CLOSE = 'close'
-STAGE_PARKED = 'parked'
-STAGE_CLOSED = 'closed'
-STAGES = (STAGE_OPEN, STAGE_IMPLEMENT, STAGE_REVIEW, STAGE_CLOSE, STAGE_PARKED, STAGE_CLOSED)
-
-STATUS_TO_STAGE = {
-    'draft': STAGE_OPEN,
-    'ready-for-agent': STAGE_IMPLEMENT,
-    'needs-review': STAGE_REVIEW,
-    'needs-close': STAGE_CLOSE,
-    'needs-triage': STAGE_CLOSE,
-    'ready-for-human': STAGE_PARKED,
-    'needs-info': STAGE_PARKED,
-    'resolved': STAGE_CLOSED,
-    'wontfix': STAGE_CLOSED,
-}
+from ticket_header import (  # noqa: E402; re-export for existing callers
+    OWNERS as OWNER_VALUES, STATUSES, STAGES, STATUS_TO_STAGE,
+    STAGE_OPEN, STAGE_IMPLEMENT, STAGE_REVIEW, STAGE_CLOSE, STAGE_PARKED, STAGE_CLOSED,
+)
 
 _DECIDER_NAME_MARKERS = ('decider', '裁決')
 _VALID_ROLES = (DECIDER, IMPLEMENTER, REMOTE)

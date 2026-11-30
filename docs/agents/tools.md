@@ -92,7 +92,7 @@
 | 未結的票、在飛的執行，以及哪些票可以派卻沒人在跑 | `board.py`（含〈現在可以派〉：空位、trunk 紅、哪些 ready 的票不撞在飛的 `Touches:`） |
 | 同一份 board 資料的本機網頁版：唯讀、只聽 127.0.0.1，跑滿 `--for` 秒數就自己結束；用 VS Code 的 Simple Browser 開它印出的網址 | `board_serve.py [--port 8765] [--for 28800]` |
 | 全機一個入口：列出各 repo 的看板並轉址過去 | `board_hub.py [--port 8765] [--for 28800]` |
-| 共用票頭區塊、定位與欄位解析（lib） | `ticket_header.py` |
+| 票頭合法值、轉移表與保留原文的讀寫（lib） | `python3 ./.protocol/tools/lib/ticket_header.py set [--status S] [--owner O] [--stage G] <file>`；`get <Key>` 從 stdin 讀票、保留值的大小寫 |
 | 佇列和票檔第 1–3 行有沒有對不上 | `check_queue.py`（`--fix` 只改那三個值，敘述不動） |
 | 現在有哪些 client session 在跑 | `roster.py` |
 | 上一次驗證還算不算數（這段時間主線有沒有動過） | `needs_reverify.sh <worktree>` |

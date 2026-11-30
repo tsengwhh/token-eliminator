@@ -40,6 +40,7 @@ import board_registry  # noqa: E402
 import claude_quota  # noqa: E402
 import codex_quota  # noqa: E402
 import unmerged_work  # noqa: E402
+import quota_cache  # noqa: E402
 
 HOST = '127.0.0.1'
 PORT_ATTEMPTS = 10
@@ -59,6 +60,11 @@ def _quota_fetch_store(name: str, fetch, ttl_of) -> dict:
     except Exception as exc:
         payload = {'error': f'{type(exc).__name__}: {exc}'}
     payload['fetched_at'] = time.time()
+    if 'error' not in payload:
+        try:
+            quota_cache.store(name, payload)
+        except OSError:
+            pass
     with _quota_lock:
         _quota_cache[name] = (time.monotonic(), payload, ttl_of(payload))
     return payload
@@ -82,9 +88,18 @@ def _quota_refresh_behind(name: str, fetch, ttl_of) -> None:
 def _quota_serve(name: str, fetch, ttl_of) -> dict:
     """Serve the cached payload at once; refresh behind it when it is stale.
 
-    Only an empty cache (never queried) waits for the query, single-flight per source."""
+    Only an empty memory and disk cache waits for the query, single-flight per source."""
     with _quota_lock:
         entry = _quota_cache.get(name)
+        if entry is None:
+            ttl = CLAUDE_CLI_TTL if name == 'claude' else ttl_of({})
+            cached = quota_cache.cached(name, ttl)
+            if cached is not None:
+                age, payload = cached
+                entry = (time.monotonic() - age, payload, ttl)
+                _quota_cache[name] = entry
+                _quota_refresh_behind(name, fetch, ttl_of)
+                return payload
         if entry is not None:
             if time.monotonic() - entry[0] >= entry[2]:
                 _quota_refresh_behind(name, fetch, ttl_of)

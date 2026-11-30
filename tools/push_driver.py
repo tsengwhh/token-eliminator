@@ -126,7 +126,7 @@ def unclaimed(*, header_reader=_header, tickets=None,
         if header.get('Owner') != 'push':
             continue
         stage = header.get('Stage')
-        if stage not in ('implement', 'review'):
+        if stage not in ticket_header.DISPATCHABLE_STAGES:
             continue
         result.append((ticket, stage))
     return sorted(result)

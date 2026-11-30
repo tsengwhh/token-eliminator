@@ -161,7 +161,7 @@ esac
 
 committed_field() {  # <name> -- from master, not the working tree
     git -C "$REPO" show "master:$TICKET" 2>/dev/null |
-        sed -n "s/^$1:[[:space:]]*//p" | head -1 | tr -d '\r' | tr '[:upper:]' '[:lower:]'
+        "$PY" "$PROTOCOL_CORE_ROOT/tools/lib/ticket_header.py" get "$1" | tr '[:upper:]' '[:lower:]'
 }
 
 check_after() {
@@ -171,7 +171,7 @@ check_after() {
 check_after || exit 1
 
 ticket_agent() {  # the header's `Agent:` as the next invocation will read it
-    awk 'NR >= 4 { if ($0 ~ /^[[:space:]]*$/) exit; if ($0 ~ /^Agent:/) { sub(/^Agent:[[:space:]]*/, ""); sub(/[[:space:]]*$/, ""); print; exit } }' "$REPO/$TICKET"
+    "$PY" "$PROTOCOL_CORE_ROOT/tools/lib/ticket_header.py" get Agent < "$REPO/$TICKET"
 }
 TICKET_AGENT="$(ticket_agent)"
 AGENT_REASON='明給 --agent'
@@ -242,8 +242,7 @@ HEADER_MODEL=''
 LEVEL=''
 if [ "$AGENT" = 'claude' ] && [ -z "$MODEL" ] && { [ "$STAGE" = 'implement' ] || [ "$STAGE" = 'review' ]; }; then
     LEVEL="$(git -C "$REPO" show "master:$TICKET" 2>/dev/null \
-        | sed -n '/^[[:space:]]*$/q; s/^Level:[[:space:]]*//p' | head -1 \
-        | tr -d '\r' | sed 's/[[:space:]]*$//')"
+        | "$PY" "$PROTOCOL_CORE_ROOT/tools/lib/ticket_header.py" get Level)"
 fi
 if [ "$STAGE" = 'implement' ] && [ -z "$MODEL" ]; then
     if [ "$AGENT" = 'claude' ]; then
@@ -252,7 +251,7 @@ if [ "$STAGE" = 'implement' ] && [ -z "$MODEL" ]; then
         esac
     fi
     HEADER_MODEL="$(git -C "$REPO" show "master:$TICKET" 2>/dev/null \
-        | sed -n '/^[[:space:]]*$/q; s/^Model:[[:space:]]*//p' | head -1 | tr -d '\r')"
+        | "$PY" "$PROTOCOL_CORE_ROOT/tools/lib/ticket_header.py" get Model)"
     if [ -n "$HEADER_MODEL" ] && [ "$AGENT" = 'agy' ]; then
         case "$HEADER_MODEL" in
             gemini-*|gpt-oss-*|claude-opus-5-5-low|claude-opus-5-5-medium|claude-opus-5-5-high|claude-sonnet-5-5-low|claude-sonnet-5-5-medium|claude-sonnet-5-5-high) ;;

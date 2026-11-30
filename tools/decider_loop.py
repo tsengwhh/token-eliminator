@@ -34,6 +34,7 @@ from inbox_scan import header
 from inbox_wait import hits
 import loop_lock
 import protocol_config
+import ticket_header
 
 from repo_scope import repo_scope_id
 from session_role import _decider_holder
@@ -466,10 +467,11 @@ class Scheduler:
     def _maybe_close_on_master(self, subject: str) -> None:
         ticket_path = REPO / subject
         try:
-            lines = ticket_path.read_text(encoding='utf-8').splitlines()
+            text = ticket_path.read_text(encoding='utf-8')
+            lines = text.splitlines()
         except OSError:
             return
-        if not lines or lines[0].strip() != 'Status: needs-close':
+        if ticket_header.status(text) != 'needs-close':
             return
         if not any(line.startswith('## 關票') for line in lines):
             return
@@ -479,10 +481,10 @@ class Scheduler:
         with lock_path.open('w') as lock_handle:
             fcntl.flock(lock_handle, fcntl.LOCK_EX)
             try:
-                current = ticket_path.read_text(encoding='utf-8').splitlines()
+                current = ticket_path.read_text(encoding='utf-8')
             except OSError:
                 return
-            if not current or current[0].strip() != 'Status: needs-close':
+            if ticket_header.status(current) != 'needs-close':
                 return
             close_ticket_bin = _tool_bin('DECIDER_LOOP_CLOSE_TICKET_BIN', 'close_ticket.sh')
             res = subprocess.run([close_ticket_bin, subject], cwd=REPO, capture_output=True, text=True)
@@ -824,10 +826,10 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
             prefix, status = 'review-', 'needs-review'
         elif '| Status: needs-close |' in line:
             try:
-                first = (REPO / ticket).read_text(encoding='utf-8').splitlines()[0]
+                first = (REPO / ticket).read_text(encoding='utf-8')
             except (OSError, IndexError):
                 first = ''
-            if first.startswith('Status:') and first != 'Status: needs-close':
+            if ticket_header.status(first) not in (None, 'needs-close'):
                 print(f'關票 {ticket}：已不是 needs-close（快照過時），略過', flush=True)
                 continue
             processed.add(line)

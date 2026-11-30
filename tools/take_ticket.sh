@@ -49,13 +49,7 @@ mkdir -p "$STATE_DIR"
     if [ "$OWNER" = push ]; then
         PY="$REPO/.venv/bin/python"
         [ -x "$PY" ] || PY=python3
-        "$PY" - "$REPO/$TICKET" <<'PY'
-from pathlib import Path
-import sys
-path = Path(sys.argv[1])
-text = path.read_text()
-path.write_text(text.replace('Owner: push\n', 'Owner: decider\n', 1))
-PY
+        "$PY" "$PROTOCOL_CORE_ROOT/tools/lib/ticket_header.py" set --owner decider "$REPO/$TICKET"
         MESSAGE="$(mktemp)"
         trap 'rm -f "$MESSAGE"' EXIT
         printf 'docs(issues/%s): take for interactive fast lane\n' "$TICKET_NUM" > "$MESSAGE"

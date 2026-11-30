@@ -13,6 +13,8 @@ for _tool_slot in (_tools_dir, _tools_dir / "lib", _tools_dir / "internal"):
 # End tool import bootstrap
 
 
+from ticket_header import MERGEABLE_LEG_STAGES
+
 import re
 import shutil
 import subprocess
@@ -225,7 +227,7 @@ def ticket_stage_slug(ticket: str, stage: str) -> str:
     return f'{ticket}-{stage}'.replace('/', '-').replace('.', '-')
 
 
-_LEG_STAGES = ('implement', 'review', 'close')
+_LEG_STAGES = MERGEABLE_LEG_STAGES
 
 
 def branch_slug(branch: str) -> str | None:

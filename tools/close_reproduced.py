@@ -27,6 +27,7 @@ import sys
 import tempfile
 
 from protocol_roots import repo_root  # noqa: E402
+import ticket_header
 import touches  # noqa: E402
 REPO = repo_root()
 
@@ -79,7 +80,7 @@ def backslash_escape_in_double_quotes(command: str) -> str:
 
 
 def review_commands(text: str) -> list[tuple[str, list[str]]]:
-    if not text.splitlines() or text.splitlines()[0] != 'Status: needs-close':
+    if ticket_header.status(text) != 'needs-close':
         raise Refused('票的 Status 必須是 needs-close。')
     undecided = list(re.finditer(r'^ {0,3}#{1,6}[ \t]+.*只列不裁', text, re.MULTILINE))
     if undecided and not re.search(r'^ {0,3}#{1,6}[ \t]+(?:Decision|裁決)', text[undecided[-1].end():], re.MULTILINE):

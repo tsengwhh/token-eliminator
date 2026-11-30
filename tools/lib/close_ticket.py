@@ -17,6 +17,8 @@ import argparse
 import os
 import re
 import subprocess
+import tempfile
+from typing import NamedTuple
 import sys
 from datetime import date
 from pathlib import Path
@@ -24,7 +26,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from check_queue import CLOSED, ROW, ticket_status  # noqa: E402
-from session_role import STAGE_CLOSED  # noqa: E402
+from ticket_header import STAGE_CLOSED, set_header  # noqa: E402
 from unmerged_work import (  # noqa: E402
     commits_for_ticket,
     format_report,
@@ -160,10 +162,15 @@ def append_close_notes(lines: list[str], notes: list[str]) -> list[str]:
     return tail + ['', CLOSE_NOTES_HEADING, ''] + notes
 
 
-def close(spec: str, *, commit: str | None = None, wontfix: bool = False,
+class ClosePlan(NamedTuple):
+    writes: tuple[tuple[Path, str], ...]
+    result: dict
+
+
+def plan(spec: str, *, commit: str | None = None, wontfix: bool = False,
           repo: Path = REPO, today: str | None = None,
-          branch_dropped: dict[str, str] | None = None) -> dict:
-    """Do the three edits, or raise `Refused` having written nothing."""
+          branch_dropped: dict[str, str] | None = None) -> ClosePlan:
+    """Compute all three edits and refusals without writing any files."""
     ticket = resolve_ticket(spec, repo)
     queue_path = repo / '.scratch' / 'QUEUE.md'
     archive_path = repo / '.scratch' / 'QUEUE-archive.md'
@@ -225,38 +232,64 @@ def close(spec: str, *, commit: str | None = None, wontfix: bool = False,
     new_queue = rewrite_queue(old_queue, relative)
     new_archive = append_archive_row(archive_path.read_text(encoding='utf-8'), row)
 
-    ticket_lines = ticket.read_text(encoding='utf-8').split('\n')
-    ticket_lines[0] = 'Status: wontfix' if wontfix else 'Status: resolved'
-    for index, line in enumerate(ticket_lines):
-        if not line.strip():
-            break
-        if line.split(':', 1)[0].strip().lower() == 'stage':
-            ticket_lines[index] = f'Stage: {STAGE_CLOSED}'
-            break
-    else:
-        raise Refused(
-            f'{ticket.name} has no `Stage:` line, so closing it would leave '
-            '`Status:` and `Stage:` disagreeing and check_queue.py red '
-            '(push-lifecycle/issues/02).'
-        )
+    ticket_lines = set_header(
+        ticket.read_text(encoding='utf-8'),
+        status='wontfix' if wontfix else 'resolved', stage=STAGE_CLOSED,
+    ).split('\n')
 
     drop_notes = [f'- `{c.branch}` 未併回：{branch_dropped[c.branch]}'
                   for c in own_branches if c.branch in branch_dropped]
     if drop_notes:
         ticket_lines = append_close_notes(ticket_lines, drop_notes)
 
-    ticket.write_text('\n'.join(ticket_lines), encoding='utf-8')
-    queue_path.write_text(new_queue, encoding='utf-8')
-    archive_path.write_text(new_archive, encoding='utf-8')
-
-    return {
+    writes = ((ticket, '\n'.join(ticket_lines)),
+              (queue_path, new_queue), (archive_path, new_archive))
+    return ClosePlan(writes, {
         'ticket': str(ticket.relative_to(repo)),
         'status': ticket_lines[0].split(':', 1)[1].strip(),
         'row': row,
         'queue_rows_left': len(queue_rows(new_queue)),
         'queue_row_removed': queue_row_removed,
         'unattributed': unattributed,
-    }
+    })
+
+
+def apply(planned: ClosePlan) -> dict:
+    """Stage every payload before replacing files; restore originals on failure."""
+    originals = {path: path.read_bytes() for path, _ in planned.writes}
+    staged: list[tuple[Path, Path]] = []
+    replaced: list[Path] = []
+    try:
+        for path, text in planned.writes:
+            with tempfile.NamedTemporaryFile(dir=path.parent, mode='w',
+                                             encoding='utf-8', delete=False) as temp:
+                staged.append((path, Path(temp.name)))
+                temp.write(text)
+            os.chmod(temp.name, path.stat().st_mode & 0o7777)
+        for path, temporary in staged:
+            os.replace(temporary, path)
+            replaced.append(path)
+    except BaseException as error:
+        for path in replaced:
+            try:
+                path.write_bytes(originals[path])
+            except OSError as rollback_error:
+                error.add_note(f'Could not restore {path}: {rollback_error}')
+        for _, temporary in staged:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError as cleanup_error:
+                error.add_note(f'Could not remove {temporary}: {cleanup_error}')
+        raise
+    return planned.result
+
+
+def close(spec: str, *, commit: str | None = None, wontfix: bool = False,
+          repo: Path = REPO, today: str | None = None,
+          branch_dropped: dict[str, str] | None = None) -> dict:
+    """Plan the three edits, then apply them with rollback on failure."""
+    return apply(plan(spec, commit=commit, wontfix=wontfix, repo=repo,
+                      today=today, branch_dropped=branch_dropped))
 
 
 ARCHIVE_GUARD = Path('tests') / 'test_queue_archive_stays_an_index.py'

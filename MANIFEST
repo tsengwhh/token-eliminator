@@ -46,6 +46,7 @@ tools/dead_tool_scan.py
 tools/deadref.py
 tools/decider_loop.py
 tools/decider_select.py
+tools/lib/quota_cache.py
 tools/decider_turn.sh
 tools/remote_chat.py
 tools/remote_chat_turn.sh
