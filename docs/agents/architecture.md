@@ -78,7 +78,9 @@ stateDiagram-v2
     needs_triage --> ready_for_human: 這是使用者的決定
     ready_for_human --> ready_for_agent: 使用者答了
     ready_for_agent --> needs_review: 做完最後一筆改動
+    ready_for_agent --> needs_triage: 實作遇規格落差
     needs_review --> needs_close: 審過通過
+    needs_review --> ready_for_agent: 審票退回實作
     needs_review --> needs_triage: Resolution 有「只列不裁」
     needs_close --> resolved: close_ticket.sh
     needs_close --> ready_for_agent: 關票前發現落差
