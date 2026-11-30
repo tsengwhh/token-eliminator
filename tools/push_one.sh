@@ -170,7 +170,10 @@ check_after() {
 }
 check_after || exit 1
 
-TICKET_AGENT="$(awk 'NR >= 4 { if ($0 ~ /^[[:space:]]*$/) exit; if ($0 ~ /^Agent:/) { sub(/^Agent:[[:space:]]*/, ""); sub(/[[:space:]]*$/, ""); print; exit } }' "$REPO/$TICKET")"
+ticket_agent() {  # the header's `Agent:` as the next invocation will read it
+    awk 'NR >= 4 { if ($0 ~ /^[[:space:]]*$/) exit; if ($0 ~ /^Agent:/) { sub(/^Agent:[[:space:]]*/, ""); sub(/[[:space:]]*$/, ""); print; exit } }' "$REPO/$TICKET"
+}
+TICKET_AGENT="$(ticket_agent)"
 AGENT_REASON='明給 --agent'
 if [ "$AGENT_GIVEN" -eq 0 ]; then
     if [ -n "$TICKET_AGENT" ]; then
@@ -1278,6 +1281,14 @@ TERMINAL_REASON=''
 record_finished "$RC" "$WALL" "$JSON_OUT" "$TERMINAL_REASON"
 rm -f "$JSON_OUT"
 printf '[push] 結束，exit=%s，牆鐘 %s 秒\n' "$RC" "$WALL" >&2
+AGENT_FAILED_EXIT=12
+case "$RC" in
+    2|3|4|5|6|9|10|11)
+        printf '[push] agent 子行程 exit %s 與 push_one 保留碼撞號，改以 exit %s 回報\n' \
+            "$RC" "$AGENT_FAILED_EXIT" >&2
+        RC=$AGENT_FAILED_EXIT
+        ;;
+esac
 
 
 committed_bounces() {
@@ -1350,10 +1361,25 @@ check_after || exit "$RC"
 
 printf '[push] 交棒：%s → 第 %s 棒\n' "$NEXT_STAGE" "$(( CHAIN_LEG + 1 ))" >&2
 NEXT_AGENT="$AGENT"
-if [ "$NEXT_STAGE" = 'review' ] && [ -z "$TICKET_AGENT" ]; then
+NEXT_TICKET_AGENT="$(ticket_agent)"
+if [ -n "$NEXT_TICKET_AGENT" ] && [ "$OVERRIDE_AGENT" -eq 0 ]; then
+    NEXT_AGENT="$NEXT_TICKET_AGENT"
+elif [ "$NEXT_STAGE" = 'review' ] && [ -z "$NEXT_TICKET_AGENT" ]; then
     if NEXT_PICK_JSON="$("$PY" "$PROTOCOL_CORE_ROOT/tools/agent_pick.py" --stage review --exclude "$AGENT" --json 2>/dev/null)"; then
         PICKED_AGENT="$("$PY" -c 'import json, sys; print(json.loads(sys.argv[1]).get("agent") or "")' "$NEXT_PICK_JSON" 2>/dev/null || true)"
         [ -n "$PICKED_AGENT" ] && NEXT_AGENT="$PICKED_AGENT"
+    fi
+fi
+if [ "$NEXT_STAGE" = 'implement' ]; then
+    FAILING="$("$PY" "$PROTOCOL_CORE_ROOT/tools/push_driver.py" --fast-fail-agent "$TICKET" 2>/dev/null || true)"
+    if [ -n "$FAILING" ] && [ "$FAILING" = "$NEXT_AGENT" ]; then
+        printf '[push] 鏈到此為止：%s 在這張票連續速敗（0 token），不再沿用，交給派工器重選。\n' \
+            "$FAILING" >&2
+        if [ "${CLAUDE_PUSH_DRIVER_CHILD:-0}" != 1 ]; then
+            exec 9>&-
+            "$PY" "$PROTOCOL_CORE_ROOT/tools/push_driver.py" --run-one || true
+        fi
+        exit "$RC"
     fi
 fi
 if [ "$NEXT_AGENT" != "$AGENT" ]; then

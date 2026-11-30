@@ -17,12 +17,13 @@ def normalize(result):
     limits = result['rateLimits']
     def window(name):
         value = limits[name]
-        used, reset = value['usedPercent'], value['resetsAt']
+        used, reset = value['usedPercent'], value.get('resetsAt')
         if (isinstance(used, bool) or not isinstance(used, (int, float))
                 or not 0 <= used <= 100 or isinstance(reset, bool)
-                or not isinstance(reset, (int, float))):
+                or not (reset is None or isinstance(reset, (int, float)))):
             raise ValueError('無效的額度視窗')
-        dt.datetime.fromtimestamp(reset)
+        if reset is not None:
+            dt.datetime.fromtimestamp(reset)
         return {'used_percent': used, 'resets_at': reset}
     return {
         'five_hour': window('primary'), 'weekly': window('secondary'),
@@ -41,7 +42,9 @@ def render(data):
     for key, label in [('five_hour', '5h'), ('weekly', '週')]:
         window = data[key]
         remaining = 100 - window['used_percent']
-        lines.append(f"  {label}  剩 {remaining:g}%（{local_time(window['resets_at'])} 重置）")
+        reset = window['resets_at']
+        when = f"{local_time(reset)} 重置" if reset is not None else '重置時間未知'
+        lines.append(f"  {label}  剩 {remaining:g}%（{when}）")
     if data['reached'] is not None:
         lines.append(f"  已到上限：{data['reached']}")
     credits = data['reset_credits']

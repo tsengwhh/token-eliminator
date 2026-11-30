@@ -24,6 +24,7 @@ import sys
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from datetime import datetime
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -148,6 +149,67 @@ def _driver_env(*, repo: Path, previous_branch: str = '') -> dict[str, str]:
     return env
 
 
+FAST_FAIL_WALL_SECONDS = 60
+
+
+def _leg_history(ticket: str, directory: Path | None = None) -> list[SimpleNamespace]:
+    """Every implement leg of `ticket` in the `.record` files; `_push_records`
+    keeps only the latest leg per ticket+stage, too little to see a streak."""
+    directory = directory if directory is not None else board_model.push_state_dir()
+    started: dict[str, SimpleNamespace] = {}
+    finished: dict[str, dict[str, str]] = {}
+    for path in directory.glob('*.record'):
+        try:
+            lines = path.read_text(encoding='utf-8', errors='replace').splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            fields = line.split('\t')
+            if len(fields) < 4 or fields[1] != ticket or fields[2] != 'implement':
+                continue
+            attrs = dict(f.split('=', 1) for f in fields[4:] if '=' in f)
+            run = attrs.get('run')
+            if not run:
+                continue
+            if fields[3] == 'finished':
+                finished[run] = attrs
+            elif fields[3] == 'started':
+                try:
+                    at = datetime.fromisoformat(fields[0]).timestamp()
+                except ValueError:
+                    at = None
+                started[run] = SimpleNamespace(run_id=run, ticket=ticket, stage='implement',
+                                               agent=attrs.get('agent', 'claude'), started_at=at)
+    legs = []
+    for run, leg in started.items():
+        done = finished.get(run, {})
+        try:
+            leg.wall = int(done['wall'])
+        except (KeyError, ValueError):
+            leg.wall = None
+        leg.reason = done.get('reason')
+        legs.append(leg)
+    return legs
+
+
+def fast_fail_agent(ticket: str, records, history=None) -> str | None:
+    """`issues/660`: the agent whose latest `max_leg_hits` implement legs on this
+    ticket all ended as 0-token `api_error` within seconds -- whatever agent it is."""
+    by_run = {getattr(r, 'run_id', None) or id(r): r for r in
+              (_leg_history(ticket) if history is None else history)}
+    for record in records.values():
+        by_run.setdefault(record.run_id or id(record), record)
+    legs = sorted((r for r in by_run.values() if r.ticket == ticket and r.stage == 'implement'),
+                  key=lambda r: r.started_at or 0, reverse=True)[:board_model.MAX_LEG_HITS]
+    if not legs or len(legs) < board_model.MAX_LEG_HITS or not legs[0].agent:
+        return None
+    agent = legs[0].agent
+    if all(r.agent == agent and r.reason == 'api_error' and r.wall is not None
+           and r.wall <= FAST_FAIL_WALL_SECONDS for r in legs):
+        return agent
+    return None
+
+
 def _agent_for(ticket: str, records: dict[str, board_model.PushRecord],
                header: dict[str, str], *, stage: str = 'implement',
                quotas: dict | None = None) -> str | None:
@@ -170,6 +232,18 @@ def _agent_for(ticket: str, records: dict[str, board_model.PushRecord],
         )
         if agent is None:
             print(f"push_driver: {ticket} 沒有可用的 agent：{'；'.join(reasons)}")
+        return agent
+    failing = fast_fail_agent(ticket, records)
+    if failing:
+        agent, reasons = agent_pick.choose(exclude=(failing,), records=list(records.values()),
+                                           quotas=quotas)
+        if agent == failing:
+            agent = None
+            reasons = [*reasons, f'{failing}：連續 {board_model.MAX_LEG_HITS} 棒 0 token 速敗']
+        if agent is None:
+            print(f"push_driver: {ticket} 沒有可用的 agent：{'；'.join(reasons)}")
+        else:
+            print(f'push_driver: {ticket} {failing} 連續速敗，不再繼承 → 改派 {agent}')
         return agent
     if matches:
         latest = max(matches, key=lambda record: record.started_at or 0)
@@ -438,9 +512,13 @@ def run_one(records: list[board_model.PushRecord],
             return 0
         if _waiting_on_after(record.ticket, header):
             continue
+        agent = _agent_for(record.ticket, {**push_records(), record.run_id: record},
+                           header, stage=record.stage)
+        if agent is None:
+            continue
         command = [
             'bash', str(CORE / 'tools' / 'push_one.sh'),
-            record.ticket, record.stage, '--agent', record.agent,
+            record.ticket, record.stage, '--agent', agent,
         ]
         env = _driver_env(repo=REPO, previous_branch=record.branch)
         completed = subprocess.run(command, cwd=REPO, env=env)
@@ -818,6 +896,7 @@ def reap(children: list[tuple[str, subprocess.Popen]],
                     4: '同階段連續撞牆達上限',
                     5: '缺少前提查證',
                     6: 'Touches 與在飛棒重疊',
+                    12: 'agent 子行程失敗（原 exit 與保留碼撞號，見 legs.tsv）',
                 }
                 reason = reasons.get(code, '')
                 print(f'push_driver: {rel} {stage} push_one.sh exit {code} {reason}'.rstrip())
@@ -833,7 +912,8 @@ def reap(children: list[tuple[str, subprocess.Popen]],
                         quota = codex_quota.fetch_quota()
                         reset = max((quota[key]['resets_at']
                                      for key in ('five_hour', 'weekly')
-                                     if quota[key]['used_percent'] >= 100), default=0)
+                                     if quota[key]['used_percent'] >= 100
+                                     and quota[key]['resets_at'] is not None), default=0)
                         if reset > time.time():
                             until = reset
                     except Exception:
@@ -1051,6 +1131,8 @@ def main() -> int:
     parser.add_argument('--list-unclaimed', action='store_true',
                          help='print routed tickets nobody is dispatching')
     parser.add_argument('--check-after', metavar='TICKET', help='exit 1 if a committed After dependency has not landed')
+    parser.add_argument('--fast-fail-agent', metavar='TICKET',
+                        help='print the agent whose recent implement legs all fast-failed (issues/660)')
     parser.add_argument('--run-one', action='store_true', help='start at most one run')
     parser.add_argument('--dispatch-ready', action='store_true',
                        help='dispatch all ready-for-agent Owner:push tickets up to capacity')
@@ -1064,6 +1146,10 @@ def main() -> int:
                        help='seconds between dispatch rounds (default 60)')
     args = parser.parse_args()
 
+    if args.fast_fail_agent:
+        records = board_model._push_records(board_model.push_state_dir())
+        print(fast_fail_agent(args.fast_fail_agent, records) or '')
+        return 0
     if args.check_after:
         waiting = _waiting_on_after(args.check_after, _header(args.check_after))
         if waiting:

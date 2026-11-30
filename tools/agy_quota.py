@@ -8,12 +8,19 @@ import subprocess
 
 
 def _parse_bucket(bucket: dict) -> dict:
-    reset = dt.datetime.fromisoformat(bucket['reset_time'].replace('Z', '+00:00'))
-    epoch = int(reset.timestamp())
-    return {
+    """issues/660: a `disabled` bucket (the 5h one once the weekly pool is out)
+    has no `reset_time`; it parses with `resets_at=None` and is marked disabled."""
+    epoch = None
+    if bucket.get('reset_time'):
+        reset = dt.datetime.fromisoformat(bucket['reset_time'].replace('Z', '+00:00'))
+        epoch = int(reset.timestamp())
+    parsed = {
         'remaining_percent': round(bucket['remaining_fraction'] * 100),
-        'resets_at': epoch if epoch > 0 else None,
+        'resets_at': epoch if epoch and epoch > 0 else None,
     }
+    if bucket.get('disabled'):
+        parsed['disabled'] = True
+    return parsed
 
 
 def pool_remaining(quota: dict, pool: str) -> float | None:
@@ -23,7 +30,8 @@ def pool_remaining(quota: dict, pool: str) -> float | None:
         if (pool == 'gemini' and gemini) or (pool == '3p' and not gemini):
             weekly = group.get('weekly') or group
             values = [bucket['remaining_percent'] for bucket in
-                      (group.get('five_hour', {}), weekly) if 'remaining_percent' in bucket]
+                      (group.get('five_hour', {}), weekly)
+                      if 'remaining_percent' in bucket and not bucket.get('disabled')]
             return min(values) if values else None
     return None
 
@@ -54,6 +62,8 @@ def fetch_quota():
     if primary is None and groups:
         primary = min(groups, key=lambda g: g['remaining_percent'])
     five_src = primary.get('five_hour') if primary else None
+    if five_src and five_src.get('disabled'):
+        five_src = None
     week_src = (primary.get('weekly') or primary) if primary else None
     return {
         'groups': groups,

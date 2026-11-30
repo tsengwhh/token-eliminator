@@ -1333,6 +1333,8 @@ def _render_markdown_parts(md_text: str) -> tuple[str, list[tuple[str, str, str]
             if k.lower() in _BADGE_KEYS:
                 if v_clean:
                     pill_cls = _classify_header_pill(k, v_clean)
+                    if k.lower() == 'priority':
+                        pill_cls += ' meta-pill-wrap'
                     badge_items.append(
                         f'<span class="meta-pill {pill_cls}">'
                         f'{escape(k, quote=True)}: {escape(v_clean, quote=True)}</span>'
@@ -1521,6 +1523,7 @@ article.md {{ background: var(--card); border: 1px solid var(--line); border-rad
   font-size: 12px; font-weight: 600; line-height: 1.5; white-space: nowrap;
   font-family: system-ui, -apple-system, "Segoe UI", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
   background: var(--pill-neutral-bg); border: 1px solid var(--pill-neutral-bd); color: var(--pill-neutral-fg); }}
+.meta-pill-wrap {{ white-space: normal; overflow-wrap: anywhere; max-width: 100%; }}
 .status-ready, .pill-green {{ background: var(--pill-green-bg); border-color: var(--pill-green-bd); color: var(--pill-green-fg); }}
 .status-closed {{ background: var(--pill-closed-bg); border-color: var(--pill-closed-bd); color: var(--pill-closed-fg); }}
 .status-review, .pill-blue {{ background: var(--pill-blue-bg); border-color: var(--pill-blue-bd); color: var(--pill-blue-fg); }}
