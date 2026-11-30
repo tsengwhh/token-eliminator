@@ -159,7 +159,7 @@ UNCOMMITTED="$(printf '%s' "$UNCOMMITTED" | sed '/^$/d')"
 [ -n "$PENDING" ] || [ -n "$MISSING" ] || [ -n "$UNCOMMITTED" ] || [ -n "$TRUNK_RED" ] || exit 0
 
 if [ "$STOP_HOOK_ACTIVE" = 1 ] && {
-    [ "$TURN_TRACKING" = 0 ] || { [ -z "$PENDING" ] && [ -z "$MISSING" ]; }
+    [ "$TURN_TRACKING" = 0 ] || [ -z "$PENDING" ]
 }; then
     exit 0
 fi
