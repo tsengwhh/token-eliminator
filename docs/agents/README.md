@@ -10,6 +10,7 @@
 | [`install.md`](install.md) | 安裝、更新，以及消費者端 session 的入口 | ✅ |
 | [`tools.md`](tools.md) | 工具索引 | ✅ |
 | [`integration.md`](integration.md) | 整合順序與合併後驗證 | ✅ |
+| [`comment-norms.md`](comment-norms.md) | 本庫註解與 docstring 的現行判準，供下游自行選用 | ✅ |
 | [`skills/`](skills/) | 各 skill 的 SKILL.md | ✅ |
 | [`checklists/`](checklists/) | 特定票按需引用的精簡檢核清單（不註冊成 Skill，避免增加啟動前綴成本） | ✅ |
 | [`issue-tracker.md`](issue-tracker.md) | 票放在哪裡、header 有哪些欄位 | ✅ |
