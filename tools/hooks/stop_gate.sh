@@ -76,10 +76,37 @@ if [ -n "$IN_FLIGHT" ]; then
 fi
 
 MISSING=""
+REGISTRY_REPO="$PROTOCOL_REPO_ROOT"
+REGISTRY_OK=1
+declare -A SERVICE_LOCKS=() SERVICE_ENABLED=() SERVICE_ALIVE=()
+if REGISTRY_TSV="$("${SERVICES_REGISTRY_BIN:-$PROTOCOL_CORE_ROOT/tools/lib/services_registry.py}" --repo "$REGISTRY_REPO" --tsv 2>/dev/null)"; then
+    ROW_PATTERN=$'^([a-z_]+)\t([^\t]+)\t([01])\t([01-])$'
+    while IFS= read -r ROW; do
+        if ! [[ "$ROW" =~ $ROW_PATTERN ]]; then REGISTRY_OK=0; break; fi
+        SERVICE="${BASH_REMATCH[1]}"
+        case " push_driver trunk_verify board_serve board_hub telegram remote_chat decider_loop import_issues inbox_wait " in
+            *" $SERVICE "*) ;; *) REGISTRY_OK=0; break ;;
+        esac
+        if [ -n "${SERVICE_ENABLED[$SERVICE]:-}" ]; then REGISTRY_OK=0; break; fi
+        SERVICE_LOCKS[$SERVICE]="${BASH_REMATCH[2]}"
+        SERVICE_ENABLED[$SERVICE]="${BASH_REMATCH[3]}"
+        SERVICE_ALIVE[$SERVICE]="${BASH_REMATCH[4]}"
+        if [ "$SERVICE" = import_issues ]; then
+            [ "${SERVICE_LOCKS[$SERVICE]}" = - ] && [ "${SERVICE_ALIVE[$SERVICE]}" = - ] || REGISTRY_OK=0
+        else
+            [ "${SERVICE_LOCKS[$SERVICE]}" != - ] && [ "${SERVICE_ALIVE[$SERVICE]}" != - ] || REGISTRY_OK=0
+        fi
+    done <<< "$REGISTRY_TSV"
+    [ "${#SERVICE_ENABLED[@]}" -eq 9 ] || REGISTRY_OK=0
+else
+    REGISTRY_OK=0
+fi
+if [ "$REGISTRY_OK" = 0 ]; then
+    echo 'services registry 讀不到，這回合不檢查背景服務' >&2
+else
 if [ -f .env.notify ] \
    && ! "$PY" "$PROTOCOL_CORE_ROOT/tools/internal/watcher_standdown.py" --is-down telegram_watch.sh >/dev/null 2>&1; then
-    TG_LOCK="${XDG_RUNTIME_DIR:-/tmp}/claude-telegram-watch.lock"
-    if [ ! -e "$TG_LOCK" ] || flock -n "$TG_LOCK" true 2>/dev/null; then
+    if [ "${SERVICE_ALIVE[telegram]}" = 0 ]; then
         MISSING="  ./.protocol/tools/services.sh start    （telegram）"$'\n'
     fi
 fi
@@ -88,11 +115,7 @@ if git rev-parse -q --verify refs/heads/verified >/dev/null 2>&1 \
    && [ "$(git rev-parse refs/heads/verified 2>/dev/null)" != "$(git rev-parse -q --verify refs/heads/master 2>/dev/null)" ] \
    && [ -f "$PROTOCOL_CORE_ROOT/tools/lib/repo_lock_scope.sh" ] \
    && ! "$PY" "$PROTOCOL_CORE_ROOT/tools/internal/watcher_standdown.py" --is-down trunk_verify.sh >/dev/null 2>&1; then
-    # shellcheck source=./repo_lock_scope.sh
-    source "$PROTOCOL_CORE_ROOT/tools/lib/repo_lock_scope.sh"
-    TV_REPO="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)")"
-    TV_LOCK="${XDG_RUNTIME_DIR:-/tmp}/claude-trunk-verify-$(repo_scope_id "$TV_REPO" 2>/dev/null)/trunk.lock"
-    if [ ! -e "$TV_LOCK" ] || flock -n "$TV_LOCK" true 2>/dev/null; then
+    if [ "${SERVICE_ALIVE[trunk_verify]}" = 0 ]; then
         MISSING="$MISSING  ./.protocol/tools/services.sh start    （trunk_verify：合併後驗證者：沒有它，全套測試沒有人跑）"$'\n'
     fi
 fi
@@ -100,7 +123,7 @@ fi
 if [ "$MY_ROLE" = "decider" ] \
    && [ -f "$PROTOCOL_CORE_ROOT/tools/push_driver.py" ] \
    && ! "$PY" "$PROTOCOL_CORE_ROOT/tools/internal/watcher_standdown.py" --is-down push_driver.py >/dev/null 2>&1; then
-    if "$PY" "$PROTOCOL_CORE_ROOT/tools/push_driver.py" --needs-watcher >/dev/null 2>&1; then
+    if "$PY" "$PROTOCOL_CORE_ROOT/tools/push_driver.py" --needs-watcher >/dev/null 2>&1 && [ "${SERVICE_ALIVE[push_driver]}" = 0 ]; then
         MISSING="$MISSING  ./.protocol/tools/services.sh start    （push_driver：自動派工器：沒有它，ready 票沒人派）"$'\n'
     fi
 fi
@@ -114,15 +137,15 @@ if [ "$MY_ROLE" = "decider" ] \
     if [ "$IW_RC" -ne 1 ]; then
         IW_FLYING=1
     elif [ -f "$PROTOCOL_CORE_ROOT/tools/push_driver.py" ]; then
-        PD_LOCK="$("$PY" -c 'import sys; sys.path.insert(0, __import__("os").environ["PROTOCOL_CORE_ROOT"] + "/tools"); import push_driver; print(push_driver.watcher_lock_path())' 2>/dev/null || true)"
-        if [ -n "$PD_LOCK" ] && [ -e "$PD_LOCK" ] && ! flock -n "$PD_LOCK" true 2>/dev/null; then
+        if [ "${SERVICE_ALIVE[push_driver]}" = 1 ]; then
             IW_FLYING=1
         fi
     fi
-    IW_LOCK="${XDG_RUNTIME_DIR:-/tmp}/claude-inbox-wait.lock"
-    if [ -n "$IW_FLYING" ] && { [ ! -e "$IW_LOCK" ] || flock -n "$IW_LOCK" true 2>/dev/null; }; then
+    if [ -n "$IW_FLYING" ] && [ "${SERVICE_ALIVE[inbox_wait]}" = 0 ]; then
         MISSING="$MISSING  ./.protocol/tools/inbox_wait.py    （收件匣喚醒：棒交回 decider 時叫醒這個 session）"$'\n'
     fi
+fi
+
 fi
 
 TRUNK_RED=""

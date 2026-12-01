@@ -63,16 +63,42 @@ source "$TOOLS/lib/repo_lock_scope.sh"
 SCOPE="$(repo_scope_id "$REPO")"
 BOARD_PORT=$((8800 + (16#${SCOPE:0:8} % 100) * 10))
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/claude-services-$SCOPE"
-RUNTIME="${XDG_RUNTIME_DIR:-/tmp}"
 DURATION="${SERVICES_FOR:-86400}"
-LOOP_LOCK="$RUNTIME/claude-decider-loop-$SCOPE/loop.lock"
-REMOTE_LOCK="$RUNTIME/claude-remote-chat-$SCOPE/loop.lock"
 if ! [[ "$DURATION" =~ ^[0-9]+$ ]] || [ "$DURATION" -le 0 ]; then
     echo 'SERVICES_FOR 必須是正整數秒數。' >&2; exit 2
 fi
 PY="$PROTOCOL_REPO_ROOT/.venv/bin/python"
 [ -x "$PY" ] || PY=python3
-PD_LOCK="$("$PY" -c 'import sys; sys.path.insert(0, sys.argv[1]); import push_driver; print(push_driver.watcher_lock_path())' "$TOOLS")"
+REGISTRY_REPO="$REPO"
+REGISTRY_OK=1
+declare -A SERVICE_LOCKS=() SERVICE_ENABLED=() SERVICE_ALIVE=()
+if REGISTRY_TSV="$("${SERVICES_REGISTRY_BIN:-$PROTOCOL_CORE_ROOT/tools/lib/services_registry.py}" --repo "$REGISTRY_REPO" --tsv 2>/dev/null)"; then
+    ROW_PATTERN=$'^([a-z_]+)\t([^\t]+)\t([01])\t([01-])$'
+    while IFS= read -r ROW; do
+        if ! [[ "$ROW" =~ $ROW_PATTERN ]]; then REGISTRY_OK=0; break; fi
+        SERVICE="${BASH_REMATCH[1]}"
+        case " push_driver trunk_verify board_serve board_hub telegram remote_chat decider_loop import_issues inbox_wait " in
+            *" $SERVICE "*) ;; *) REGISTRY_OK=0; break ;;
+        esac
+        if [ -n "${SERVICE_ENABLED[$SERVICE]:-}" ]; then REGISTRY_OK=0; break; fi
+        SERVICE_LOCKS[$SERVICE]="${BASH_REMATCH[2]}"
+        SERVICE_ENABLED[$SERVICE]="${BASH_REMATCH[3]}"
+        SERVICE_ALIVE[$SERVICE]="${BASH_REMATCH[4]}"
+        if [ "$SERVICE" = import_issues ]; then
+            [ "${SERVICE_LOCKS[$SERVICE]}" = - ] && [ "${SERVICE_ALIVE[$SERVICE]}" = - ] || REGISTRY_OK=0
+        else
+            [ "${SERVICE_LOCKS[$SERVICE]}" != - ] && [ "${SERVICE_ALIVE[$SERVICE]}" != - ] || REGISTRY_OK=0
+        fi
+    done <<< "$REGISTRY_TSV"
+    [ "${#SERVICE_ENABLED[@]}" -eq 9 ] || REGISTRY_OK=0
+else
+    REGISTRY_OK=0
+fi
+if [ "$REGISTRY_OK" = 0 ]; then
+    echo 'services registry 讀不到，無法管理背景服務' >&2
+    exit 2
+fi
+LOOP_LOCK="${SERVICE_LOCKS[decider_loop]}"
 SELECTED=()
 for NAME in "${ALL_SERVICES[@]}"; do
     if [ "$#" -eq 0 ]; then SELECTED+=("$NAME"); continue; fi
@@ -100,8 +126,9 @@ owned() {
     [ "$actual" = "$TICKS" ]
 }
 running() {
-    if [ -n "$LOCK" ] && [ -e "$LOCK" ] && ! flock -n "$LOCK" true 2>/dev/null; then
-        return 0
+    if [ -n "$LOCK" ]; then
+        [ -e "$LOCK" ] && ! flock -n "$LOCK" true 2>/dev/null
+        return $?
     fi
     owned
 }
@@ -128,32 +155,24 @@ fi
 [ "$ACTION" != start ] || [ "$#" -gt 0 ] || rm -f "$STATE/stopped"
 RESULT=0
 for NAME in "${SELECTED[@]}"; do
-    LOCK='' ENABLED=1
+    LOCK="${SERVICE_LOCKS[$NAME]}" ENABLED="${SERVICE_ENABLED[$NAME]}"
+    [ "$LOCK" != - ] || LOCK=''
     case "$NAME" in
-        push_driver) LOCK="$PD_LOCK"; CMD=("$PY" "$TOOLS/push_driver.py" --watch --for "$DURATION") ;;
+        push_driver) CMD=("$PY" "$TOOLS/push_driver.py" --watch --for "$DURATION") ;;
         trunk_verify)
-            LOCK="$RUNTIME/claude-trunk-verify-$SCOPE/trunk.lock"
-            CMD=("$TOOLS/trunk_verify.sh" --watch --for "$DURATION")
-            git rev-parse -q --verify refs/heads/verified >/dev/null || ENABLED=0 ;;
+            CMD=("$TOOLS/trunk_verify.sh" --watch --for "$DURATION") ;;
         board_serve)
-            LOCK="$RUNTIME/claude-board-serve-$SCOPE.lock"
             CMD=(flock -n "$LOCK" "$PY" "$TOOLS/board_serve.py" --port "$BOARD_PORT" --state-dir "$STATE" --for "$DURATION") ;;
         board_hub)
-            LOCK="$RUNTIME/claude-board-hub.lock"
             CMD=(flock -n "$LOCK" "$PY" "$TOOLS/board_hub.py" --port 8765 --for "$DURATION") ;;
         telegram)
-            LOCK="$RUNTIME/claude-telegram-watch.lock"
-            CMD=("$TOOLS/telegram_watch.sh" --follow)
-            [ -f "$REPO/.env.notify" ] || ENABLED=0 ;;
+            CMD=("$TOOLS/telegram_watch.sh" --follow) ;;
         remote_chat)
-            LOCK="$REMOTE_LOCK"
-            CMD=("$PY" "$TOOLS/remote_chat.py" --watch --for "$DURATION")
-            [ -f "$REPO/.env.notify" ] || ENABLED=0 ;;
+            CMD=("$PY" "$TOOLS/remote_chat.py" --watch --for "$DURATION") ;;
         import_issues)
             CMD=("$PY" "$TOOLS/import_issues.py" --watch --for "$DURATION")
-            if [ ! -f "$TOOLS/import_issues.py" ] || ! command -v gh >/dev/null 2>&1 || ! gh auth status >/dev/null 2>&1; then ENABLED=0; fi ;;
+            if ! gh auth status >/dev/null 2>&1; then ENABLED=0; fi ;;
         decider_loop)
-            LOCK="$LOOP_LOCK"
             CMD=("$PY" "$TOOLS/decider_loop.py" --watch --for "$DURATION") ;;
     esac
     case "$ACTION" in
@@ -171,7 +190,7 @@ for NAME in "${SELECTED[@]}"; do
             PID=$!
             TICKS="$(start_ticks "$PID")" || { echo "$NAME 啟動失敗"; RESULT=1; continue; }
             printf '%s\t%s\n' "$PID" "$TICKS" > "$STATE/$NAME.pid"
-            for ((i=0; i<100; i++)); do
+            for ((i=0; i<250; i++)); do
                 running && break
                 start_ticks "$PID" >/dev/null || break
                 sleep .02
@@ -185,7 +204,11 @@ for NAME in "${SELECTED[@]}"; do
                     sleep .05
                 done
             fi
-            echo "$NAME 已啟動 pid=$PID${URL:+ $URL}"
+            if ! running && start_ticks "$PID" >/dev/null; then
+                echo "$NAME 已啟動 pid=$PID（還沒拿到鎖）"
+            else
+                echo "$NAME 已啟動 pid=$PID${URL:+ $URL}"
+            fi
             if prints_url "$NAME" && [ -z "$URL" ]; then
                 echo "  網址還沒出來：./.protocol/tools/services.sh status $NAME"
             fi ;;
@@ -194,8 +217,9 @@ for NAME in "${SELECTED[@]}"; do
             [ -n "$LAST" ] || ! grep -q '^== services\.sh start ' "$STATE/$NAME.log" 2>/dev/null || LAST='（這次啟動後還沒有輸出）'
             PID='-'; owned || PID='-'
             if [ "$ENABLED" = 0 ]; then LABEL=停用
-            elif owned; then LABEL=活著
-            elif running; then LABEL='活著（不是 services.sh 起的）'; PID='-'
+            elif running; then
+                if owned; then LABEL=活著
+                else LABEL='活著（不是 services.sh 起的）'; PID='-'; fi
             else LABEL=沒在跑; RESULT=1
             fi
             URL=''
