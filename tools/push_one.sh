@@ -782,244 +782,116 @@ SETTINGS="$(cat <<'EOF'
 EOF
 )"
 
-source "$PROTOCOL_CORE_ROOT/tools/lib/codex_hooks.sh"
-
+CLAUDE_SESSION_ID=''
+RUNNER_MODEL=''
 if [ "$AGENT" = 'claude' ]; then
     CLAUDE_SESSION_ID="$("$PY" -c 'import uuid; print(uuid.uuid4())')"
-    CMD=(claude -p --session-id "$CLAUDE_SESSION_ID"
-         --max-budget-usd "$BUDGET"
-         --permission-mode bypassPermissions
-         --settings "$SETTINGS"
-         --output-format json
-         --tools "${CLAUDE_PUSH_TOOLS:-Bash,Read,Edit,Write,Grep,Glob}"
-         --strict-mcp-config --mcp-config '{"mcpServers":{}}'
-         --model "$EFFECTIVE_MODEL")
+    RUNNER_MODEL="$EFFECTIVE_MODEL"
 elif [ "$AGENT" = 'agy' ]; then
-    CMD=("${AGY_BIN:-agy}" --dangerously-skip-permissions --output-format json
-         --model "$AGY_MODEL")
-    [ -n "$EFFORT" ] && CMD+=(--effort "$EFFORT")
+    RUNNER_MODEL="$AGY_MODEL"
 else
-    CMD=(codex exec --json
-         -C "$REPO"
-         --dangerously-bypass-approvals-and-sandbox
-         --dangerously-bypass-hook-trust --disable plugins)
-    [ -n "$CODEX_MODEL" ] && CMD+=(-m "$CODEX_MODEL")
-    [ -n "$EFFORT" ] && CMD+=(-c "model_reasoning_effort=$EFFORT")
+    RUNNER_MODEL="$CODEX_MODEL"
 fi
-
-
-write_agy_hooks_json() {
-    local dir="$REPO/.agents" file="$REPO/.agents/hooks.json" tmp adapter
-    adapter="python3 $PROTOCOL_CORE_ROOT/tools/hooks/agy_hook_adapter.py"
-    tmp="$file.tmp.$$"
-    if mkdir -p "$dir" 2>/dev/null &&
-       printf '{"protocol-guards":{"PreToolUse":[{"matcher":"run_command","hooks":[{"type":"command","command":"%s pre","timeout":15}]}],"Stop":[{"hooks":[{"type":"command","command":"%s stop","timeout":15}]}]}}\n' \
-           "$adapter" "$adapter" > "$tmp" 2>/dev/null &&
-       mv "$tmp" "$file" 2>/dev/null; then
-        local exclude
-        exclude="$(git -C "$REPO" rev-parse --git-path info/exclude 2>/dev/null)"
-        case "$exclude" in /*) ;; ?*) exclude="$REPO/$exclude" ;; esac
-        if [ -n "$exclude" ] && ! grep -qxF '.agents/' "$exclude" 2>/dev/null; then
-            mkdir -p "$(dirname "$exclude")" 2>/dev/null &&
-                printf '.agents/\n' >> "$exclude" 2>/dev/null || true
-        fi
-        printf '[push] agy 閘門：已寫入 %s（PreToolUse/Stop → agy_hook_adapter.py）\n' "$file" >&2
-        return 0
-    fi
-    rm -f "$tmp" 2>/dev/null || true
-    printf '[push] agy 閘門：無法寫入 %s，這一棒沒有閘門\n' "$file" >&2
-    return 1
-}
 
 record_started() {
     mkdir -p "$STATE_DIR" 2>/dev/null || return 0
     local tree
     tree="$(git rev-parse --show-toplevel 2>/dev/null || git -C "$REPO" rev-parse --show-toplevel 2>/dev/null || echo '?')"
-    local model=''
-    [ "$AGENT" = 'claude' ] && model="$EFFECTIVE_MODEL"
-    [ "$AGENT" = 'codex' ] && model="$CODEX_MODEL"
-    [ "$AGENT" = 'agy' ] && model="$AGY_MODEL"
     local session=''
     [ "$AGENT" = 'claude' ] && session="${CLAUDE_SESSION_ID:-}"
     printf '%s\t%s\t%s\tstarted\trun=%s\tbase=%s\tagent=%s\ttree=%s\tmodel=%s\tbranch=%s\tsession=%s\n' \
         "$(date -Is)" "$TICKET" "$STAGE" "$RUN_ID" "${BASE:0:7}" \
-        "$AGENT" "$tree" "$model" "$CLAUDE_PUSH_BRANCH" "$session" \
+        "$AGENT" "$tree" "$RUNNER_MODEL" "$CLAUDE_PUSH_BRANCH" "$session" \
         >> "$(push_run_record_path "$STATE_DIR" "$RUN_ID")" 2>/dev/null || true
 }
 
-record_finished() {  # record_finished <exit> <wall seconds> <json file> [terminal reason]
+record_finished() {  # record_finished <exit> <wall seconds> <result json line> [terminal reason]
     mkdir -p "$STATE_DIR" 2>/dev/null || return 0
-    local model_hint=''
-    [ "$AGENT" = 'claude' ] && model_hint="$EFFECTIVE_MODEL"
-    [ "$AGENT" = 'codex' ] && model_hint="$CODEX_MODEL"
-    [ "$AGENT" = 'agy' ] && model_hint="$AGY_MODEL"
-    local session_id_file
-    session_id_file="$(mktemp 2>/dev/null || printf '%s' "$STATE_DIR/.sid.$$")"
-    local fields
-    fields="$("$PY" - "$3" "$model_hint" "$session_id_file" "$AGENT" "$1" "$PROTOCOL_CORE_ROOT/tools" <<'PYEOF' 2>/dev/null || true
+    local parsed
+    parsed="$("$PY" - "$3" "$RUNNER_MODEL" "$AGENT" <<'PYEOF' 2>/dev/null || true
 import json, sys
+
+result_line, model_hint, agent = sys.argv[1:4]
 payload = {}
-try:
-    with open(sys.argv[1], encoding='utf-8', errors='replace') as handle:
-        documents = [json.loads(line) for line in handle if line.strip()]
-    if documents and isinstance(documents[-1], dict):
-        payload = documents[-1]
-    usage = next((item.get('usage') for item in reversed(documents)
-                  if isinstance(item, dict) and isinstance(item.get('usage'), dict)), None)
-    if usage:
-        payload['usage'] = usage
-except Exception:
+if result_line.startswith('RESULT '):
     try:
-        with open(sys.argv[1], encoding='utf-8', errors='replace') as handle:
-            payload = json.load(handle)
+        loaded = json.loads(result_line[len('RESULT '):])
+        if isinstance(loaded, dict):
+            payload = loaded
     except Exception:
         payload = {}
-if not isinstance(payload, dict):
-    payload = {}
-try:
-    with open(sys.argv[3], 'w', encoding='utf-8') as sid_handle:
-        sid_handle.write(str(payload.get('session_id') or ''))
-except OSError:
-    pass
-model = payload.get('model') or (sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] else '') or 'cli-default'
-usage = payload.get('usage', {})
+
+usage = payload.get('usage')
 if not isinstance(usage, dict):
     usage = {}
-output_details = usage.get('output_tokens_details', {})
-if not isinstance(output_details, dict):
-    output_details = {}
-token_fields = (
-    ('input_tokens', usage.get('input_tokens', '?')),
-    ('cached_input_tokens',
-     usage.get('cache_read_input_tokens',
-               usage.get('cached_input_tokens', usage.get('cache_read_tokens', '?')))),
-    ('cache_write_input_tokens',
-     usage.get('cache_creation_input_tokens', usage.get('cache_write_input_tokens', '?'))),
-    ('output_tokens', usage.get('output_tokens', '?')),
-    ('reasoning_output_tokens',
-     output_details.get('thinking_tokens',
-                        usage.get('reasoning_output_tokens', usage.get('thinking_tokens', '?')))),
-)
-model_usage = payload.get('modelUsage')
-model_actual = ''
-if len(sys.argv) > 4 and sys.argv[4] == 'claude' and isinstance(model_usage, dict):
-    model_actual = ','.join(str(key) for key in model_usage)
-model_usage_field = ''
-cost_value = payload.get('total_cost_usd', '?')
-if sys.argv[4] == 'codex':
-    from pathlib import Path
-    sys.path.insert(0, sys.argv[-1] + '/lib')
-    from codex_session import thread_id, rollout_model
-    session = thread_id(Path(sys.argv[1]))
-    actual = rollout_model(session) if session else None
-    if actual:
-        model_usage_field = f'{actual}:?'
-        model_actual = actual  # issues/652: the same rollout name; unknown stays empty
-    from token_prices import estimate_usd
-    fields_by_name = dict(token_fields)
-    estimate = estimate_usd(
-        actual, input_tokens=fields_by_name['input_tokens'],
-        cached_input_tokens=fields_by_name['cached_input_tokens'],
-        cache_write_input_tokens=fields_by_name['cache_write_input_tokens'],
-        output_tokens=fields_by_name['output_tokens'], input_includes_cached=True)
-    if estimate is not None:
-        cost_value = estimate
-elif sys.argv[4] == 'agy':
-    sys.path.insert(0, sys.argv[-1] + '/lib')
-    from token_prices import estimate_usd
-    fields_by_name = dict(token_fields)
-    estimate = estimate_usd(
-        model, input_tokens=fields_by_name['input_tokens'],
-        cached_input_tokens=fields_by_name['cached_input_tokens'],
-        cache_write_input_tokens=0,
-        output_tokens=fields_by_name['output_tokens'], input_includes_cached=False)
-    if estimate is not None:
-        cost_value = estimate
-if len(sys.argv) > 4 and sys.argv[4] == 'claude' and isinstance(model_usage, dict):
-    def _cost(entry):
-        value = entry.get('costUSD') if isinstance(entry, dict) else None
-        return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
-    ranked = sorted(((str(key), _cost(value)) for key, value in model_usage.items()),
-                    key=lambda pair: -(pair[1] if pair[1] is not None else -1.0))
-    model_usage_field = ','.join(f"{key}:{'?' if cost is None else cost}" for key, cost in ranked)
-import re
-try:
-    exit_code = int(sys.argv[5]) if len(sys.argv) > 5 else 0
-except ValueError:
-    exit_code = 0
-agy_error = sys.argv[4] == 'agy' and payload.get('status') == 'ERROR'
-failed = exit_code != 0 or payload.get('is_error') is True or agy_error
-error_value = payload.get('error')
-if isinstance(error_value, dict):
-    error_value = error_value.get('message')
-error_text = ' '.join(str(value or '') for value in (payload.get('result'), error_value)).lower()
-subtype = payload.get('subtype', 'unknown')
-if sys.argv[4] == 'codex' and 'subtype' not in payload and payload.get('type') == 'turn.completed' \
-        and exit_code == 0:
-    subtype = 'success'
-if sys.argv[4] == 'agy' and payload.get('status') == 'SUCCESS' and exit_code == 0:
-    subtype = 'success'
-resets_at = ''
-if payload.get('api_error_status') == 429 or (
-        failed and any(word in error_text for word in (
-            'rate_limit', 'rate limit', 'spend limit', 'usage limit', 'out of credits', 'quota exceeded'))):
-    reason = 'rate_limit'
-    found = re.search(r'resets\s+(\d{1,2}(?::\d{2})?\s*[ap]m\s*\([^)]+\))',
-                      ' '.join(str(payload.get(key) or '') for key in ('result', 'error')),
-                      re.IGNORECASE)
-    resets_at = found.group(1) if found else ''
-elif subtype != 'error_max_budget_usd' and (
-        (exit_code != 0 and usage.get('output_tokens') == 0) or payload.get('is_error') is True
-        or agy_error):
-    reason = 'api_error'
-elif subtype == 'error_max_budget_usd':
-    reason = 'budget_exhausted'
-else:
-    reason = subtype
-print('\t'.join((
+
+cost_usd = payload.get('cost_usd')
+cost_value = '?' if cost_usd is None else cost_usd
+cost_source = usage.get('cost_source') or ('cli' if agent == 'claude' else 'estimate')
+model = usage.get('model') or model_hint or 'cli-default'
+model_actual = usage.get('model_actual', '')
+model_usage = usage.get('model_usage', '')
+
+fields = '\t'.join((
     f"model={model}",
-    f"num_turns={payload.get('num_turns', '?')}",
+    f"num_turns={usage.get('num_turns', '?')}",
     f"total_cost_usd={cost_value}",
-    *[f"{key}={value}" for key, value in token_fields],
-    f"reason={reason}",
+    f"input_tokens={usage.get('input_tokens', '?')}",
+    f"cached_input_tokens={usage.get('cached_input_tokens', '?')}",
+    f"cache_write_input_tokens={usage.get('cache_write_input_tokens', '?')}",
+    f"output_tokens={usage.get('output_tokens', '?')}",
+    f"reasoning_output_tokens={usage.get('reasoning_output_tokens', '?')}",
+    f"reason={usage.get('reason', 'unknown')}",
     f"model_actual={model_actual}",
-    f"model_usage={model_usage_field}",
-    f"resets_at={resets_at}",
-)))
+    f"model_usage={model_usage}",
+    f"resets_at={usage.get('resets_at', '')}",
+))
+ctx_keys = (
+    'prefix_first_turn',
+    'ctx_last_turn',
+    'cache_read_per_turn',
+    'tool_result_tokens_est',
+    'prefix_x_turns',
+)
+ctx_fields = '\t'.join(f"{k}={usage.get(k, '?')}" for k in ctx_keys)
+ctx_reason = usage.get('ctx_reason')
+if ctx_reason is None:
+    ctx_reason = 'agent 不是 claude' if agent != 'claude' else 'payload 沒有 session_id'
+print(fields)
+print(ctx_fields)
+print(ctx_reason)
+print(model_actual)
+print(cost_source)
 PYEOF
 )"
-    local actual_model
-    actual_model="$(printf '%s' "$fields" | tr '\t' '\n' | sed -n 's/^model_actual=//p' | head -1)"
+    local fields='' ctx_fields='' ctx_reason='' actual_model='' cost_source=''
+    {
+        IFS= read -r fields
+        IFS= read -r ctx_fields
+        IFS= read -r ctx_reason
+        IFS= read -r actual_model
+        IFS= read -r cost_source
+    } <<< "$parsed"
+    if [ -z "$fields" ]; then
+        fields="$(printf 'model=%s\tnum_turns=?\ttotal_cost_usd=?\tinput_tokens=?\tcached_input_tokens=?\tcache_write_input_tokens=?\toutput_tokens=?\treasoning_output_tokens=?\treason=unknown\tmodel_actual=\tmodel_usage=\tresets_at=' "${RUNNER_MODEL:-cli-default}")"
+    fi
+    if [ -z "$ctx_fields" ]; then
+        ctx_fields="$(printf '%s\t%s\t%s\t%s\t%s' \
+            'prefix_first_turn=?' 'ctx_last_turn=?' 'cache_read_per_turn=?' \
+            'tool_result_tokens_est=?' 'prefix_x_turns=?')"
+    fi
+    if [ -n "$ctx_reason" ]; then
+        printf '[push] 這一棒沒有 context profile：%s\n' "$ctx_reason" >&2
+    fi
     if [ "$AGENT" = 'claude' ] && [ -n "$actual_model" ]; then
         case "$EFFECTIVE_MODEL" in
             claude-*) case "$actual_model" in "$EFFECTIVE_MODEL"*) ;; *) printf '[push] 要求 model=%s，實際跑的是 %s\n' "$EFFECTIVE_MODEL" "$actual_model" >&2 ;; esac ;;
             *) printf '[push] 要求 model=%s，實際跑的是 %s\n' "$EFFECTIVE_MODEL" "$actual_model" >&2 ;;
         esac
     fi
-    local session_id_from_payload=''
-    [ "$AGENT" = 'claude' ] && session_id_from_payload="$(cat "$session_id_file" 2>/dev/null)"
-    rm -f "$session_id_file" 2>/dev/null
-    local ctx_fields='' ctx_reason=''
-    if [ "$AGENT" != 'claude' ]; then
-        ctx_reason='agent 不是 claude'
-    elif [ -z "$session_id_from_payload" ]; then
-        ctx_reason='payload 沒有 session_id'
-    else
-        local transcript
-        transcript="$(compgen -G "$HOME/.claude/projects/*/$session_id_from_payload.jsonl" 2>/dev/null | head -n 1)"
-        if [ -z "$transcript" ]; then
-            ctx_reason="找不到 transcript（session_id=$session_id_from_payload）"
-        elif ! ctx_fields="$("$PY" "$PROTOCOL_CORE_ROOT/tools/context_profile.py" --summary "$transcript" 2>/dev/null)" \
-             || [ -z "$ctx_fields" ]; then
-            ctx_reason='context_profile.py --summary 沒有輸出'
-            ctx_fields=''
-        fi
-    fi
-    if [ -z "$ctx_fields" ]; then
-        ctx_fields="$(printf '%s\t%s\t%s\t%s\t%s' \
-            'prefix_first_turn=?' 'ctx_last_turn=?' 'cache_read_per_turn=?' \
-            'tool_result_tokens_est=?' 'prefix_x_turns=?')"
-        printf '[push] 這一棒沒有 context profile：%s\n' "$ctx_reason" >&2
+    if [ -z "$cost_source" ]; then
+        cost_source='estimate'
+        [ "$AGENT" != 'claude' ] || cost_source='cli'
     fi
     terminal_reason="${4:+terminal_reason=$4}"
     local verdict_field=''
@@ -1038,8 +910,6 @@ PYEOF
         verify_wait="$(awk '{ total += $1 } END { printf "%d", total + 0 }' \
             "$waitfile" 2>/dev/null)" || verify_wait=0
     fi
-    local cost_source='estimate'
-    [ "$AGENT" != 'claude' ] || cost_source='cli'
     local line
     line="$(printf '%s\t%s\t%s\tfinished\trun=%s\texit=%s\twall=%s\tverify_wait=%s\tagent=%s\t%s\t%s\t%s\t%s\tcost_source=%s' \
         "$(date -Is)" "$TICKET" "$STAGE" "$RUN_ID" "$1" "$2" "$verify_wait" "$AGENT" \
@@ -1077,18 +947,34 @@ case "$AGENT" in
     *)      AGENT_WALL_CLOCK_SECONDS="$WALL_CLOCK_TIMEOUT_SECONDS" ;;
 esac
 
+RUNNER_ARGS=(
+    run
+    --agent "$AGENT"
+    --cwd "$REPO"
+    --wall "$AGENT_WALL_CLOCK_SECONDS"
+    --no-probe
+    --soft-hooks-write
+)
+[ -n "$RUNNER_MODEL" ] && RUNNER_ARGS+=(--model "$RUNNER_MODEL")
+[ -n "$EFFORT" ] && RUNNER_ARGS+=(--effort "$EFFORT")
+if [ "$AGENT" = 'claude' ]; then
+    RUNNER_ARGS+=(
+        --session-id "$CLAUDE_SESSION_ID"
+        --budget "$BUDGET"
+        --permission-mode bypassPermissions
+        --settings "$SETTINGS"
+        --output-format json
+        --tools "${CLAUDE_PUSH_TOOLS:-Bash,Read,Edit,Write,Grep,Glob}"
+    )
+fi
+
 if [ "$DRY_RUN" = 1 ]; then
     printf '票：%s\n階段：%s\nagent：%s\n界線：%s 秒（wall clock）\n預算：%s\nbase：%s\n鎖：%s\n' \
         "$TICKET" "$STAGE" "$AGENT" "$AGENT_WALL_CLOCK_SECONDS" "$BUDGET" "$BASE" "$LOCK"
     printf '選擇理由：%s\n' "$AGENT_REASON"
     printf 'PYTEST_ADDOPTS：%s\n' "${PYTEST_ADDOPTS:-}"
-    printf '指令：%s <prompt> < /dev/null\n' "${CMD[*]}"
-    if [ "$AGENT" = 'agy' ]; then
-        printf '閘門：%s/.agents/hooks.json（真跑時現生，dry-run 不寫檔）——PreToolUse/Stop → agy_hook_adapter.py\n' "$REPO"
-    fi
-    if [ "$AGENT" = 'codex' ]; then
-        printf '閘門：%s/.codex/hooks.json（真跑時現生，dry-run 不寫檔）——PreToolUse: kill_guard.sh, pipeline_guard.sh, push_suite_guard.sh；Stop: codex_stop_dispatch.sh → push_stop_gate.sh\n' "$REPO"
-    fi
+    CLAUDE_BIN=claude CODEX_BIN=codex "$PY" "$PROTOCOL_CORE_ROOT/tools/lib/agent_runner.py" \
+        "${RUNNER_ARGS[@]}" --dry-run
     printf -- '--- 提示 ---\n%s\n--- 提示結束 ---\n' "$PROMPT"
     rm -f "$LOCK"
     exit 0
@@ -1104,28 +990,27 @@ record_started
 printf '[push] %s / %s，預算上限 $%s，base %s\n' "$TICKET" "$STAGE" "$BUDGET" "${BASE:0:7}" >&2
 STARTED=$(date +%s)
 cd "$REPO" || die "cd 不進 $REPO"
+PROMPT_FILE="$(mktemp)"
+printf '%s' "$PROMPT" > "$PROMPT_FILE"
+RUNNER_OUT="$(mktemp)"
+RUNNER_ARGS+=(--prompt-file "$PROMPT_FILE")
+JSON_OUT=''
 if [ "$AGENT" = 'codex' ]; then
-    write_codex_hooks_json
-    HOOKS_RC=$?
-    [ "$HOOKS_RC" -ne 2 ] || die '消費者追蹤的 hooks.json 缺少 codex_stop_dispatch.sh，拒跑 codex 棒'
-fi
-[ "$AGENT" = 'agy' ] && write_agy_hooks_json
-if [ "$AGENT" = codex ]; then
     JSON_OUT="$STATE_DIR/$(printf '%s' "$RUN_ID" | tr '/.' '--').jsonl"
-else
-    JSON_OUT="$(mktemp)"
+    RUNNER_ARGS+=(--output-file "$JSON_OUT")
 fi
 if [ "$AGENT" = 'agy' ]; then
-    timeout --signal=TERM --kill-after=5 "$WALL_CLOCK_TIMEOUT_SECONDS" \
-        "${CMD[@]}" "-p=$PROMPT" < /dev/null 9<&- > "$JSON_OUT"
+    CLAUDE_BIN=claude CODEX_BIN=codex "$PY" "$PROTOCOL_CORE_ROOT/tools/lib/agent_runner.py" \
+        "${RUNNER_ARGS[@]}" < /dev/null 9<&- > "$RUNNER_OUT"
+    RC=$?
 else
     if [ "$AGENT" = 'codex' ]; then
         WATCH_ACTIVITY="$JSON_OUT"
     else
         WATCH_ACTIVITY=''
     fi
-    timeout --signal=TERM --kill-after=5 "$AGENT_WALL_CLOCK_SECONDS" \
-        "${CMD[@]}" "$PROMPT" < /dev/null 9<&- > "$JSON_OUT" &
+    CLAUDE_BIN=claude CODEX_BIN=codex "$PY" "$PROTOCOL_CORE_ROOT/tools/lib/agent_runner.py" \
+        "${RUNNER_ARGS[@]}" < /dev/null 9<&- > "$RUNNER_OUT" &
     CLAUDE_PID=$!
     RUN_MARKER="$STATE_DIR/$(printf '%s' "$RUN_ID" | tr '/.' '--')"
     "$PY" - "$CLAUDE_PID" "$REPO" "${CLAUDE_SESSION_ID:-}" "$RUN_MARKER" "$TICKET" "$RUN_ID" "$PROTOCOL_CORE_ROOT/tools/notify.sh" "$WATCH_ACTIVITY" "$(push_run_record_path "$STATE_DIR" "$RUN_ID")" 9<&- <<'WATCHER' &
@@ -1230,9 +1115,7 @@ WATCHER
         kill "$WATCHER_PID" 2>/dev/null || true
     fi
     wait "$WATCHER_PID" 2>/dev/null || true
-    CLAUDE_RC=$RC
 fi
-RC=${CLAUDE_RC:-$?}
 reap_leg_processes() {
     local -A spare=()
     local p=$$ k v pp
@@ -1271,14 +1154,49 @@ reap_leg_processes() {
     return 0
 }
 reap_leg_processes
-cat "$JSON_OUT"
+rm -f "$PROMPT_FILE" ${JSON_OUT:+"$JSON_OUT"}
+RESULT_LINE=''
+if [ -s "$RUNNER_OUT" ]; then
+    RESULT_LINE="$(tail -n 1 "$RUNNER_OUT")"
+fi
+if [ "$RC" -eq 5 ] && [[ "$RESULT_LINE" != 'RESULT '* ]]; then
+    [ ! -s "$RUNNER_OUT" ] || cat -- "$RUNNER_OUT"
+    rm -f "$RUNNER_OUT"
+    exit 1
+fi
+if [[ "$RESULT_LINE" == 'RESULT '* ]]; then
+    "$PY" - "$RUNNER_OUT" <<'PYEOF'
+import json, sys
+from pathlib import Path
+
+raw = Path(sys.argv[1]).read_bytes()
+if raw.startswith(b'RESULT '):
+    body = b''
+    result_line = raw
+else:
+    idx = raw.rfind(b'\nRESULT ')
+    body = raw[:idx + 1]
+    result_line = raw[idx + 1:]
+try:
+    payload = json.loads(result_line[len(b'RESULT '):].decode('utf-8'))
+    if payload.get('stdout_padded_newline') and body.endswith(b'\n'):
+        body = body[:-1]
+except Exception:
+    pass
+if body:
+    sys.stdout.buffer.write(body)
+    sys.stdout.buffer.flush()
+PYEOF
+else
+    [ ! -s "$RUNNER_OUT" ] || cat -- "$RUNNER_OUT"
+fi
+rm -f "$RUNNER_OUT"
 WALL=$(( $(date +%s) - STARTED ))
 TERMINAL_REASON=''
 [ "$RC" -eq 124 ] && TERMINAL_REASON='wall_clock'
 [ "$AGENT" != 'agy' ] && [ -e "$RUN_MARKER.stalled" ] && TERMINAL_REASON='stalled'
 [ "$AGENT" != 'agy' ] && [ -e "$RUN_MARKER.letgo_grace" ] && TERMINAL_REASON='letgo_grace'
-record_finished "$RC" "$WALL" "$JSON_OUT" "$TERMINAL_REASON"
-rm -f "$JSON_OUT"
+record_finished "$RC" "$WALL" "$RESULT_LINE" "$TERMINAL_REASON"
 printf '[push] 結束，exit=%s，牆鐘 %s 秒\n' "$RC" "$WALL" >&2
 AGENT_FAILED_EXIT=12
 case "$RC" in

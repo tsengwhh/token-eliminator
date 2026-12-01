@@ -33,6 +33,7 @@ from push_state import push_state_dir as _push_state_dir  # noqa: E402
 import repo_scope  # noqa: E402
 import legs_tsv  # noqa: E402
 import roster  # noqa: E402
+import services_registry  # noqa: E402
 import unmerged_work  # noqa: E402
 try:
     from protocol_config import configured  # noqa: E402
@@ -633,11 +634,11 @@ def decider_in_flight(runtime: Path, repo: Path, now: float) -> list[dict]:
 
 def decider_loop_facts(*, repo: Path = REPO, runtime: Path | None = None) -> dict:
     """Probe the loop's singleton lock, using the same runtime scope as the loop."""
-    runtime = runtime or Path(os.environ.get('XDG_RUNTIME_DIR') or '/tmp')
-    lock = runtime / f'claude-decider-loop-{repo_scope.repo_scope_id(repo)}' / 'loop.lock'
+    runtime_dir = runtime or Path(os.environ.get('XDG_RUNTIME_DIR') or '/tmp')
     turns = decider_turn_samples()
-    facts = {'running': _lock_is_held(lock), 'turns': turns,
-             'in_flight': decider_in_flight(runtime, repo, time.time())}
+    facts = {'running': bool(services_registry.alive('decider_loop', repo, runtime=runtime)),
+             'turns': turns,
+             'in_flight': decider_in_flight(runtime_dir, repo, time.time())}
     if not turns and os.environ.get('DECIDER_LOOP_AGENT'):
         facts['agent'] = os.environ['DECIDER_LOOP_AGENT']
     return facts
@@ -1213,17 +1214,7 @@ def model_display(record: 'PushRecord', holders_alive: bool, *, stream: Path | N
 def _lock_is_held(lock: Path) -> bool:
     """Asks the lock, not `ps` (`session-workflow/issues/29`): a process list
     matches the very command that is asking."""
-    import fcntl
-    try:
-        with open(lock, 'a') as handle:
-            try:
-                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except OSError:
-                return True
-            fcntl.flock(handle, fcntl.LOCK_UN)
-            return False
-    except OSError:
-        return False
+    return services_registry.lock_held(lock)
 
 
 def _max_concurrent() -> int:
@@ -1609,7 +1600,7 @@ def _trunk_facts(repo: Path, *, now: float, runtime: Path | None,
     facts['master'] = git('rev-parse', 'master')
     behind = git('rev-list', '--first-parent', '--count', f'{verified}..master')
     facts['behind'] = int(behind) if behind and behind.isdigit() else None
-    facts['verifier_armed'] = _lock_is_held(lock_dir / 'trunk.lock')
+    facts['verifier_armed'] = bool(services_registry.alive('trunk_verify', repo, runtime=runtime))
     if facts['verifier_armed']:
         pid_file = lock_dir / 'trunk.pid'
         facts['verifier_pid'] = pid_file.read_text().strip() if pid_file.exists() else '?'
@@ -1803,9 +1794,7 @@ def _active_worktree_names(flying, decider_facts, trunk_facts, repo: Path,
     names = {run.run_id for run in flying if getattr(run, 'run_id', None)}
     if trunk_facts.get('running_sha'):
         names.add('trunk-verify')
-    rt = runtime or Path(os.environ.get('XDG_RUNTIME_DIR') or '/tmp')
-    remote_lock = rt / f'claude-remote-chat-{repo_scope.repo_scope_id(repo)}' / 'loop.lock'
-    if _lock_is_held(remote_lock):
+    if services_registry.alive('remote_chat', repo, runtime=runtime):
         names.add('remote-chat')
     return names
 

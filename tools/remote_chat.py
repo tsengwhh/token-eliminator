@@ -22,6 +22,7 @@ import time
 import uuid
 
 import loop_lock
+import services_registry
 
 from repo_scope import repo_scope_id
 
@@ -296,9 +297,11 @@ def main() -> int:
     args = parser.parse_args()
     if args.interval <= 0 or args.duration < 0:
         parser.error('--interval 必須大於 0，--for 必須至少 0')
-    directory = runtime_dir()
-    directory.mkdir(parents=True, exist_ok=True)
-    with (directory / 'loop.lock').open('a') as handle:
+    runtime_dir().mkdir(parents=True, exist_ok=True)
+    lock = services_registry.lock_path('remote_chat', REPO)
+    assert lock is not None
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    with lock.open('a') as handle:
         if not loop_lock.acquire(handle, float(os.environ.get('CLAUDE_LOOP_LOCK_WAIT_SECONDS', '2'))):
             print('已有另一個 remote_chat.py 在跑', flush=True)
             return 4

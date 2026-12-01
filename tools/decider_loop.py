@@ -34,6 +34,7 @@ from inbox_scan import header
 from inbox_wait import hits
 import loop_lock
 import protocol_config
+import services_registry
 import ticket_header
 
 from repo_scope import repo_scope_id
@@ -958,9 +959,11 @@ def main() -> int:
     if 'DECIDER_LOOP_AGENT' in os.environ and os.environ['DECIDER_LOOP_AGENT'] not in ('claude', 'codex'):
         print('DECIDER_LOOP_AGENT 只接受 claude 或 codex', flush=True)
         return 2
-    directory = runtime_dir()
-    directory.mkdir(parents=True, exist_ok=True)
-    with (directory / 'loop.lock').open('a') as handle:
+    runtime_dir().mkdir(parents=True, exist_ok=True)
+    lock = services_registry.lock_path('decider_loop', REPO)
+    assert lock is not None
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    with lock.open('a') as handle:
         if not loop_lock.acquire(handle, float(os.environ.get('CLAUDE_LOOP_LOCK_WAIT_SECONDS', '2'))):
             print('已有另一個 decider_loop.py 在跑', flush=True)
             return 4

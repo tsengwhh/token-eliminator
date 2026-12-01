@@ -30,7 +30,11 @@ COMMON="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" \
     || die "目前所在目錄不是 git repo——這支工具用 cwd 判斷要操作哪個 repo。"
 REPO="$(dirname "$COMMON")"
 SCOPE="$(repo_scope_id "$REPO")"
-LOCK_DIR="${XDG_RUNTIME_DIR:-/tmp}/claude-trunk-verify-$SCOPE"
+PY="$REPO/.venv/bin/python"
+[ -x "$PY" ] || PY=python3
+LOCK_FILE="$("$PY" "$TOOLS_DIR/lib/services_registry.py" --repo "$REPO" --lock trunk_verify)" \
+    || die "取得鎖檔路徑失敗"
+LOCK_DIR="$(dirname "$LOCK_FILE")"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/claude-trunk-verify-$SCOPE"
 RED_FILE="$STATE_DIR/red"
 TREE="$REPO/.worktrees/trunk-verify"
@@ -43,7 +47,7 @@ RED_NODES_MAX="${TRUNK_RED_NODES_MAX:-200}"
 ZERO=0000000000000000000000000000000000000000
 
 mkdir -p "$LOCK_DIR" || die "建不出鎖目錄 $LOCK_DIR"
-exec 9>"$LOCK_DIR/trunk.lock"
+exec 9>"$LOCK_FILE"
 if ! flock -n 9; then
     printf '已有驗證者在跑（pid %s）——這一支什麼都不做。\n' \
         "$(cat "$LOCK_DIR/trunk.pid" 2>/dev/null || echo '?')"

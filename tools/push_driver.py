@@ -39,6 +39,7 @@ import agent_pick  # noqa: E402
 import codex_quota  # noqa: E402
 import decider_select  # noqa: E402
 import protocol_config  # noqa: E402
+import services_registry  # noqa: E402
 from quota_state import parse_resets_at  # noqa: E402,F401  (issues/246: one parser, shared)
 
 QUEUE_STALL_SECONDS = protocol_config.configured('queue_stall_seconds', 1800)
@@ -542,9 +543,9 @@ def run_one(records: list[board_model.PushRecord],
 def watcher_lock_path(repo: Path = REPO) -> Path:
     """The ONE lock path: `--watch` holds it, the stop gate's `--needs-watcher`
     asks it. Same repo-scope layout as `trunk_verify.sh`."""
-    scope = board_model.repo_scope.repo_scope_id(repo)
-    runtime = os.environ.get('XDG_RUNTIME_DIR') or '/tmp'
-    return Path(runtime) / f'claude-push-driver-{scope}' / 'dispatcher.lock'
+    lock = services_registry.lock_path('push_driver', repo)
+    assert lock is not None
+    return lock
 
 
 _STARTED_STAGE: dict[int, str] = {}
@@ -653,19 +654,10 @@ def _scan_tickets(repo: Path) -> list[SimpleNamespace]:
 def needs_watcher(repo: Path = REPO) -> bool:
     """`issues/234`: True when an `Owner: push` + `ready-for-agent` ticket
     exists and nobody holds the dispatcher lock (the stop gate's question)."""
-    import fcntl
     if not any(t.status == 'ready-for-agent' and t.owner == 'push'
                for t in _scan_tickets(repo)):
         return False
-    lock = watcher_lock_path(repo)
-    if not lock.exists():
-        return True
-    with open(lock, 'a') as handle:
-        try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            return False
-    return True
+    return not services_registry.lock_held(watcher_lock_path(repo))
 
 
 def _agent(repo: Path, rel: str, text: str | None = None, *, records=None) -> str | None:

@@ -425,13 +425,17 @@ PYEOF
     printf '\n完成：master = %s，%s 與 branch %s 都清掉了。\n' \
         "$(git -C "$REPO" rev-parse master)" "$WT" "$BRANCH"
 
-    local lock
-    lock="${XDG_RUNTIME_DIR:-/tmp}/claude-trunk-verify-$(bash -c \
-        'source "$1/lib/repo_lock_scope.sh"; repo_scope_id "$2"' _ "$TOOLS_DIR" "$REPO")/trunk.lock"
-    if [ ! -e "$lock" ]; then
-        printf '沒有驗證者在跑（%s 不存在）：./.protocol/tools/trunk_verify.sh --watch\n' "$lock"
-    elif ( exec 8<"$lock" && flock -n 8 ); then
-        printf '沒有驗證者在跑（%s 沒有人持有）：./.protocol/tools/trunk_verify.sh --watch\n' "$lock"
+    local line lock alive
+    line="$("$PY" "$TOOLS_DIR/lib/services_registry.py" --repo "$REPO" --tsv \
+        | awk -F'\t' '$1 == "trunk_verify" {print $2 "\t" $4}')"
+    lock="${line%%	*}"
+    alive="${line#*	}"
+    if [ "$alive" != 1 ]; then
+        if [ ! -e "$lock" ]; then
+            printf '沒有驗證者在跑（%s 不存在）：./.protocol/tools/trunk_verify.sh --watch\n' "$lock"
+        else
+            printf '沒有驗證者在跑（%s 沒有人持有）：./.protocol/tools/trunk_verify.sh --watch\n' "$lock"
+        fi
     fi
 }
 

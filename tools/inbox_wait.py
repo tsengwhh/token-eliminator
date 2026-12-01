@@ -3,21 +3,32 @@
 """Block until a new ticket handback to the decider, then print it and exit."""
 from __future__ import annotations
 
+# Tool import bootstrap: independent of cwd and migration depth.
+import sys
+from pathlib import Path
+
+_tools_dir = next(p for p in Path(__file__).resolve().parents if p.name == "tools")
+for _tool_slot in (_tools_dir, _tools_dir / "lib", _tools_dir / "internal"):
+    sys.path.insert(0, str(_tool_slot))
+# End tool import bootstrap
+
 import argparse
 import fcntl
 import os
 import re
 import subprocess
-import sys
 import time
-from pathlib import Path
+
+import services_registry  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 HIT = re.compile(r'Status: (needs-triage|needs-review|needs-close)')
 
 
 def lock_path() -> Path:
-    return Path(os.environ.get('XDG_RUNTIME_DIR') or '/tmp') / 'claude-inbox-wait.lock'
+    lock = services_registry.lock_path('inbox_wait', HERE.parent)
+    assert lock is not None
+    return lock
 
 
 def hits() -> list[str]:

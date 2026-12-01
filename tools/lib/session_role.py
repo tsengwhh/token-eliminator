@@ -100,45 +100,23 @@ def _decider_pid_file() -> Path:
 
 
 def decider_loop_lock_file() -> Path:
-    """`decider_loop`'s singleton lock (`decider_loop.runtime_dir() / 'loop.lock'`)."""
-    override = os.environ.get('CLAUDE_DECIDER_LOOP_LOCK')
-    if override:
-        return Path(override)
-    from repo_scope import repo_scope_id
-    runtime = Path(os.environ.get('XDG_RUNTIME_DIR') or '/tmp')
-    return runtime / f'claude-decider-loop-{repo_scope_id(REPO)}' / 'loop.lock'
+    """`decider_loop`'s singleton lock, from `services_registry`."""
+    import services_registry
+    lock = services_registry.lock_path('decider_loop', REPO)
+    assert lock is not None
+    return lock
 
 
 def decider_loop_running() -> bool:
     """True while a live `decider_loop` holds its lock (`issues/341`)."""
-    try:
-        handle = decider_loop_lock_file().open('r')
-    except OSError:
-        return False
-    try:
-        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        return True
-    finally:
-        handle.close()
-    return False
+    import services_registry
+    return services_registry.lock_held(decider_loop_lock_file())
 
 
 def remote_chat_running() -> bool:
     """True while a live `remote_chat` holds its lock (issues/485); probed like `decider_loop_running`."""
-    from repo_scope import repo_scope_id
-    runtime = Path(os.environ.get('XDG_RUNTIME_DIR') or '/tmp')
-    try:
-        handle = (runtime / f'claude-remote-chat-{repo_scope_id(REPO)}' / 'loop.lock').open('r')
-    except OSError:
-        return False
-    try:
-        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        return True
-    finally:
-        handle.close()
-    return False
+    import services_registry
+    return bool(services_registry.alive('remote_chat', REPO))
 
 
 def _decider_lease_file() -> Path:

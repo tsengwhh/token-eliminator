@@ -16,8 +16,9 @@ usage: .protocol/tools/mutate.sh <檔案> <old> <new> [--expect-red <測試識�
 兩邊對不上被斷言的那個值。
 
 --expect-red 可重複給多個，突變被殺後比對指名的測試識別字是否都在實際
-紅的清單裡（子字串比對，從 pytest 的 FAILED 行取出；取不出來會明說，
-不當成沒紅）。不給時完全不影響其餘行為。
+紅的清單裡（子字串比對，預設支援 pytest 的 FAILED 行與 vitest／jest 的
+FAIL／× 行，也可用環境變數 MUTATE_RED_REGEX 自訂抽取規則；取不出來時回
+exit 6）。不給時完全不影響其餘行為。
 
   exit 0  突變被殺（紅 -> 綠；給了 --expect-red 時，指名的都在紅的清單裡）
   exit 1  突變沒被殺（仍然綠）
@@ -25,6 +26,7 @@ usage: .protocol/tools/mutate.sh <檔案> <old> <new> [--expect-red <測試識�
   exit 3  還原後與備份不是逐位元組相同
   exit 4  還原之後測試仍然紅（另有問題，不是「沒被殺」）
   exit 5  突變被殺，但紅的不是 --expect-red 指名的那條
+  exit 6  突變被殺，但無法從輸出抽出紅的測試清單，無法驗證 --expect-red
 USAGE
 }
 
@@ -198,13 +200,23 @@ if [ "$MUTATED_EXIT" -ne 0 ] && [ "$RESTORED_EXIT" -eq 0 ]; then
         exit 0
     fi
 
-    mapfile -t ACTUAL_REDS < <(grep -oE '^FAILED [^ ]+' -- "$MUTATED_OUT" | sed 's/^FAILED //')
+    if [ -n "${MUTATE_RED_REGEX:-}" ]; then
+        mapfile -t ACTUAL_REDS < <(
+            sed -E $'s/\x1b\\[[0-9;]*[A-Za-z]//g' -- "$MUTATED_OUT" \
+                | grep -oE -- "$MUTATE_RED_REGEX"
+        )
+    else
+        mapfile -t ACTUAL_REDS < <(
+            sed -E $'s/\x1b\\[[0-9;]*[A-Za-z]//g' -- "$MUTATED_OUT" | grep -oE '^FAILED [^ ]+' | sed 's/^FAILED //'
+            sed -E $'s/\x1b\\[[0-9;]*[A-Za-z]//g' -- "$MUTATED_OUT" | grep -oE '^[[:space:]]*(FAIL|×)[[:space:]]+[^[:space:]].*' | sed -E 's/^[[:space:]]*(FAIL|×)[[:space:]]+//'
+        )
+    fi
 
     if [ "${#ACTUAL_REDS[@]}" -eq 0 ]; then
         printf '突變被殺：紅 -> 綠。\n'
-        printf '取不出來：輸出裡沒有 pytest 的 FAILED 行，無法比對 --expect-red\n' >&2
-        printf '指名的測試是否在紅的清單裡——不代表沒紅，手動核對突變後那份輸出。\n' >&2
-        exit 0
+        printf '取不出來：輸出裡沒有可辨識的失敗行（pytest FAILED / vitest・jest FAIL・×），無法比對 --expect-red\n' >&2
+        printf '指名的測試是否在紅的清單裡——不代表沒紅，可用環境變數 MUTATE_RED_REGEX 覆寫抽取規則。\n' >&2
+        exit 6
     fi
 
     printf '實際紅的（%s 條）：\n' "${#ACTUAL_REDS[@]}"

@@ -41,21 +41,21 @@ def managed(name: str) -> bool:
     return name != 'inbox_wait'
 
 
-def lock_path(name: str, repo: Path | str) -> Path | None:
+def lock_path(name: str, repo: Path | str, *, runtime: Path | str | None = None) -> Path | None:
     """Preserve existing global locks and the decider override."""
     if name == 'import_issues':
         return None
     override = os.environ.get('CLAUDE_DECIDER_LOOP_LOCK')
-    if name == 'decider_loop' and override:
+    if name == 'decider_loop' and runtime is None and override:
         return Path(override)
-    runtime = Path(os.environ.get('XDG_RUNTIME_DIR') or '/tmp')
+    runtime_dir = Path(runtime) if runtime is not None else Path(os.environ.get('XDG_RUNTIME_DIR') or '/tmp')
     global_locks = {
         'board_hub': 'claude-board-hub.lock',
         'telegram': 'claude-telegram-watch.lock',
         'inbox_wait': 'claude-inbox-wait.lock',
     }
     if name in global_locks:
-        return runtime / global_locks[name]
+        return runtime_dir / global_locks[name]
     scope = repo_scope_id(repo)
     scoped_locks = {
         'push_driver': f'claude-push-driver-{scope}/dispatcher.lock',
@@ -64,7 +64,7 @@ def lock_path(name: str, repo: Path | str) -> Path | None:
         'remote_chat': f'claude-remote-chat-{scope}/loop.lock',
         'decider_loop': f'claude-decider-loop-{scope}/loop.lock',
     }
-    return runtime / scoped_locks[name]
+    return runtime_dir / scoped_locks[name]
 
 
 def enabled(name: str, repo: Path | str) -> bool:
@@ -96,8 +96,8 @@ def lock_held(path: Path) -> bool:
     return False
 
 
-def alive(name: str, repo: Path | str) -> bool | None:
-    path = lock_path(name, repo)
+def alive(name: str, repo: Path | str, *, runtime: Path | str | None = None) -> bool | None:
+    path = lock_path(name, repo, runtime=runtime)
     return None if path is None else lock_held(path)
 
 
@@ -112,6 +112,7 @@ def main(argv: list[str] | None = None) -> int:
     output = parser.add_mutually_exclusive_group(required=True)
     output.add_argument('--json', action='store_true')
     output.add_argument('--tsv', action='store_true')
+    output.add_argument('--lock', choices=NAMES)
     args = parser.parse_args(argv)
     repo = args.repo
     if repo is None:
@@ -120,6 +121,12 @@ def main(argv: list[str] | None = None) -> int:
             check=True, capture_output=True, text=True, timeout=10,
         )
         repo = Path(common.stdout.strip()).parent.resolve()
+    if args.lock:
+        path = lock_path(args.lock, repo)
+        if path is None:
+            return 1
+        print(path)
+        return 0
     states = describe(repo)
     if args.json:
         print(json.dumps([state._asdict() for state in states], default=str))
