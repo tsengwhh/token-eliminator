@@ -512,7 +512,8 @@ def main() -> int:
     level_gaps = []
     try:
         from ticket_level import estimate as estimate_level, header_level
-    except ImportError:
+    except ImportError as exc:
+        print(f'warning: 等級估算無法使用：{exc}', file=sys.stderr)
         estimate_level = header_level = None
     for path, _text in _ready_ticket_texts() if estimate_level else ():
         try:

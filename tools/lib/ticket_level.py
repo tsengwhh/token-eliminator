@@ -37,7 +37,7 @@ DEFAULT_THRESHOLDS = {
     'l3_mod': 2, 'l3_acceptance': 7, 'l3_mutations': 6,
     'l1_files': 2, 'l1_acceptance': 3, 'l1_mutations': 3,
 }
-_ITEM = re.compile(r'^\s*(?:[-*]\s*)?(?:[a-zA-Z]|\d+)[.)、]\s')
+_ITEM = re.compile(r'^(?:[-*]\s*)?([a-zA-Z]|\d+)[.)、]\s')
 
 
 class LevelEstimate(NamedTuple):
@@ -70,10 +70,26 @@ def _is_group(path: str) -> bool:
 
 
 def _section(text: str, title: str) -> str:
-    for part in re.split(r'^##\s+', text, flags=re.MULTILINE)[1:]:
-        if part.splitlines()[0].strip().startswith(title):
-            return part
-    return ''
+    lines: list[str] = []
+    active = False
+    fence = ''
+    for line in text.splitlines():
+        marker = re.match(r'^\s{0,3}(`{3,}|~{3,})(.*)$', line)
+        if fence:
+            if marker and not marker[2].strip() and re.fullmatch(
+                    re.escape(fence[0]) + '{' + str(len(fence)) + ',}', marker[1]):
+                fence = ''
+            continue
+        if marker:
+            fence = marker[1]
+            continue
+        if re.match(r'^##\s+', line):
+            if active:
+                break
+            active = line[3:].strip().startswith(title)
+        if active:
+            lines.append(line)
+    return '\n'.join(lines)
 
 
 def _counts(text: str) -> tuple[int, int]:
@@ -81,6 +97,27 @@ def _counts(text: str) -> tuple[int, int]:
     in_mutation = False
     in_table = False
     for line in _section(text, '驗收條件').splitlines()[1:]:
+        label = line.strip()
+        if re.fullmatch(r'(?:反向)?突變[：:]|###\s+(?:反向)?突變', label):
+            in_mutation = True
+            in_table = False
+            continue
+        if re.fullmatch(r'###\s+驗收條件(?:（續）)?', label):
+            in_mutation = False
+            in_table = False
+            continue
+        item = _ITEM.match(line)
+        if item:
+            in_table = False
+            if item[1].isalpha():
+                in_mutation = False
+            if in_mutation:
+                mutations += 1
+            else:
+                acceptance += 1
+            continue
+        if line[:1].isspace() and _ITEM.match(line.lstrip()):
+            continue
         if in_mutation and '|' in line:
             cells = [cell.strip() for cell in line.strip().strip('|').split('|')]
             if all(re.fullmatch(r':?-{3,}:?', cell) for cell in cells):
@@ -89,14 +126,6 @@ def _counts(text: str) -> tuple[int, int]:
                 mutations += 1
             continue
         in_table = False
-        if '突變' in line and not _ITEM.match(line):
-            in_mutation = True
-            continue
-        if _ITEM.match(line):
-            if in_mutation:
-                mutations += 1
-            else:
-                acceptance += 1
     return acceptance, mutations
 
 

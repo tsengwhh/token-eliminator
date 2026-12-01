@@ -132,6 +132,13 @@
 `Level` 描述的是複雜度和可以自主修改的範圍，**不等於風險**：一個 20 行的改動可以是 `L1`，同時是 `R3`。
 `.protocol/tools/lib/ticket_level.py` 依 `Touches:`、驗收條數、突變數**唯讀估算**等級（`ticket_preflight.py`、`check_queue.py` 印警告，不阻擋派工；`issues/682`，門檻與 `.protocol.json` 的 `level_modules`／`level_thresholds` 見 [protocol-config.md](protocol-config.md)）。人工 `Level:` 照舊是準的。
 **兩個欄位都是選填，舊票不補**；沒寫 `Level:` 的票，在 `./.protocol/tools/agent_scorecard.py` 裡歸到 `L?`。
+等級估算只計首個 `## 驗收條件` 區段（到下一個同級標題），起始為驗收模式。
+只有獨立行 `反向突變：`／`反向突變:`／`突變：`／`突變:`，或
+`### 反向突變`／`### 突變` 才切到突變模式；標籤忽略外側空白，普通敘述不切換。
+`### 驗收條件`／`### 驗收條件（續）` 或字母條目（`a.`、`- b.`）回到驗收模式並計 A；
+數字條目依目前模式計 A 或 M。突變列表使用數字條目；突變模式的表格資料列計 M，表頭與分隔列不計。
+fenced code block 與巢狀子項不計條數，也不改模式；後續 Resolution／Review 不納入計算。
+
 `Level: L0`／`L1` 另外還會決定 implement 棒的預設模型（`issues/290`）；`claude_implement_model`／`claude_review_model` 設成按 `Level:` 分派的物件時，`Level:` 也決定那兩棒的模型（見 [protocol-config.md](protocol-config.md)）；`Risk:` 目前沒有任何工具會讀。
 `agent_scorecard.py` 是唯讀的：依 `(agent, model, Level)` 分組，印出票數、一次過、弄紅 trunk、越界、成本與牆鐘的中位數；
 不到 5 張的組會標「（樣本不足）」（`issues/287`）。
