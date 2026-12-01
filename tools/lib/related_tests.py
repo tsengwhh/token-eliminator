@@ -111,6 +111,29 @@ def related(base: str, head: str, root: Path = ROOT) -> list[str]:
     return related_changes(changed(base, head, root), root)
 
 
+def _transitive_test_imports(
+    direct_found: set[str],
+    tests: list[Path],
+    texts: dict[Path, str],
+) -> set[str]:
+    stems = [Path(rel).stem for rel in sorted(direct_found) if Path(rel).stem]
+    if not stems:
+        return set()
+    pattern = re.compile(
+        r'\b(?:from|import)\s+(?:[\w.]*\.)?(?:' + '|'.join(re.escape(s) for s in stems) + r')\b'
+    )
+    extra: set[str] = set()
+    for test in tests:
+        rel = f'{TESTS_DIR}/{test.name}'
+        if rel in direct_found:
+            continue
+        if test not in texts:
+            texts[test] = test.read_text(encoding='utf-8', errors='replace')
+        if pattern.search(texts[test]):
+            extra.add(rel)
+    return extra
+
+
 def related_changes(rows: list[tuple[str, str]], root: Path = ROOT) -> list[str]:
     """Apply the same rules to explicit (git status, repo-relative path) rows."""
     tests = sorted((root / 'tests').glob('test_*.py'))
@@ -126,6 +149,7 @@ def related_changes(rows: list[tuple[str, str]], root: Path = ROOT) -> list[str]
                     texts[test] = test.read_text(encoding='utf-8', errors='replace')
                 if any(p.search(texts[test]) for p in patterns):
                     found.add(f'tests/{test.name}')
+    found.update(_transitive_test_imports(found, tests, texts))
     found.update(_directory_guards(rows, root))
     return sorted(found)
 
@@ -135,8 +159,7 @@ def rank_related(
     related_files: Iterable[str],
     root: Path = ROOT,
 ) -> list[str]:
-    """Deterministically rank related tests into three tiers (lexicographical within tier):
-    1. Direct match: test filename stem contains a changed code file's stem."""
+    """Rank related tests: Tier 1 stem match, Tier 2 guards, Tier 3 hit count desc then path."""
     code_stems = {
         Path(path).stem
         for _, path in rows
@@ -145,6 +168,13 @@ def rank_related(
         and Path(path).stem
     }
     guards = _directory_guards(rows, root)
+    changed_patterns = [
+        patterns
+        for path in dict.fromkeys(
+            path for _, path in rows if not path.startswith(('tests/', '.scratch/'))
+        )
+        if (patterns := _patterns_for_file(Path(path)))
+    ]
 
     def _tier(test_path: str) -> int:
         stem = Path(test_path).stem
@@ -154,7 +184,19 @@ def rank_related(
             return 2
         return 3
 
-    return sorted(set(related_files), key=lambda t: (_tier(t), t))
+    def _hit_count(test_path: str) -> int:
+        full = root / test_path
+        if not full.is_file():
+            return 0
+        text = full.read_text(encoding='utf-8', errors='replace')
+        return sum(1 for patterns in changed_patterns if any(p.search(text) for p in patterns))
+
+    def _sort_key(test_path: str) -> tuple[int, int, str]:
+        tier = _tier(test_path)
+        hit_rank = -_hit_count(test_path) if tier == 3 else 0
+        return (tier, hit_rank, test_path)
+
+    return sorted(set(related_files), key=_sort_key)
 
 
 def main(argv: list[str]) -> int:
