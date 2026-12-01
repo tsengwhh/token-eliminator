@@ -154,7 +154,7 @@ def _dedupe_by_branch(commits: list['unmerged_work.UnmergedCommit']) -> dict[str
     return by_branch
 
 
-def _board_now() -> float:
+def board_now() -> float:
     """Allow deterministic display tests without making time another data source."""
     override = os.environ.get('BOARD_NOW')
     if override:
@@ -163,6 +163,9 @@ def _board_now() -> float:
         except ValueError:
             pass
     return time.time()
+
+
+_board_now = board_now
 
 
 SEGMENTS: tuple[tuple[str, str, str | None], ...] = (

@@ -215,7 +215,7 @@ def snapshot_body() -> bytes:
     with _snapshot_lock:
         if _snapshot_cache is not None and time.monotonic() - _snapshot_cache[0] < SNAPSHOT_TTL:
             return _snapshot_cache[1]
-        now = board_model._board_now()
+        now = board_model.board_now()
         ages = _cached_ages()
         tickets = _cached_tickets(ages, now)
         snap = board_model.snapshot(now=now, tickets=tickets, unmerged=_cached_unmerged())
