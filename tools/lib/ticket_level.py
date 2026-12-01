@@ -79,7 +79,16 @@ def _section(text: str, title: str) -> str:
 def _counts(text: str) -> tuple[int, int]:
     acceptance = mutations = 0
     in_mutation = False
+    in_table = False
     for line in _section(text, '驗收條件').splitlines()[1:]:
+        if in_mutation and '|' in line:
+            cells = [cell.strip() for cell in line.strip().strip('|').split('|')]
+            if all(re.fullmatch(r':?-{3,}:?', cell) for cell in cells):
+                in_table = True
+            elif in_table:
+                mutations += 1
+            continue
+        in_table = False
         if '突變' in line and not _ITEM.match(line):
             in_mutation = True
             continue
@@ -102,7 +111,7 @@ def estimate(ticket: Path, root: Path = ROOT) -> LevelEstimate:
     for path in declared(root, str(ticket)):
         if path.startswith(EXCLUDED_PREFIXES):
             continue
-        if _is_group(path):
+        if _is_group(path) or (root / path).is_dir():
             files += 3
             module, lang = _module_for(path.rstrip('/*?[').rstrip('/'), rules)
             modules.add(module)

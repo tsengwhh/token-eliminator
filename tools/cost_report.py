@@ -276,6 +276,7 @@ def estimate_row(r: LegEntry) -> tuple[float | None, str | None]:
 def _estimate_summary(rows: list[LegEntry], *, detail: bool = False) -> dict[str, object]:
     est_usd = 0.0
     est_runs = 0
+    claude_cache_write_5m_runs = 0
     reasons: dict[str, int] = {}
     groups: dict[tuple[str, str], list[float]] = {}
     for r in rows:
@@ -287,10 +288,18 @@ def _estimate_summary(rows: list[LegEntry], *, detail: bool = False) -> dict[str
             continue
         est_usd += usd
         est_runs += 1
+        if r.agent == 'claude' and _parse_count(r.cache_write_input_tokens)[1] > 0:
+            claude_cache_write_5m_runs += 1
         names = _usage_model_names(r.model_usage)
         model = names[0] if names else ((r.model_actual or '').strip() or r.model)
         groups.setdefault((r.agent, model), []).append(usd)
     out: dict[str, object] = {
+        'assumptions': ({
+            'claude_cache_write_5m': {
+                'runs': claude_cache_write_5m_runs,
+                'note': 'Claude cache 寫入總數無 5m/1h 分項，按既有 5m 價估算',
+            },
+        } if claude_cache_write_5m_runs else {}),
         'estimated_runs': est_runs,
         'estimated_usd': _round_usd(est_usd),
         'estimate_unavailable_runs': sum(reasons.values()),
@@ -562,6 +571,8 @@ def format_text(report: dict[str, object]) -> str:
             + (' (' + ', '.join(f'{k}={v}' for k, v in e['estimate_unavailable_reasons'].items()) + ')'
                if e['estimate_unavailable_reasons'] else '')
         )
+        for assumption in e['assumptions'].values():
+            lines.append(f'      假設：{assumption["note"]}：{assumption["runs"]} 筆')
     for item in est['period']['by_agent_model']:
         lines.append(
             f'    估算拆解 {item["agent"]}/{item["model"]}  runs={item["runs"]}  estimated_usd={_fmt_usd(item["estimated_usd"])}'
