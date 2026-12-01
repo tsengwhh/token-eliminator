@@ -78,16 +78,15 @@ print("running" if decider_loop_running() else "stopped")
     fi
     if [ -z "${CLAUDE_PUSH_TICKET:-}" ]; then
         BOARD_URL="$("$PY" -c '
-import json, os, sys
+import os, sys
 sys.path.insert(0, os.environ["PROTOCOL_CORE_ROOT"] + "/tools/lib")
 from repo_scope import repo_scope_id
 state = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
-record = json.load(open(f"{state}/claude-services-{repo_scope_id(sys.argv[1])}/board.json"))
-try:
-    os.kill(int(record["pid"]), 0)
-except PermissionError:
-    pass
-print(record["url"])
+from pathlib import Path
+from board_registry import read_board
+record = read_board(Path(state), repo_scope_id(sys.argv[1]))
+if record is not None:
+    print(record["url"])
 ' "$PROTOCOL_REPO_ROOT" 2>/dev/null || true)"
         [ -z "$BOARD_URL" ] || echo "看板：$BOARD_URL"
     fi
