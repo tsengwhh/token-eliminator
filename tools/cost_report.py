@@ -18,11 +18,13 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 import json
 import os
+import math
 import statistics
 
 import board_model  # noqa: E402
 from protocol_roots import repo_root  # noqa: E402
 import ticket_header  # noqa: E402
+import token_prices  # noqa: E402
 
 
 @dataclass(frozen=True)
@@ -35,6 +37,14 @@ class LegEntry:
     model: str
     cost: float | None
     wall: float | None
+    exit_code: str | None = None
+    reason: str | None = None
+    model_usage: str | None = None
+    model_actual: str | None = None
+    input_tokens: str | None = None
+    cached_input_tokens: str | None = None
+    cache_write_input_tokens: str | None = None
+    output_tokens: str | None = None
 
 
 def _round_usd(val: float) -> float:
@@ -135,8 +145,163 @@ def load_entries(path: Path, now: datetime) -> list[LegEntry]:
             model=model,
             cost=cost,
             wall=wall,
+            exit_code=kv.get('exit'),
+            reason=kv.get('reason'),
+            model_usage=kv.get('model_usage'),
+            model_actual=kv.get('model_actual'),
+            input_tokens=kv.get('input_tokens'),
+            cached_input_tokens=kv.get('cached_input_tokens'),
+            cache_write_input_tokens=kv.get('cache_write_input_tokens'),
+            output_tokens=kv.get('output_tokens'),
         ))
     return entries
+
+
+
+UNPRICED_CLASSES = ('usage_unpriced', 'launch_failure', 'rate_limit', 'insufficient_data')
+_RESERVED_MODELS = ('', '-', 'cli-default')
+_FAILURE_MODEL_LABEL = {
+    'launch_failure': '(未啟動)',
+    'rate_limit': '(額度拒絕)',
+}
+_UNKNOWN_MODEL_LABEL = '(模型未知)'
+_ESTIMATE_AGENTS = {'codex': True, 'claude': False, 'agy': False}
+
+
+def _parse_count(raw: str | None) -> tuple[str, int]:
+    """('ok', n) for a finite non-negative integer; 'missing' for ?/blank; else 'invalid'."""
+    if raw is None:
+        return ('missing', 0)
+    s = raw.strip()
+    if not s or s == '?':
+        return ('missing', 0)
+    try:
+        val = int(s)
+    except ValueError:
+        return ('invalid', 0)
+    if val < 0:
+        return ('invalid', 0)
+    return ('ok', val)
+
+
+def _token_fields(r: LegEntry) -> tuple[str | None, ...]:
+    return (r.input_tokens, r.cached_input_tokens, r.cache_write_input_tokens, r.output_tokens)
+
+
+def has_positive_token(r: LegEntry) -> bool:
+    return any(st == 'ok' and n > 0 for st, n in (_parse_count(v) for v in _token_fields(r)))
+
+
+def classify_unpriced(r: LegEntry) -> str | None:
+    """Mutually exclusive class for a row without a cost, or None when priced."""
+    if r.cost is not None:
+        return None
+    if has_positive_token(r):
+        return 'usage_unpriced'
+    if (r.exit_code or '').strip() == '127':
+        return 'launch_failure'
+    if (r.reason or '').strip() == 'rate_limit':
+        return 'rate_limit'
+    return 'insufficient_data'
+
+
+def display_model(r: LegEntry) -> str:
+    """Model label for the breakdown: reserved placeholders on unpriced rows are not shown as models."""
+    if r.cost is None and r.model in _RESERVED_MODELS:
+        return _FAILURE_MODEL_LABEL.get(classify_unpriced(r) or '', _UNKNOWN_MODEL_LABEL)
+    return r.model
+
+
+def _usage_model_names(model_usage: str | None) -> list[str]:
+    names: list[str] = []
+    for part in (model_usage or '').split(','):
+        name = part.split(':', 1)[0].strip()
+        if name and name not in names:
+            names.append(name)
+    return names
+
+
+def estimate_row(r: LegEntry) -> tuple[float | None, str | None]:
+    """(estimated_usd, None) or (None, reason). Only for unpriced rows with a positive token."""
+    if r.agent not in _ESTIMATE_AGENTS:
+        return None, 'unknown_agent'
+    names = _usage_model_names(r.model_usage)
+    actual = (r.model_actual or '').strip()
+    if len(names) > 1:
+        return None, 'multi_model'
+    if names and actual and actual != names[0]:
+        return None, 'model_conflict'
+    if names:
+        model = names[0]
+    elif actual:
+        model = actual
+    elif r.model not in _RESERVED_MODELS:
+        model = r.model
+    else:
+        return None, 'unknown_model'
+    counts: dict[str, int] = {}
+    required = ['input_tokens', 'cached_input_tokens', 'output_tokens']
+    if r.agent == 'claude':
+        required.append('cache_write_input_tokens')
+    for name in required:
+        st, n = _parse_count(getattr(r, name))
+        if st == 'missing':
+            return None, 'token_missing'
+        if st == 'invalid':
+            return None, 'token_invalid'
+        counts[name] = n
+    if r.agent == 'agy':
+        counts['cache_write_input_tokens'] = 0
+    else:
+        st, n = _parse_count(r.cache_write_input_tokens)
+        if st == 'invalid':
+            return None, 'token_invalid'
+        counts.setdefault('cache_write_input_tokens', n)
+    includes_cached = _ESTIMATE_AGENTS[r.agent]
+    if includes_cached and counts['cached_input_tokens'] > counts['input_tokens']:
+        return None, 'cached_exceeds_input'
+    usd = token_prices.estimate_usd(
+        model,
+        input_tokens=counts['input_tokens'],
+        cached_input_tokens=counts['cached_input_tokens'],
+        cache_write_input_tokens=counts['cache_write_input_tokens'],
+        output_tokens=counts['output_tokens'],
+        input_includes_cached=includes_cached,
+    )
+    if usd is None:
+        return None, 'price_unknown'
+    return usd, None
+
+
+def _estimate_summary(rows: list[LegEntry], *, detail: bool = False) -> dict[str, object]:
+    est_usd = 0.0
+    est_runs = 0
+    reasons: dict[str, int] = {}
+    groups: dict[tuple[str, str], list[float]] = {}
+    for r in rows:
+        if classify_unpriced(r) != 'usage_unpriced':
+            continue
+        usd, reason = estimate_row(r)
+        if usd is None:
+            reasons[reason or 'unknown'] = reasons.get(reason or 'unknown', 0) + 1
+            continue
+        est_usd += usd
+        est_runs += 1
+        names = _usage_model_names(r.model_usage)
+        model = names[0] if names else ((r.model_actual or '').strip() or r.model)
+        groups.setdefault((r.agent, model), []).append(usd)
+    out: dict[str, object] = {
+        'estimated_runs': est_runs,
+        'estimated_usd': _round_usd(est_usd),
+        'estimate_unavailable_runs': sum(reasons.values()),
+        'estimate_unavailable_reasons': dict(sorted(reasons.items())),
+    }
+    if detail:
+        out['by_agent_model'] = [
+            {'agent': a, 'model': m, 'runs': len(v), 'estimated_usd': _round_usd(sum(v))}
+            for (a, m), v in sorted(groups.items())
+        ]
+    return out
 
 
 def read_ticket_meta(repo: Path, ticket: str, cache: dict[str, tuple[str, bool]]) -> tuple[str, bool]:
@@ -219,7 +384,7 @@ def build_report(
 
     model_groups: dict[tuple[str, str], list[LegEntry]] = {}
     for r in period_rows:
-        model_groups.setdefault((r.agent, r.model), []).append(r)
+        model_groups.setdefault((r.agent, display_model(r)), []).append(r)
     by_model = []
     for (agent, model), rows in model_groups.items():
         costs = [r.cost for r in rows if r.cost is not None]
@@ -322,7 +487,29 @@ def build_report(
         else:
             non_negative_total += r.cost
 
+    class_groups: dict[str, dict[str, object]] = {
+        c: {'runs': 0, 'by_agent': {}} for c in UNPRICED_CLASSES
+    }
+    for r in period_rows:
+        cls = classify_unpriced(r)
+        if cls is None:
+            continue
+        grp = class_groups[cls]
+        grp['runs'] = int(grp['runs']) + 1
+        by_agent = grp['by_agent']
+        by_agent[r.agent] = by_agent.get(r.agent, 0) + 1
+    for grp in class_groups.values():
+        grp['by_agent'] = dict(sorted(grp['by_agent'].items()))
+
+    estimates = {
+        'note': '依目前價格表估算，未計入原始總額',
+        'today': _estimate_summary(today_rows),
+        'last_24h': _estimate_summary(last_24h_rows),
+        'period': _estimate_summary(period_rows, detail=True),
+    }
+
     anomalies = {
+        'unpriced_classes': class_groups,
         'negative_rows': negative_rows,
         'total_excluding_negative_usd': _round_usd(non_negative_total),
         'unpriced_by_agent': dict(sorted(unpriced_by_agent.items())),
@@ -340,6 +527,7 @@ def build_report(
             'by_stage': by_stage,
         },
         'top_tickets': top_tickets,
+        'estimates': estimates,
         'anomalies': anomalies,
     }
 
@@ -363,6 +551,20 @@ def format_text(report: dict[str, object]) -> str:
         w = win[key]
         lines.append(
             f'  {label:<8} runs={w["runs"]}  priced={w["priced"]}  unpriced={w["unpriced"]}  total={_fmt_usd(w["total_usd"])}'
+        )
+    est = report['estimates']
+    lines.append(f'  估算（{est["note"]}）：')
+    for label, key in (('今天', 'today'), ('近 24h', 'last_24h'), (period_label, 'period')):
+        e = est[key]
+        lines.append(
+            f'    {label:<8} estimated_runs={e["estimated_runs"]}  estimated_usd={_fmt_usd(e["estimated_usd"])}  '
+            f'無法估算={e["estimate_unavailable_runs"]}'
+            + (' (' + ', '.join(f'{k}={v}' for k, v in e['estimate_unavailable_reasons'].items()) + ')'
+               if e['estimate_unavailable_reasons'] else '')
+        )
+    for item in est['period']['by_agent_model']:
+        lines.append(
+            f'    估算拆解 {item["agent"]}/{item["model"]}  runs={item["runs"]}  estimated_usd={_fmt_usd(item["estimated_usd"])}'
         )
     lines.append('')
 
@@ -442,6 +644,16 @@ def format_text(report: dict[str, object]) -> str:
         lines.append(f'  未計費列數（依 agent）：{summary}')
     else:
         lines.append('  未計費列數：無')
+    lines.append('  未計費分類（成本皆未知，非確定 $0）：')
+    labels = {
+        'usage_unpriced': '有 token 缺價格',
+        'launch_failure': '未啟動（exit 127，無 token）',
+        'rate_limit': '額度被拒（rate_limit，無 token）',
+        'insufficient_data': '資料不足',
+    }
+    for cls, grp in anom['unpriced_classes'].items():
+        by_agent = ', '.join(f'{a}={c}' for a, c in grp['by_agent'].items()) or '-'
+        lines.append(f'    {cls}（{labels[cls]}）：{grp["runs"]}  [{by_agent}]')
 
     return '\n'.join(lines) + '\n'
 
