@@ -36,11 +36,11 @@ RUN_ID="decider-turn-$(date +%Y%m%dT%H%M%S)-$$"
 export DECIDER_TURN_PID="${DECIDER_TURN_PID:-$$}"
 RESULT=0
 SESSION_UUID=''
-OUTPUT=''
-PROBE=''
+PROMPT_FILE=''
+RUNNER_OUT=''
 MARKER_DIR="${XDG_RUNTIME_DIR:-/tmp}/claude-decider-loop-$(repo_scope_id "$REPO")/turns"
 MARKER="$MARKER_DIR/$RUN_ID.running"
-cleanup() { rm -f -- "$MARKER" ${PROBE:+"$PROBE"} ${OUTPUT:+"$OUTPUT"}; }
+cleanup() { rm -f -- "$MARKER" ${PROMPT_FILE:+"$PROMPT_FILE"} ${RUNNER_OUT:+"$RUNNER_OUT"}; }
 trap cleanup EXIT
 MARKER_TICKET="$(sed -n '/^票：/{s/^票：[[:space:]]*//p;q;}' <<< "$EVENT")"
 MARKER_TICKET="${MARKER_TICKET//[$'\t\r\n']/ }"
@@ -96,159 +96,78 @@ if mkdir -p "$MARKER_DIR" 2>/dev/null && { exec 8>"$MARKER"; } 2>/dev/null; then
     printf 'started=%s\tagent=%s\taction=%s\tticket=%s\tevent=%s\tmodel=%s\n' \
         "$(date -Is)" "$AGENT" "$MARKER_ACTION" "$MARKER_TICKET" "$MARKER_EVENT" "$MARKER_MODEL" >&8
 fi
+PROMPT_FILE="$(mktemp)"
+printf '%s' "$PROMPT" > "$PROMPT_FILE"
+RUNNER_OUT="$(mktemp)"
+RUNNER_ARGS=(
+    run
+    --agent "$AGENT"
+    --cwd "$WORK_DIR"
+    --prompt-file "$PROMPT_FILE"
+    --wall "${DECIDER_TURN_WALL_SECONDS:-900}"
+)
 if [ "$AGENT" = claude ]; then
     SESSION_UUID="$(python3 -c 'import uuid; print(uuid.uuid4())')"
-    SESSION_ROLE=decider DECIDER_TURN=1 DECIDER_AGENT=claude \
-        timeout "${DECIDER_TURN_WALL_SECONDS:-900}" \
-        "${CLAUDE_BIN:-claude}" -p "$PROMPT" --session-id "$SESSION_UUID" \
-        --tools "${DECIDER_TURN_TOOLS:-Bash,Read,Edit,Write,Grep,Glob,Agent}" \
-        --strict-mcp-config --mcp-config '{"mcpServers":{}}' \
-        --max-budget-usd "${DECIDER_TURN_BUDGET_USD:-6}" < /dev/null || RESULT=$?
+    RUNNER_ARGS+=(
+        --session-id "$SESSION_UUID"
+        --tools "${DECIDER_TURN_TOOLS:-Bash,Read,Edit,Write,Grep,Glob,Agent}"
+        --budget "${DECIDER_TURN_BUDGET_USD:-6}"
+    )
 elif [ "$AGENT" = agy ]; then
-    HOOK_DIR="$WORK_DIR/.agents"
-    HOOK_FILE="$HOOK_DIR/hooks.json"
-    ADAPTER="python3 $COMPANION_ROOT/tools/hooks/agy_hook_adapter.py"
-    if ! { mkdir -p "$HOOK_DIR" &&
-        printf '{"protocol-guards":{"PreToolUse":[{"matcher":"run_command","hooks":[{"type":"command","command":"%s pre","timeout":15}]}],"Stop":[{"hooks":[{"type":"command","command":"%s stop","timeout":15}]}]}}\n' \
-            "$ADAPTER" "$ADAPTER" > "$HOOK_FILE" &&
-        EXCLUDE="$(git -C "$WORK_DIR" rev-parse --path-format=absolute --git-path info/exclude)" &&
-        mkdir -p "$(dirname "$EXCLUDE")" &&
-        { grep -qxF '.agents/' "$EXCLUDE" 2>/dev/null || printf '.agents/\n' >> "$EXCLUDE"; }
-    }; then
-        printf '%s\n' '[decider-turn] agy 閘門：無法寫入 hooks 或 exclude，這一 turn 沒有閘門' >&2
-        exit 5
-    fi
-    PROBE="$(mktemp)"
-    rm -f "$PROBE"
-    OUTPUT="$(mktemp)"
-    SESSION_ROLE=decider DECIDER_TURN=1 DECIDER_AGENT=agy DECIDER_TURN_PROBE="$PROBE" \
-        timeout "${DECIDER_TURN_WALL_SECONDS:-900}" \
-        "${AGY_BIN:-agy}" --dangerously-skip-permissions --output-format json \
-        --model "${DECIDER_AGY_MODEL:-gemini-4-neon-medium}" -p="$PROMPT" < /dev/null > "$OUTPUT" || RESULT=$?
-    cat -- "$OUTPUT"
-    if [ ! -e "$PROBE" ]; then
-        printf '%s\n' 'agy 的 Stop hook 沒有觸發，這一 turn 沒有閘門' >&2
-        if [ "$RESULT" -eq 0 ]; then RESULT=5; fi
-    fi
-
-else
-    source "$COMPANION_ROOT/tools/lib/codex_hooks.sh"
-    write_codex_hooks_json || exit 5
-    if [ "$WORK_DIR" != "$REPO" ]; then
-        if ! { [ -d "$WORK_DIR/.codex" ] || mkdir -p "$WORK_DIR/.codex"; }; then
-            printf '[decider-turn] codex 閘門：無法建立 %s，這一 turn 沒有閘門\n' "$WORK_DIR/.codex" >&2
-            exit 5
-        fi
-    fi
-    PROBE="$(mktemp)"
-    rm -f "$PROBE"
-    OUTPUT="$(mktemp)"
-    SESSION_ROLE=decider DECIDER_TURN=1 DECIDER_AGENT=codex DECIDER_TURN_PROBE="$PROBE" \
-        timeout "${DECIDER_TURN_WALL_SECONDS:-900}" \
-        "${CODEX_BIN:-codex}" exec --json -C "$WORK_DIR" \
-        --dangerously-bypass-approvals-and-sandbox \
-        --dangerously-bypass-hook-trust --disable plugins "$PROMPT" < /dev/null > "$OUTPUT" || RESULT=$?
-    cat -- "$OUTPUT"
-    if [ ! -e "$PROBE" ]; then
-        printf '%s\n' 'codex 的 Stop hook 沒有觸發，這一 turn 沒有閘門（issues/274）' >&2
-        [ "$RESULT" -ne 0 ] || RESULT=5
-    fi
+    RUNNER_ARGS+=(--model "${DECIDER_AGY_MODEL:-gemini-4-neon-medium}")
 fi
-MEASUREMENTS="$(python3 - "$COMPANION_ROOT/tools" "$AGENT" "$SESSION_UUID" "$OUTPUT" <<'PYEOF'
+SESSION_ROLE=decider DECIDER_TURN=1 DECIDER_AGENT="$AGENT" \
+    python3 "$COMPANION_ROOT/tools/lib/agent_runner.py" "${RUNNER_ARGS[@]}" \
+    < /dev/null > "$RUNNER_OUT" || RESULT=$?
+
+RESULT_LINE=''
+if [ -s "$RUNNER_OUT" ]; then
+    RESULT_LINE="$(tail -n 1 "$RUNNER_OUT")"
+fi
+if [[ "$RESULT_LINE" != 'RESULT '* ]]; then
+    [ ! -s "$RUNNER_OUT" ] || cat -- "$RUNNER_OUT"
+    exit "$RESULT"
+fi
+
+exec 3>&1
+MEASUREMENTS="$(python3 - "$RUNNER_OUT" <<'PYEOF'
 import json
+import os
 from pathlib import Path
-import subprocess
 import sys
 
 names = ('input_tokens', 'cached_input_tokens', 'cache_write_input_tokens', 'output_tokens',
          'prefix_first_turn', 'ctx_last_turn', 'cache_read_per_turn',
          'tool_result_tokens_est', 'prefix_x_turns')
-fields = dict.fromkeys(names, '?')
-cost = None
-model_actual = ''  # issues/652: the model that really ran; empty when unmeasurable, never cli-default
-try:
-    tools, agent, session_id, output = sys.argv[1:]
-    if agent == 'claude':
-        transcript = next((Path.home() / '.claude/projects').glob(f'*/{session_id}.jsonl'), None)
-        if transcript is None:
-            raise ValueError(f'找不到 transcript（session_id={session_id}）')
-        summary = subprocess.run(
-            [sys.executable, str(Path(tools) / 'context_profile.py'), '--summary', str(transcript)],
-            capture_output=True, text=True)
-        if summary.returncode or not summary.stdout.strip():
-            raise ValueError('context_profile.py --summary 失敗或沒有輸出')
-        context_fields = dict(field.split('=', 1) for field in summary.stdout.strip().split('\t'))
-        sys.path.insert(0, str(Path(tools) / 'lib'))
-        from record_decider import sum_usage
-        usage = sum_usage(transcript)
-        model_actual = usage['model'] or ''
-        fields.update({
-            'input_tokens': usage['input_tokens'],
-            'cached_input_tokens': usage['cache_read_input_tokens'],
-            'cache_write_input_tokens': usage['cache_creation_input_tokens'],
-            'output_tokens': usage['output_tokens'],
-        })
-        fields.update(context_fields)
-        from token_prices import estimate_usd
-        cost = estimate_usd(
-            usage['model'], input_tokens=usage['input_tokens'],
-            cached_input_tokens=usage['cache_read_input_tokens'],
-            cache_write_input_tokens=usage['cache_write_5m'],
-            cache_write_1h_input_tokens=usage['cache_write_1h'],
-            output_tokens=usage['output_tokens'], input_includes_cached=False)
-    elif agent == 'agy':
-        import os
-        payload = json.loads(Path(output).read_text())
-        usage = payload['usage']
-        cached = usage.get('cache_read_input_tokens', usage.get('cached_input_tokens', usage.get('cache_read_tokens', 0)))
-        fields.update(input_tokens=max(0, usage['input_tokens'] - cached),
-                      cached_input_tokens=cached, cache_write_input_tokens=0,
-                      output_tokens=usage['output_tokens'])
-        sys.path.insert(0, str(Path(tools) / 'lib'))
-        from token_prices import estimate_usd
-        model_actual = payload.get('model') or os.environ.get('DECIDER_AGY_MODEL', 'gemini-4-neon-medium')
-        cost = estimate_usd(
-            model_actual,
-            input_tokens=fields['input_tokens'], cached_input_tokens=cached,
-            cache_write_input_tokens=0, output_tokens=fields['output_tokens'],
-            input_includes_cached=False)
-    else:
-        usage = None
-        with Path(output).open(encoding='utf-8', errors='replace') as handle:
-            for line in handle:
-                try:
-                    doc = json.loads(line)
-                except ValueError:
-                    continue
-                if (isinstance(doc, dict) and doc.get('type') == 'turn.completed'
-                        and isinstance(doc.get('usage'), dict)):
-                    usage = doc['usage']
-        if usage is None:
-            raise ValueError('找不到帶 usage 的 turn.completed')
-        for name in names[:4]:
-            fields[name] = usage.get(name, '?')
-        sys.path.insert(0, str(Path(tools) / 'lib'))
-        import codex_session
-        from token_prices import estimate_usd
-        thread = codex_session.thread_id(Path(output))
-        model = (codex_session.rollout_model(thread) if thread else None) or codex_session.configured_model()
-        model_actual = model or ''
-        cost = estimate_usd(
-            model, input_tokens=fields['input_tokens'],
-            cached_input_tokens=fields['cached_input_tokens'],
-            cache_write_input_tokens=fields['cache_write_input_tokens'],
-            output_tokens=fields['output_tokens'], input_includes_cached=True)
-except Exception as exc:
-    reason = ' '.join(str(exc).splitlines())
-    print(f'[decider-turn] 無法量測用量：{reason}', file=sys.stderr)
-print('\t'.join([*(f'{name}={fields[name]}' for name in names),
-                  f"total_cost_usd={'?' if cost is None else cost}", 'cost_source=estimate',
+raw = Path(sys.argv[1]).read_bytes()
+if raw.startswith(b'RESULT '):
+    body = b''
+    result_line = raw
+else:
+    idx = raw.rfind(b'\nRESULT ')
+    body = raw[:idx + 1]
+    result_line = raw[idx + 1:]
+payload = json.loads(result_line[len(b'RESULT '):].decode('utf-8'))
+if payload.get('stdout_padded_newline') and body.endswith(b'\n'):
+    body = body[:-1]
+if body:
+    with os.fdopen(3, 'wb', closefd=False) as out:
+        out.write(body)
+        out.flush()
+usage = payload.get('usage') or {}
+cost = payload.get('cost_usd')
+model_actual = usage.get('model_actual', '')
+cost_source = usage.get('cost_source', 'estimate')
+print('\t'.join([*(f"{name}={usage.get(name, '?')}" for name in names),
+                  f"total_cost_usd={'?' if cost is None else cost}",
+                  f'cost_source={cost_source}',
                   f'model_actual={model_actual}']))
 PYEOF
 )" || {
     printf '%s\n' '[decider-turn] 無法量測用量：python3 失敗' >&2
     MEASUREMENTS=$'input_tokens=?\tcached_input_tokens=?\tcache_write_input_tokens=?\toutput_tokens=?\tprefix_first_turn=?\tctx_last_turn=?\tcache_read_per_turn=?\ttool_result_tokens_est=?\tprefix_x_turns=?\ttotal_cost_usd=?\tcost_source=estimate\tmodel_actual='
 }
+exec 3>&-
 TICKET="$(sed -n '/^票：/{s/^票：[[:space:]]*//p;q;}' <<< "$EVENT")"  # no pipe: nothing to SIGPIPE under pipefail (issues/336)
 OUTCOME=''
 if [ -n "$TICKET" ] && [ -r "$TICKET" ]; then

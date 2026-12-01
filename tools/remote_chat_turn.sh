@@ -7,7 +7,8 @@ set -euo pipefail
 [ "$#" -eq 4 ] && [ -d "$1" ] && { [ "$4" = new ] || [ "$4" = resume ]; } \
     || { printf '用法：%s <tree> <event-file> <session-id> new|resume\n' "$0" >&2; exit 2; }
 SESSION_ID="$3"
-if [ "$4" = resume ]; then SESSION_ARGS=(--resume "$SESSION_ID"); else SESSION_ARGS=(--session-id "$SESSION_ID"); fi
+RESUME_ARGS=()
+if [ "$4" = resume ]; then RESUME_ARGS=(--resume); fi
 TREE="$(cd "$1" && pwd -P)"
 EVENT="$(cat -- "$2" && printf '.')"
 EVENT="${EVENT%.}"
@@ -17,9 +18,15 @@ PROMPT="你是從手機 Telegram 進來的遠端對話 turn。先讀並遵守 ./
 事件檔原文：
 $EVENT
 "
+PROMPT_FILE="$(mktemp)"
+trap 'rm -f -- "$PROMPT_FILE"' EXIT
+printf '%s' "$PROMPT" > "$PROMPT_FILE"
 SESSION_ROLE=remote \
-    timeout "${REMOTE_CHAT_WALL_SECONDS:-900}" \
-    "${CLAUDE_BIN:-claude}" -p "$PROMPT" "${SESSION_ARGS[@]}" \
+    python3 "$PROTOCOL_CORE_ROOT/tools/lib/agent_runner.py" run \
+    --agent claude \
+    --cwd "$TREE" \
+    --prompt-file "$PROMPT_FILE" \
+    --wall "${REMOTE_CHAT_WALL_SECONDS:-900}" \
+    --budget "${REMOTE_CHAT_BUDGET_USD:-6}" \
     --tools Bash,Read,Edit,Write,Grep,Glob \
-    --strict-mcp-config --mcp-config '{"mcpServers":{}}' \
-    --max-budget-usd "${REMOTE_CHAT_BUDGET_USD:-6}" < /dev/null
+    --session-id "$SESSION_ID" "${RESUME_ARGS[@]}" < /dev/null
