@@ -104,6 +104,7 @@ tools/record_kill.py
 tools/lib/repo_lock_scope.sh
 tools/lib/repo_scope.py
 tools/lib/run_state.py
+tools/lib/trunk_state.py
 tools/lib/token_prices.py
 tools/roster.py
 tools/rule_anchor_scan.py

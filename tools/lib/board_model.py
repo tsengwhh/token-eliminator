@@ -18,7 +18,6 @@ import os
 import json
 import re
 import subprocess
-from statistics import median
 import sys
 import time
 from dataclasses import dataclass
@@ -869,22 +868,7 @@ def _ticket_lock_slug(path: Path, stage: str) -> str:
     return f'{rel}-{stage}'.replace('/', '-').replace('.', '-')
 
 
-def _in_flight_ticket_paths(runs: list[PushRun]) -> set[str]:
-    """Repo-relative paths of tickets a `PushRun` is currently holding the lock for."""
-    paths: set[str] = set()
-    for run in runs:
-        if not run.in_flight:
-            continue
-        if run.record_found:
-            paths.add(run.ticket)
-            continue
-        slug = run.lock.name[: -len('.lock')]
-        for ticket in ISSUES:
-            if any(_ticket_lock_slug(ticket, stage) == slug
-                   for stage in unmerged_work._LEG_STAGES):
-                paths.add(ticket.relative_to(REPO).as_posix())
-                break
-    return paths
+from run_state import in_flight_ticket_paths as _in_flight_ticket_paths  # noqa: E402
 
 
 def _latest_finished_run_by_ticket(runs: list[PushRun]) -> dict[str, PushRun]:
@@ -1003,96 +987,7 @@ def _lock_is_for_closed_ticket(slug: str, record: PushRecord | None,
     return False
 
 
-def _push_records(directory: Path) -> dict[str, PushRecord]:
-    """`started` lines by ticket-and-stage slug: the age, the run id, the path."""
-    found: dict[str, PushRecord] = {}
-    try:
-        with os.scandir(directory) as entries:
-            names = sorted(entry.name for entry in entries)
-    except OSError:
-        return found
-    files = [directory / name for name in names if name.endswith('.record')]
-    finished_runs: set[str] = set()
-    finished_details: dict[str, dict[str, str | None]] = {}
-    for path in files:
-        try:
-            lines = path.read_text(encoding='utf-8', errors='replace').splitlines()
-        except OSError:
-            continue
-        for line in lines:
-            fields = line.split('\t')
-            if len(fields) < 4 or fields[3] != 'finished':
-                continue
-            run = next((f[4:] for f in fields if f.startswith('run=')), None)
-            if not run:
-                continue
-            finished_runs.add(run)
-            cost_field = next((f[len('total_cost_usd='):] for f in fields
-                               if f.startswith('total_cost_usd=')), None)
-            cost: float | None = None
-            cost_unknown = False
-            if cost_field == '?':
-                cost_unknown = True
-            elif cost_field is not None:
-                try:
-                    cost = float(cost_field)
-                except ValueError:
-                    cost = None
-            wall_field = next((f[len('wall='):] for f in fields if f.startswith('wall=')), None)
-            wall: int | None = None
-            if wall_field is not None:
-                try:
-                    wall = int(wall_field)
-                except ValueError:
-                    wall = None
-            reason_field = next((f[len('reason='):] for f in fields if f.startswith('reason=')), None)
-            terminal_field = next((f[len('terminal_reason='):] for f in fields
-                                   if f.startswith('terminal_reason=')), None)
-            usage_field = next((f[len('model_usage='):] for f in fields
-                                if f.startswith('model_usage=')), None)
-            finished_details[run] = {
-                'model_usage': usage_field,
-                'cost': cost, 'cost_unknown': cost_unknown, 'wall': wall,
-                'reason': reason_field, 'terminal_reason': terminal_field,
-            }
-    for path in files:
-        try:
-            lines = path.read_text(encoding='utf-8', errors='replace').splitlines()
-        except OSError:
-            continue
-        for line in lines:
-            fields = line.split('\t')
-            if len(fields) < 4 or fields[3] != 'started':
-                continue
-            ticket, stage = fields[1], fields[2]
-            slug = f'{ticket}-{stage}'.replace('/', '-').replace('.', '-')
-            run_id = next((f[4:] for f in fields if f.startswith('run=')), None)
-            agent = next((f[6:] for f in fields if f.startswith('agent=')), 'claude')
-            model = next((f[6:] for f in fields if f.startswith('model=')), None)
-            branch = next((f[len('branch='):] for f in fields if f.startswith('branch=')), None)
-            session = next((f[len('session='):] for f in fields if f.startswith('session=')), None)
-            try:
-                stamp = datetime.fromisoformat(fields[0]).timestamp()
-            except ValueError:
-                stamp = None
-            previous = found.get(slug)
-            if previous is None or (stamp is not None and previous.started_at is not None
-                                    and stamp >= previous.started_at) or previous.started_at is None:
-                details = finished_details.get(run_id or '', {})
-                found[slug] = PushRecord(started_at=stamp, run_id=run_id,
-                                         ticket=ticket, stage=stage,
-                                         agent=agent or 'claude',
-                                         ended_cleanly=run_id in finished_runs,
-                                         model=model,
-                                         branch=branch,
-                                         session=session or None,
-                                         model_usage=details.get('model_usage') or None,
-                                         cost=details.get('cost'),
-                                         cost_unknown=bool(details.get('cost_unknown')),
-                                         wall=details.get('wall'),
-                                         reason=details.get('reason'),
-                                         terminal_reason=details.get('terminal_reason'))
-    return found
+from run_state import push_records as _push_records  # noqa: E402
 
 
 TRANSCRIPT_TAIL_BYTES = 256 * 1024
@@ -1531,108 +1426,7 @@ def trunk_state_dir(repo: Path, state: Path | None = None) -> Path:
     return state / f'claude-trunk-verify-{repo_scope.repo_scope_id(repo)}'
 
 
-def _trunk_facts(repo: Path, *, now: float, runtime: Path | None,
-                 state: Path | None) -> dict:
-    """`issues/239`: the structured twin of `trunk_lines` -- same files, same
-    git questions, returned as a dict instead of printed."""
-    def git(*args: str) -> str | None:
-        done = subprocess.run(['git', '-C', str(repo), *args],
-                              capture_output=True, text=True)
-        return done.stdout.strip() if done.returncode == 0 else None
-
-    facts: dict = {'state': 'disabled', 'verified': None, 'master': None,
-                   'behind': None, 'culprit': None, 'culprit_subject': None,
-                   'running_sha': None, 'running_minutes': None,
-                   'verifier_armed': False, 'verifier_pid': None,
-                   'running_seconds': None, 'current_unreadable': False,
-                   'red_tests': [], 'red_tip': None, 'red_handler': None,
-                   'red_ahead': None, 'expected_seconds': None, 'bisect_step': 0,
-                   'round_kind': None, 'progress_pct': None}
-    verified = git('rev-parse', '-q', '--verify', 'refs/heads/verified')
-    if not verified:
-        return facts
-    scope = repo_scope.repo_scope_id(repo)
-    runtime = runtime or Path(os.environ.get('XDG_RUNTIME_DIR') or '/tmp')
-    lock_dir = runtime / f'claude-trunk-verify-{scope}'
-    state_dir = trunk_state_dir(repo, state)
-    def read_lines(path: Path) -> list[str]:
-        try:
-            return path.read_text(encoding='utf-8', errors='replace').splitlines()
-        except OSError:
-            return []
-
-    def estimate(kind: str) -> float | None:
-        durations = []
-        for line in read_lines(state_dir / ('durations-docs' if kind == 'docs' else 'durations'))[-5:]:
-            try:
-                value = float(line)
-                if 0 <= value < float('inf'):
-                    durations.append(value)
-            except ValueError:
-                pass
-        return median(durations) if durations else None
-
-    def progress_pct(started: int) -> int | None:
-        best: tuple[float, Path] | None = None
-        for name in ('verify-output', 'tip-output'):
-            path = lock_dir / name
-            try:
-                mtime = path.stat().st_mtime
-            except OSError:
-                continue
-            if mtime >= started and (best is None or mtime > best[0]):
-                best = (mtime, path)
-        if best is None:
-            return None
-        try:
-            with open(best[1], 'rb') as handle:
-                handle.seek(0, os.SEEK_END)
-                handle.seek(max(0, handle.tell() - 65536))
-                tail = handle.read().decode('utf-8', errors='replace')
-        except OSError:
-            return None
-        marks = re.findall(r'\[\s*(\d{1,3})%\]', tail)
-        return int(marks[-1]) if marks else None
-
-    facts['expected_seconds'] = estimate('full')
-    facts['state'] = 'green'
-    facts['verified'] = verified
-    facts['master'] = git('rev-parse', 'master')
-    behind = git('rev-list', '--first-parent', '--count', f'{verified}..master')
-    facts['behind'] = int(behind) if behind and behind.isdigit() else None
-    facts['verifier_armed'] = bool(services_registry.alive('trunk_verify', repo, runtime=runtime))
-    if facts['verifier_armed']:
-        pid_file = lock_dir / 'trunk.pid'
-        facts['verifier_pid'] = pid_file.read_text().strip() if pid_file.exists() else '?'
-    current = lock_dir / 'current'
-    if current.exists():
-        try:
-            fields = current.read_text().strip().split('\t')
-            sha, started = fields[:2]
-            facts['bisect_step'] = int(fields[2]) if len(fields) > 2 else 0
-            facts['round_kind'] = 'docs' if len(fields) > 3 and fields[3] == 'docs' else 'full'
-            facts['expected_seconds'] = estimate(facts['round_kind'])
-            facts['running_sha'] = sha
-            facts['progress_pct'] = progress_pct(int(started))
-            facts['running_seconds'] = max(0.0, now - int(started))
-            facts['running_minutes'] = int(facts['running_seconds'] // 60)
-            facts['state'] = 'verifying'
-        except (ValueError, OSError):
-            facts['current_unreadable'] = True
-    red = state_dir / 'red'
-    if red.exists():
-        fields = red.read_text().strip().split('\t')
-        culprit = fields[0]
-        facts['red_tip'] = fields[1] if len(fields) > 1 else None
-        facts['red_tests'] = read_lines(state_dir / 'red-tests')
-        if facts['red_tip']:
-            ahead = git('rev-list', '--count', f"{facts['red_tip']}..master")
-            facts['red_ahead'] = int(ahead) if ahead and ahead.isdigit() else None
-        facts['red_handler'] = red_handler(repo, culprit)
-        facts['state'] = 'red'
-        facts['culprit'] = culprit
-        facts['culprit_subject'] = git('log', '-1', '--format=%s', culprit) or '?'
-    return facts
+from trunk_state import trunk_facts as _trunk_facts  # noqa: E402
 
 
 def paused_until_path(repo: Path = REPO, runtime: Path | None = None,

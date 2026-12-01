@@ -29,7 +29,8 @@ from typing import IO
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import decider_select
-from board_model import _trunk_facts, header_value, legs_tsv_path, trunk_state_dir
+from board_model import header_value, legs_tsv_path, trunk_state_dir
+from trunk_state import trunk_facts as _trunk_facts
 from inbox_scan import header
 from inbox_wait import hits
 import loop_lock

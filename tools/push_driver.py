@@ -35,6 +35,7 @@ CORE = core_root()
 
 import legs_tsv  # noqa: E402
 import board_model  # noqa: E402
+from run_state import push_records as read_push_records, in_flight_ticket_paths  # noqa: E402
 import agent_pick  # noqa: E402
 import codex_quota  # noqa: E402
 import decider_select  # noqa: E402
@@ -84,9 +85,9 @@ def _hits(header: dict[str, str]) -> int:
 
 
 def candidates(*, header_reader=_header, push_runs=board_model.push_runs) -> list[board_model.PushRecord]:
-    records = board_model._push_records(board_model.push_state_dir())
+    records = read_push_records(board_model.push_state_dir())
     runs = push_runs()
-    in_flight = board_model._in_flight_ticket_paths(runs) if runs is not None else set()
+    in_flight = in_flight_ticket_paths(runs) if runs is not None else set()
     result = []
     for record in records.values():
         if record.ended_cleanly:
@@ -118,7 +119,7 @@ def unclaimed(*, header_reader=_header, tickets=None,
         tickets = [t.relative_to(REPO).as_posix() for t in board_model.ISSUES]
     stale = {item.ticket for item in candidates(header_reader=header_reader)}
     runs = push_runs()
-    in_flight = board_model._in_flight_ticket_paths(runs) if runs is not None else set()
+    in_flight = in_flight_ticket_paths(runs) if runs is not None else set()
     result = []
     for ticket in tickets:
         if ticket in stale or ticket in in_flight:
@@ -504,7 +505,7 @@ def _dispatchable_unclaimed(items: list[tuple[str, str]], header_reader,
 def run_one(records: list[board_model.PushRecord],
             unclaimed_items: list[tuple[str, str]] | None = None,
             *, header_reader=_header,
-            push_records=lambda: board_model._push_records(board_model.push_state_dir()),
+            push_records=lambda: read_push_records(board_model.push_state_dir()),
             route_ticket=_route_to_decider) -> int:
     for record in records:
         header = header_reader(record.ticket)
@@ -665,7 +666,7 @@ def _agent(repo: Path, rel: str, text: str | None = None, *, records=None) -> st
         from protocol_ref import ticket_text, transport_branch
         text = ticket_text(repo, transport_branch(repo), rel)
     if records is None:
-        records = board_model._push_records(board_model.push_state_dir())
+        records = read_push_records(board_model.push_state_dir())
     return _agent_for(rel, records, _parse_header((text or '').split('\n\n', 1)[0]))
 
 
@@ -755,7 +756,7 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
     script = push_one or CORE / 'tools' / 'push_one.sh'
     started: list[tuple[str, subprocess.Popen]] = []
     taken: list[str] = []
-    push_records = board_model._push_records(board_model.push_state_dir())
+    push_records = read_push_records(board_model.push_state_dir())
     texts = {ticket.full_path: ticket.text for ticket in tickets}
     def header_of(rel: str) -> dict[str, str]:
         return _parse_header(texts.get(rel, ''))
@@ -764,7 +765,7 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
     rescue_tickets = {record.ticket for record in rescues}
     ready_rows = {row.ticket.full_path: row for row in plan.rows
                   if row.ticket.status == 'ready-for-agent'}
-    busy = board_model._in_flight_ticket_paths(runs)
+    busy = in_flight_ticket_paths(runs)
     busy_touches = [path for rel in busy for path in touches.declared(repo, rel)]
 
     def start_rescues() -> None:
@@ -1139,7 +1140,7 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.fast_fail_agent:
-        records = board_model._push_records(board_model.push_state_dir())
+        records = read_push_records(board_model.push_state_dir())
         print(fast_fail_agent(args.fast_fail_agent, records) or '')
         return 0
     if args.check_after:
