@@ -784,7 +784,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.buffer.write(f'RESULT {json.dumps(payload, ensure_ascii=False)}\n'.encode('utf-8'))
         sys.stdout.buffer.flush()
     finally:
-        if result.output_path is not None:
+        if result.output_path is not None and req.output_file is None:
             result.output_path.unlink(missing_ok=True)
     return result.exit_code
 
