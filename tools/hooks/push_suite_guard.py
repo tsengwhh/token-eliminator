@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#: role: hook
+#: role: hook, lib
 """Refuse the whole test suite inside a PUSH leg (`session-workflow/issues/440`)."""
 
 from __future__ import annotations

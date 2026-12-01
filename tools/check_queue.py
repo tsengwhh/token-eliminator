@@ -509,6 +509,25 @@ def main() -> int:
     for rel, number, status in parked_after_tickets():
         print(f'warning: After 指向 {number}（{status}，尚未落地），這張票正被阻塞：{rel}')
 
+    level_gaps = []
+    try:
+        from ticket_level import estimate as estimate_level, header_level
+    except ImportError:
+        estimate_level = header_level = None
+    for path, _text in _ready_ticket_texts() if estimate_level else ():
+        try:
+            est = estimate_level(path, REPO)
+            declared_level = header_level(path)
+        except OSError:
+            continue
+        if est.level == 'L4' or (declared_level and declared_level != est.level):
+            level_gaps.append((str(path.relative_to(REPO)), declared_level, est))
+    if level_gaps:
+        print('warning: ready-for-agent 票的估算等級與票頭不符或為 L4（只警告，不影響 exit code；issues/682）：')
+        for rel, declared_level, est in level_gaps:
+            print(f'  - {rel}：票頭 {declared_level or "（無）"}，估算 {est.level}'
+                  f'（Mod={est.mod} Lang={est.lang} F={est.files} A={est.acceptance} M={est.mutations}）')
+
     uncommitted = uncommitted_open_tickets()
     if uncommitted:
         print('warning: open ticket not committed (only this tree can see it):')

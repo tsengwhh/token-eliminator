@@ -19,10 +19,20 @@ import sys
 from pathlib import Path
 
 from related_tests import related_changes
+from ticket_level import estimate, header_level, summary
 from touches import declared
 
 from protocol_roots import repo_root  # noqa: E402
 ROOT = repo_root()
+
+
+def _test_file_limit() -> int:
+    sys.path.insert(0, str(Path(__file__).resolve().parent / 'hooks'))
+    try:
+        import push_suite_guard
+    except ImportError:
+        return 30
+    return getattr(push_suite_guard, 'PUSH_TEST_FILE_LIMIT', 30)
 
 
 def preflight(ticket: Path, root: Path = ROOT) -> int:
@@ -48,6 +58,18 @@ def preflight(ticket: Path, root: Path = ROOT) -> int:
               '.protocol/docs/agents/tools.md 要登記。')
     if not new_tools:
         print('（無）')
+    est = estimate(ticket, root)
+    print('\n估算等級（唯讀，只警告）')
+    print(summary(est))
+    declared_level = header_level(ticket)
+    if est.level == 'L4':
+        print('警告：估算為 L4，應拆票，不要以 ready-for-agent 直接派工')
+    if declared_level and declared_level != est.level:
+        print(f'警告：票頭 Level: {declared_level} 與估算 {est.level} 不一致')
+    limit = _test_file_limit()
+    if len(tests) > limit:
+        print(f'警告：相關測試共 {len(tests)} 檔超過合併前上限 {limit}，'
+              f'合併前僅跑前 {limit} 檔，建議拆票或於驗收點名關鍵測試')
     print('\n與「明確不要做的」衝突')
     for name in conflicts:
         print(f'衝突：{name}')

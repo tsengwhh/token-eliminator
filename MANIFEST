@@ -125,6 +125,7 @@ tools/internal/telegram_parse.py
 tools/telegram_watch.sh
 tools/lib/ticket_header.py
 tools/ticket_preflight.py
+tools/lib/ticket_level.py
 tools/lib/touches.py
 tools/trunk_red_report.py
 tools/trunk_verify.sh
