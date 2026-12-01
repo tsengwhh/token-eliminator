@@ -26,7 +26,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from check_queue import CLOSED, ROW, ticket_status  # noqa: E402
-from ticket_header import STAGE_CLOSED, set_header  # noqa: E402
+from ticket_header import STAGE_CLOSED, block, set_header  # noqa: E402
 from unmerged_work import (  # noqa: E402
     commits_for_ticket,
     format_report,
@@ -167,6 +167,23 @@ class ClosePlan(NamedTuple):
     result: dict
 
 
+def header_branch_dropped(text: str) -> dict[str, str]:
+    """Read per-branch adjudications only from the ticket header."""
+    result: dict[str, str] = {}
+    for line in block(text):
+        if not line.startswith('Close-Branch-Dropped:'):
+            continue
+        value = line.partition(':')[2].strip()
+        try:
+            branch, reason = _branch_dropped_entry(value)
+        except argparse.ArgumentTypeError as error:
+            raise Refused(f'Close-Branch-Dropped: {error}') from error
+        if branch in result:
+            raise Refused(f'Duplicate Close-Branch-Dropped branch: {branch}')
+        result[branch] = reason
+    return result
+
+
 def plan(spec: str, *, commit: str | None = None, wontfix: bool = False,
           repo: Path = REPO, today: str | None = None,
           branch_dropped: dict[str, str] | None = None) -> ClosePlan:
@@ -200,7 +217,12 @@ def plan(spec: str, *, commit: str | None = None, wontfix: bool = False,
             'that the ticket is still somebody\'s work and this tool would be '
             'taking it off them.'
         )
-    branch_dropped = branch_dropped or {}
+    adjudicated = header_branch_dropped(ticket.read_text(encoding='utf-8'))
+    for branch, reason in (branch_dropped or {}).items():
+        if branch in adjudicated and adjudicated[branch] != reason:
+            raise Refused(f'Conflicting branch-dropped reason for {branch}')
+        adjudicated[branch] = reason
+    branch_dropped = adjudicated
     scanned = unmerged_non_document_commits(repo)
     ticket_relative_posix = ticket.relative_to(repo).as_posix()
     own_branches = newest_per_branch(commits_for_ticket(scanned, ticket_relative_posix))

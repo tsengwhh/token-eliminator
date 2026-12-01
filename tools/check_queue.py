@@ -143,7 +143,18 @@ def handoffs_with_unmerged_work(only: str | None = None) -> list[str]:
                 continue
         elif ticket_status(path) not in HANDOFF_STATES:
             continue
-        relevant = commits_for_ticket(commits, ticket) + unattributed
+        relevant = commits_for_ticket(commits, ticket)
+        if (relevant and ticket_status(path) in CLOSED | {'needs-close'}
+                and ticket_header.field(path.read_text(encoding='utf-8'),
+                                        'Close-Branch-Dropped') is not None):
+            from close_ticket import Refused, header_branch_dropped
+            try:
+                dropped = header_branch_dropped(path.read_text(encoding='utf-8'))
+            except Refused as error:
+                out.append(f'{ticket}\n{error}')
+                continue
+            relevant = [c for c in relevant if c.branch not in dropped]
+        relevant += unattributed
         if relevant:
             out.append(f'{ticket}\n{format_report(relevant)}')
     return out
