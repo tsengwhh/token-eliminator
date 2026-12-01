@@ -17,6 +17,20 @@
   **寫在其他地方都不算**：工具和冷啟動的 session 都只讀這幾行，**寫在內文裡的狀態，它們看不見。**
 - 討論一律往檔案底部追加（append）。
 
+## 拆票：子票標題與母子關聯
+
+子票標題使用 ASCII 數字，禁止圈號（①②③）：
+
+- 一般段：`# <子票主題>（#<母票號> <n>/<N>）`
+- 最後的總驗收段：`# <子票主題>（#<母票號> <N>/<N>，總驗收）`
+
+子票票頭可選填 `Parent: 52`，值為單一數字母票號，表示由哪張母票拆出。
+`check_queue.py` 對未結子票檢查同 feature 目錄的母票：找不到、或母票已是
+`resolved`／`wontfix` 時只印警告，不影響 exit code；讀取時也接受 `Parent: #52`。
+
+拆出子票後，母票固定停放為 `Status: needs-info`、`Owner: decider`、`Stage: parked`。
+在母票 `## Decision` 寫明解除條件：最後一張子票帶總驗收落地後關母票。
+
 ## 開票用 `.protocol/tools/new_issue.sh`
 
 ```bash

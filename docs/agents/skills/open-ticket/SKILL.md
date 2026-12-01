@@ -26,6 +26,15 @@ description: 開票——把一件要做的事寫成實作端不必問就能做�
    fine-grained PAT 缺 `Contents: Read-only` 時，錯誤會出現 `defaultBranchRef`。
    失敗時保留草稿，依錯誤修好後重跑；`gh` 認證用 `gh auth login`，不自動重試或排隊。
 
+## 拆票時
+
+1. 子票標題用 `# <子票主題>（#<母票號> <n>/<N>）`；最後的總驗收段用
+   `# <子票主題>（#<母票號> <N>/<N>，總驗收）`。一律用 ASCII 數字，禁止圈號（①②③）。
+2. 子票票頭可選填 `Parent: <母票號>`，值為單一數字（例：`Parent: 52`）。
+   `check_queue.py` 對未結子票的母票不存在或已結只印警告，不影響 exit code。
+3. 母票固定停放為 `Status: needs-info`、`Owner: decider`、`Stage: parked`，在母票
+   `## Decision` 寫明解除條件：最後一張子票帶總驗收落地後關母票。
+
 ## 步驟
 
 1. `./.protocol/tools/new_issue.sh <feature> <slug> [decider|push]` 配號建檔（原子的）。

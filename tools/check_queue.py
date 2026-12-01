@@ -252,6 +252,30 @@ def dangling_after_tickets() -> list[tuple[str, str, str]]:
     return out
 
 
+def invalid_parent_tickets() -> list[tuple[str, str, str]]:
+    """Open children naming a missing or closed parent in the same feature.
+    Warning only."""
+    out: list[tuple[str, str, str]] = []
+    for path in ISSUES:
+        if ticket_status(path) in CLOSED:
+            continue
+        try:
+            text = path.read_text(encoding='utf-8', errors='replace')
+        except OSError:
+            continue
+        number = _header_raw(text, 'Parent').lstrip('#')
+        if not number:
+            continue
+        parent = next(iter(sorted(path.parent.glob(f'{number}-*.md'))), None)
+        if parent is None:
+            out.append((str(path.relative_to(REPO)), number, '找不到'))
+        else:
+            status = ticket_status(parent)
+            if status in CLOSED:
+                out.append((str(path.relative_to(REPO)), number, status))
+    return out
+
+
 _PARKED_AFTER_STATUSES = frozenset({'ready-for-human', 'needs-info', 'draft'})
 
 
@@ -466,6 +490,8 @@ def main() -> int:
         print(f'warning: Priority 認不出來，派工當作「中」：{rel}')
     for rel, number, why in dangling_after_tickets():
         print(f'warning: After 指向 {number}（{why}），這張票不會被派：{rel}')
+    for rel, number, why in invalid_parent_tickets():
+        print(f'warning: Parent 指向 {number}（{why}）：{rel}')
     for cycle in after_cycle_tickets():
         chain = ' -> '.join([*cycle, cycle[0]])
         print(f'warning: After 循環相依，這些票不會被派：{chain}')
