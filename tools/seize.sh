@@ -71,14 +71,19 @@ import sys
 path, run_id, timestamp, ticket, tools = sys.argv[1:]
 sys.path.insert(0, tools + '/lib')
 import board_model
+import run_state
 
-for run in board_model.push_runs() or []:
-    matches = run.ticket == ticket if run.record_found else any(
-        run.lock.name == (ticket + '-' + stage).replace('/', '-').replace('.', '-') + '.lock'
-        for stage in board_model.unmerged_work._LEG_STAGES
-    )
-    if run.in_flight and matches:
-        print(f'這張票有一棒在跑（run={run.run_id or "未知"}），seize 不會停它；整合時後到的一方會衝突', file=sys.stderr)
+state = run_state.in_flight()
+if not state.known:
+    print('這張票可能有一棒在跑（棒的狀態目錄讀不到），seize 不會停它；整合時後到的一方會衝突', file=sys.stderr)
+else:
+    for run in state.runs:
+        matches = run.ticket == ticket if run.record_found else any(
+            run.lock.name == (ticket + '-' + stage).replace('/', '-').replace('.', '-') + '.lock'
+            for stage in board_model.unmerged_work._LEG_STAGES
+        )
+        if matches:
+            print(f'這張票有一棒在跑（run={run.run_id or "未知"}），seize 不會停它；整合時後到的一方會衝突', file=sys.stderr)
 
 with open(path, encoding='utf-8') as handle:
     lines = handle.read().split('\n')

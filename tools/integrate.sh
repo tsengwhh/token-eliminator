@@ -443,12 +443,13 @@ PYEOF
 locked_run_ids() {
     "$PY" - "$TOOLS_DIR" <<'PYEOF'
 import sys
-sys.path.insert(0, sys.argv[1] + '/internal')
 sys.path.insert(0, sys.argv[1] + '/lib')
-sys.path.insert(0, sys.argv[1])
-import board_model
-for run in (board_model.push_runs() or []):
-    if run.in_flight and run.run_id:
+import run_state
+state = run_state.in_flight()
+if not state.known:
+    raise SystemExit(1)
+for run in state.runs:
+    if run.run_id:
         print(run.run_id)
 PYEOF
 }
@@ -472,7 +473,10 @@ prune() {
     fi
 
     local LOCKED
-    LOCKED="$(locked_run_ids)"
+    if ! LOCKED="$(locked_run_ids)"; then
+        printf '棒的狀態目錄讀不到，保守視為有棒在飛，不動任何 worktree。\n' >&2
+        return 0
+    fi
 
     process_entry() {  # process_entry <path> <branch, empty if detached>
         local path="$1" branch="$2"

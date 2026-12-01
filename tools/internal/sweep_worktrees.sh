@@ -19,12 +19,13 @@ repo_root() {
 locked_run_ids() {
     "$PY" - "$TOOLS_DIR" <<'PYEOF'
 import sys
-sys.path.insert(0, sys.argv[1] + '/internal')
 sys.path.insert(0, sys.argv[1] + '/lib')
-sys.path.insert(0, sys.argv[1])
-import board_model
-for run in (board_model.push_runs() or []):
-    if run.in_flight and run.run_id:
+import run_state
+state = run_state.in_flight()
+if not state.known:
+    raise SystemExit(1)
+for run in state.runs:
+    if run.run_id:
         print(run.run_id)
 PYEOF
 }
@@ -56,7 +57,20 @@ if [ ! -d "$WT_DIR" ]; then
     exit 0
 fi
 
-LOCKED="$(locked_run_ids)"
+LOCKED=""
+"$PY" "$TOOLS_DIR/lib/run_state.py" --any >/dev/null 2>&1
+ANY_RC=$?
+if [ "$ANY_RC" -eq 1 ]; then
+    LOCKED=""
+elif [ "$ANY_RC" -eq 0 ]; then
+    if ! LOCKED="$(locked_run_ids)"; then
+        printf '棒的狀態目錄讀不到，保守視為有棒在飛，不動任何 worktree。\n' >&2
+        exit 0
+    fi
+else
+    printf '棒的狀態探針失敗，保守視為有棒在飛，不動任何 worktree。\n' >&2
+    exit 0
+fi
 
 REMOVED_TREES=0
 REMOVED_BRANCHES=0

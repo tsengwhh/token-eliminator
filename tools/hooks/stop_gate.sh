@@ -133,7 +133,7 @@ if [ "$MY_ROLE" = "decider" ] \
    && [ -f "$PROTOCOL_CORE_ROOT/tools/inbox_wait.py" ] \
    && ! "$PY" "$PROTOCOL_CORE_ROOT/tools/internal/watcher_standdown.py" --is-down inbox_wait.py >/dev/null 2>&1; then
     IW_FLYING=""
-    IW_OUT="$("$PY" -c 'import sys; sys.path.insert(0, __import__("os").environ["PROTOCOL_CORE_ROOT"] + "/tools/lib"); import board_model as b; r = b.push_runs(); sys.exit(2 if r is None else 0 if any(x.in_flight for x in r) else 1)' 2>/dev/null)" && IW_RC=0 || IW_RC=$?
+    "$PY" "$PROTOCOL_CORE_ROOT/tools/lib/run_state.py" --any >/dev/null 2>&1 && IW_RC=0 || IW_RC=$?
     if [ "$IW_RC" -ne 1 ]; then
         IW_FLYING=1
     elif [ -f "$PROTOCOL_CORE_ROOT/tools/push_driver.py" ]; then

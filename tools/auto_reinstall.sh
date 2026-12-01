@@ -32,20 +32,10 @@ fi
 
 BEFORE_STATUS="$(git -C "$REPO" status --porcelain 2>/dev/null)"
 REASON=""
-"$PY" - "$HERE" <<'PYEOF'
-import sys
-sys.path.insert(0, sys.argv[1] + '/internal')
-sys.path.insert(0, sys.argv[1] + '/lib')
-sys.path.insert(0, sys.argv[1])
-import board_model
-runs = board_model.push_runs()
-if runs is None:
-    raise SystemExit(2)
-raise SystemExit(3 if any(run.in_flight for run in runs) else 0)
-PYEOF
+"$PY" "$HERE/lib/run_state.py" --any >/dev/null 2>&1
 case $? in
-    0) ;;
-    3) REASON="有棒在飛，裝到一半會新舊工具混用" ;;
+    1) ;;
+    0) REASON="有棒在飛，裝到一半會新舊工具混用" ;;
     *) REASON="棒的狀態目錄讀不到，不能確認沒有棒在飛" ;;
 esac
 

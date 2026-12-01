@@ -347,23 +347,24 @@ in_flight_legs() {  # -> "<ticket>\t<stage>\t<pid>" per held lock, ours excluded
     CLAUDE_PUSH_STATE_DIR="$STATE_DIR" "$PY" - "$REPO" "$LOCK" "$PROTOCOL_CORE_ROOT/tools" <<'PYEOF'
 import sys
 from pathlib import Path
-sys.path.insert(0, sys.argv[-1] + '/internal')
 sys.path.insert(0, sys.argv[-1] + '/lib')
-sys.path.insert(0, sys.argv[-1])
-import board_model
-runs = board_model.push_runs()
-if runs is None:  # the directory is there and unreadable -- not an empty queue
+import run_state
+state = run_state.in_flight()
+if not state.known:  # the directory is there and unreadable -- not an empty queue
     raise SystemExit(1)
 caller_lock = Path(sys.argv[2]).resolve()
-for run in runs:
-    if run.in_flight and run.lock.resolve() != caller_lock:
+for run in state.runs:
+    if run.lock.resolve() != caller_lock:
         print('\t'.join((run.ticket, run.stage, str(run.holder_pid))))
 PYEOF
 }
 
 if [ "$MAX_CONCURRENT" -gt 0 ] && [ "$CHAIN_LEG" -le 1 ]; then
     if ! LEGS="$(in_flight_legs)"; then
-        printf '[push] 數不出在跑的棒數（探針失敗）——這一棒不套用併發上限。\n' >&2
+        printf '[push] 數不出在跑的棒數（狀態目錄讀不到）——保守視為已達併發上限（上限 %s），不派這一棒。\n' \
+            "$MAX_CONCURRENT" >&2
+        printf '  退出碼 3。2 是「同一票同一階段已經有人在跑」，兩件事不一樣。\n' >&2
+        exit 3
     else
         RUNNING=0
         while IFS= read -r line; do
