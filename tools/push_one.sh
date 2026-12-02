@@ -510,170 +510,31 @@ if [ -n "${CLAUDE_PUSH_PREVIOUS_BRANCH:-}" ]; then
         "$CLAUDE_PUSH_PREVIOUS_BRANCH")"
 fi
 
-if [ "$STAGE" = 'close' ]; then
-    CLOSE_AUTHORITY_NOTE="$(cat <<'EOF'
-**這一棒可以把這張票結案** —— 這正是 close 這個 PUSH 階段存在的理由。
-`push_stop_gate.sh` 放行的判準是「你在被派來之前不是這張票的 Actor」，不是
-「PUSH 不能關」；你若真的獨立複驗過且票上沒有「只列不裁」，讓
-`close_ticket.sh` 把 `Status:` 改成 `resolved`／`wontfix` 就是正確的結束方式，
-不需要再路由給任何人。
-EOF
-)"
-else
-    CLOSE_AUTHORITY_NOTE="$(cat <<'EOF'
-**你不可以把這張票結案。** PUSH 的 implement／review／triage 棒都沒有那個權限：
-`Stage: closed`／`Status: resolved`／`Status: wontfix` 都不是你的出口，
-而閘門會擋下來。**做實作的人不能宣告自己做完了**——在 PULL 那是一條規則，
-在這裡它是事實：審那一棒開始的時候，你已經不存在了。
-EOF
-)"
+case "$STAGE" in
+    implement)
+        ROLE_CONTRACT="$PROTOCOL_CORE_ROOT/docs/agents/roles/push-implement.md"
+        STAGE_NOTE='遇落差的通知指令：__REPO__/.protocol/tools/notify.sh "<票號> 需要裁決：<一句話>"' ;;
+    review)
+        ROLE_CONTRACT="$PROTOCOL_CORE_ROOT/docs/agents/skills/review-ticket/SKILL.md"
+        STAGE_NOTE='交接用 `## Review（…）`，依 skill 的 `Bounces` 與 `needs-close` 入口路由。' ;;
+    close)
+        ROLE_CONTRACT="$PROTOCOL_CORE_ROOT/docs/agents/skills/close-ticket/SKILL.md"
+        STAGE_NOTE='' ;;
+    triage)
+        ROLE_CONTRACT="$PROTOCOL_CORE_ROOT/docs/agents/roles/push-triage.md"
+        STAGE_NOTE='' ;;
+esac
+if [ ! -f "$ROLE_CONTRACT" ] || [ ! -r "$ROLE_CONTRACT" ]; then
+    printf '[push] 角色契約不存在或不可讀：%s\n' "$ROLE_CONTRACT" >&2
+    exit 2
 fi
 
-if [ "$STAGE" = 'implement' ]; then
-    ROUTING_INSTRUCTIONS="$(cat <<'EOF'
-**票上「明確不要做的」那一節是硬邊界**（`CLAUDE.md`〈驗收條件要含一節「明確不要做的」〉)。
-它列的每一件都是實作端會順手做的事,而具名說了不要做。**順手做了就是沒做到票要求的,
-那是退回的第一種理由。** 覺得其中一條擋住了必要的改動,就寫進 `## Resolution`
-說明為什麼——**那是路由給裁決端的落差,不是自己放行的理由。**
+ROLE_CONTRACT_REF=".protocol/${ROLE_CONTRACT#"$PROTOCOL_CORE_ROOT/"}"
 
-**交接證據寫在 `## Resolution（…）` 這個標題底下**，不是 `## Implement（…）`
-或其他你自己取的名字。`check_queue.py` 的 `handoffs_with_no_record` 只認
-`## Resolution` 或 `## Review` 這兩個標題（`issues/140`：票 `137` 那一棒寫了
-完整證據卻掛在 `## Implement（…）` 底下，閘門擋下，裁決端得手改別人寫的標題）。
-
-路由的寫法：照 `.protocol/docs/agents/integration.md` 併回 master，把票檔的 header 改成
-
-    Status: needs-review
-    Owner: push
-    Stage: review
-
-`Owner: push` 是刻意的：**這張票的下一棒也由 PUSH 跑**，而 `push` 不是任何常駐 session
-持有的槽，所以沒有人會被叫醒去搶它。**那是正常的鏈；被閘門擋下的異常出口用 `decider`，
-見 `push_stop_gate.sh`。** 需要裁決而不是實作 →
-Status: needs-triage / Owner: decider / Stage: close。**兩種都要 commit。**
-
-**碰到需要裁決的落差、或判斷這張票一棒做不完時，當下就通知，不要等收尾**：
-
-    __REPO__/tools/notify.sh "<票號> 需要裁決：<一句話>"
-
-然後照舊繼續做不受影響的部分（不要停下來等人）。**判斷一棒做不完 → 不要先做一半，
-直接路由 `needs-triage / decider / close` 並結束。** 路徑一律用上面那個主樹的絕對路徑：
-`notify.sh` 會 `cd` 到自己所在的 repo 讀 `.env.notify`，worktree 裡沒有那個檔，
-用相對路徑會靜默地什麼都不送。
-EOF
-)"
-elif [ "$STAGE" = 'review' ]; then
-    ROUTING_INSTRUCTIONS="$(cat <<'EOF'
-**審票的下限,而它不是「讀一遍」**（`.protocol/docs/agents/cross-session-decisions.md` §②）:
-
-  1. **自己重跑覆蓋那段碼的測試檔**,並確認**驗證前後 HEAD 相同**
-     （全套由 `trunk_verify.sh` 在合併後跑,不要跑 `make verify`；整合用 `integrate.sh --post-merge`）。
-  2. **自己重算對方報的關鍵數字**（測試數、覆蓋範圍、`grep` 的結果）。
-  3. **對它新加的守衛做一次突變**（`./.protocol/tools/mutate.sh`):把它該擋的東西塞回去,
-     確認會紅,再還原。
-
-**做不到這三件就不是審票。** 而要貼實際輸出,不是結論——「突變過了」不算,
-要有那幾行 `FAILED`。理由:這三件的價值全在於**它們無法靠讀報告偽造**。
-
-每一發突變在 Review 段另寫一行，以 `重現：` 開頭，後面是可以原樣貼進 shell 的 `./.protocol/tools/mutate.sh …` 指令（含 `--expect-red`、`--` 與測試指令）。
-
-**審票的上限,而它是列舉的**（`CLAUDE.md`〈退回的判準是列舉的〉):
-**退回只有三種理由**——
-
-  1. 改動沒做到票要求的事。
-  2. 它新加的守衛擋不住它該擋的東西（突變沒被殺)。
-  3. 它弄壞了既有的東西。
-
-**其餘一律寫進一節「只列不擋」,然後照結論路由**:散文、命名、
-判準比需要的寬但那件事已經有覆蓋、以及票沒有要求的檔案裡的發現。
-**`Bounces:` 已經是 1 之後,只有上面第 1 種可以再退回。**
-
-**「只列不擋」不是放水**:那一節仍然要貼實際輸出,而它會變成下一張票的驗收條件。
-
-**交接證據寫在 `## Review（…）` 這個標題底下**，不是別的標題。同一個閘門、
-同一個判準（`issues/140`；`check_queue.py` 的 `handoffs_with_no_record` 只認
-`## Resolution` 或 `## Review`）。
-
-路由的寫法：照 `.protocol/docs/agents/integration.md` 併回 master，依審查結果把票檔的 header 路由到下一個階段：
-
-    審過通過：
-    Status: needs-close
-    Owner: decider
-    Stage: close
-
-    審出要改的東西 → 先看 `Stage:` 那一行後面有沒有 `Bounces:`（沒有這一行等於 0）：
-
-    這是第一次退回（原本沒有 Bounces，或 Bounces: 0）：
-    Status: ready-for-agent
-    Owner: push
-    Stage: implement
-    Bounces: 1
-
-    這已經是第二次退回（原本就是 Bounces: 1）→ **不要再退回實作**，這代表票問錯了
-    問題（`session-workflow/issues/147`），改成：
-    Status: needs-triage
-    Owner: decider
-    Stage: close
-    Bounces: 2
-
-`Bounces:` 只在退回實作，或退回已經到第二次時寫／改；審過通過就不用動它。
-需要裁決而不是實作（跟退回次數無關的那種）→ Status: needs-triage / Owner: decider / Stage: close。
-**所有路由都要 commit。**
-EOF
-)"
-elif [ "$STAGE" = 'close' ]; then
-    ROUTING_INSTRUCTIONS="$(cat <<'EOF'
-你這一棒要做的事，依序：
-
-  1. **獨立複驗**：自己下一發反向突變（`./.protocol/tools/mutate.sh`），不要重跑票上任何
-     一發已經貼過的突變——那是別人的量測，不是你的。
-  2. 在票檔寫 `## 關票` 段落（貼上你自己這發突變的紅綠輸出）。
-  3. 跑 `./.protocol/tools/close_ticket.sh <這張票>`。
-
-**票上仍有「只列不裁」時不可以關**（`.protocol/docs/agents/cross-session-decisions.md`
-〈審票通過 ≠ 可以關〉那張表已經裁過）：把票檔的 header 改成
-
-    Status: needs-triage
-    Owner: decider
-    Stage: close
-
-而不是關掉它。
-
-`close_ticket.sh` 只改票檔、`QUEUE.md`、`QUEUE-archive.md` 這三個檔案——它不會
-自己 commit。**發現要改程式才能收尾 → 路由回 needs-triage，不要自己動程式**
-（`session-workflow/issues/170`〈明確不要做的〉：close 棒沒有改程式的權限）。
-
-真的關成功時，`close_ticket.sh` 已經把 `Status:` 改成 `resolved`（或 `--wontfix`
-時的 `wontfix`）——那一份改動連同 `## 關票` 段落一次 commit。
-**所有路由（包含關掉）都要 commit。**
-EOF
-)"
-elif [ "$STAGE" = 'triage' ]; then
-    ROUTING_INSTRUCTIONS="$(cat <<'EOF'
-**前一棒的結論是主張，不是事實**——把它讀成「有人這樣宣稱」，逐條回 repo 查證
-（grep、讀那個檔案、跑那個指令）之後才能採信或推翻，不要照抄。
-
-查證完，把查證過程寫進 `## Decision`，然後路由：
-
-    查證後這張票該繼續實作 → Status: ready-for-agent / Owner: push    / Stage: implement
-    查證後這張票該重新審查 → Status: needs-review    / Owner: push    / Stage: review
-    查證後可以直接關      → Status: needs-close     / Owner: decider / Stage: close
-
-這一棒能裁這張票，但**不能單方面擴大範圍**：這次裁決如果長出了新工作（開票、
-改門檻、宣告「這個不做」以外的新決定），開一張新票，新票一律
-Status: needs-triage / Owner: decider——這張票本身仍照上面三條之一路由，
-不要把新範圍的裁決寫進這張票的 header。
-
-真的裁不出來（查證完仍然沒有答案）→ 維持這張票
-Status: needs-triage / Owner: decider，不要自己再判一次「escalate」——
-那正是這一棒要打破的循環。
-
-**你不可以關票**（見下面「你不可以把這張票結案」），**也不可以加任何放行旗標**
-——這一棒沒有 `--override-hits` 的授權。
-
-**所有路由都要 commit。**
-EOF
-)"
+if [ "$STAGE" = 'close' ]; then
+    CLOSE_AUTHORITY_NOTE='這一棒可以把這張票結案，但不可改產品碼；有只列不裁就路由 needs-triage / decider / close。'
+else
+    CLOSE_AUTHORITY_NOTE='你不可以把這張票結案；只走本階段契約的交接出口。'
 fi
 
 PUSH_PROMPT_MARKER="$(cat "$PROTOCOL_CORE_ROOT/tools/internal/push_prompt_marker.txt")"
@@ -710,67 +571,45 @@ __MARKER__
   票：__TICKET__
   階段：__STAGE__
 
-冷啟動入口照 .scratch/QUEUE.md 的「冷啟動接手」段走，但那張票本身不要整張讀
-（`session-workflow/issues/150`：票會被前面幾棒的散文養大，讀成本比 CLAUDE.md 貴）——
-只讀 header、所有 `## Decision`、所有 `## 已否證`（如果有）、最後一次 `## Resolution`／`## Review`。
-CLAUDE.md 照舊整份讀。`.protocol/docs/agents/cross-session-decisions.md` **只讀下面這幾節**（以標題開頭比對），
-其餘是背景，這一棒不必讀：
+先讀並遵守本階段角色契約（唯一真相來源）：`__ROLE_CONTRACT__`。
+__STAGE_NOTE__
+
+冷啟動入口照 .scratch/QUEUE.md 的「冷啟動接手」段走；票只讀 header、所有 `## Decision`、
+所有 `## 已否證`（如果有）、最後一次 `## Resolution`／`## Review`，以及驗收條件與「明確不要做的」。
+CLAUDE.md 照舊整份讀。`.protocol/docs/agents/cross-session-decisions.md` 只讀以下標題開頭的節：
 
 __READING__
 
 **沒有人會給你提示或答案。**
 
-**這一棒要開 worktree 時用這個 branch 名字，不是自己取**：
+開 worktree 時用指定 branch：
 
     __BRANCH__
 
-**worktree 要建在這個目錄，平的，不要巢狀成 `.worktrees/push/<slug>/...`**
-（`git worktree remove` 不會清掉巢狀那層父目錄，砍完會留下空殼）：
+worktree 目錄（平的，不要巢狀）：
 
     __WORKTREE_DIR__
-
-理由：一棒被砍在半路留下的東西要能被找到，而推導出來的名字才可被找到
-（`session-workflow/issues/146`）——自己取的名字，砍了之後沒有東西可以去找。
 __PREVIOUS_BRANCH_NOTE__
-**順序很重要，而它不是「做完才 commit」**：在自己的 branch 上小步 commit 是秒級、
-不需要跑 `make verify`，一旦手上有一個能站得住的最小成果就先 commit。
-**整合留在你真的要交棒的那一刻，整棒只做一次**：
-`.protocol/tools/integrate.sh --post-merge <你的 worktree> -- <覆蓋你那段碼的測試指令>`
-（merge master、跑那幾個測試、`--ff-only`，輸了自動重試）。**不要跑 `make verify`**（不帶路徑的 `pytest`、`make test` 一樣，`push_suite_guard.sh` 會擋）——
-全套由背景的 `trunk_verify.sh` 在合併後對 master 跑（`.protocol/docs/agents/integration.md`）。
-不要為了搶在被砍之前而提前重複做它。
-理由是可量測的：這個 session 有預算上限，撞到就當場停，
-而「在自己的 branch 上連 commit 都沒有」正是這套協定要避免的半完成狀態
-（`session-workflow/issues/71`：拒絕了但寫了一半，比什麼都沒做更糟）。
-**小步 commit 之後再繼續改，預算切斷留下的是一個有進度、下一棒接得上的 branch。**
+不要等做完才 commit；一有最小成果就先在自己的 branch 上小步 commit（`session-workflow/issues/71`）。
+交棒時只整合一次：`.protocol/tools/integrate.sh --post-merge <你的 worktree> -- <覆蓋測試指令>`。
+不要跑 `make verify`、`make test` 或不帶測試路徑的 pytest；全套由背景驗證者跑。
+整合細節照 `.protocol/docs/agents/integration.md`。
 
-**第一次 commit 的時候，在票檔的 `Stage:` 那一行後面加一行**：
+第一次 commit 時，在票檔 `Stage:` 行後新增：
 
     Actor: __RUN__
 
-那是這次執行的身分（一次性 session 沒有槽位，run id 是它唯一的名字），而它**只在
-你真的 commit 了東西時才該出現在票裡**——一個什麼都沒做的 run 不該在票上留下痕跡。
-`Actor:` 是 append-only：**已經在那裡的別動，加你自己那一行。**
-
-__ROUTING__
+`Actor:` 是 append-only，既有行保留；沒有 commit 的 run 不留 Actor。
 
 __CLOSE_AUTHORITY_NOTE__
-
-**兩件明白告知你不要做的事**：
-
-1. **不要跑 ./.protocol/tools/inbox_watch.sh，不要認領任何槽位。** 線上有四個常駐 session
-   持有那些槽，你認領會偷走其中一個，而被偷的那一個不會收到任何訊號。
-2. **不要跑 ./.protocol/tools/roster.py --record-claim。** 它目前沒有 already-owned 檢查
-   （那正是 session-workflow/issues/74 這張票在講的事），呼叫它會直接覆寫別人的槽。
-
-你沒有槽位，也不需要槽位——你的工作是這張票的這個階段，做完就結束。
 EOF
 )"
 PROMPT="${PROMPT_TEMPLATE//__MARKER__/$PUSH_PROMPT_MARKER}"
 PROMPT="${PROMPT//__TICKET__/$TICKET}"
 PROMPT="${PROMPT//__STAGE__/$STAGE}"
 PROMPT="${PROMPT//__RUN__/$RUN_ID}"
-PROMPT="${PROMPT//__ROUTING__/$ROUTING_INSTRUCTIONS}"
+PROMPT="${PROMPT//__ROLE_CONTRACT__/$ROLE_CONTRACT_REF}"
+PROMPT="${PROMPT//__STAGE_NOTE__/$STAGE_NOTE}"
 PROMPT="${PROMPT//__READING__/$READING}"
 PROMPT="${PROMPT//__REPO__/$REPO}"
 PROMPT="${PROMPT//__BRANCH__/$CLAUDE_PUSH_BRANCH}"
