@@ -37,6 +37,7 @@ Stage:  implement
 - `trunk_verify.sh --watch`：在背景對 `master` 跑全套 `make verify`，綠燈推進 `verified`，紅燈自動 `bisect` 找出 culprit。
 - `decider_loop.py`：在無互動裁決端時自動重現審票突變關票（`close_reproduced.py`）或呼叫一次性 `decider_turn.sh` 裁決。
 - `remote_chat.py`：透過 Telegram 接收遠端指令並經 `land.sh` 序列化落地。
+- `import_issues.py`（主力開發 repo 專用）：把消費者透過 `report_upstream.sh` 開出的上游 GitHub issue 收成本地 `needs-triage` 票，本地結案後自動關 issue，搭配 `publish_release.sh` 切版發佈。
 
 **一句話定位**：**工作是被推出去的，狀態全部在 git 裡，寫／審／關永遠是三個獨立的 context。**
 
@@ -85,6 +86,38 @@ flowchart TD
 - **粉紅／藍紫（PUSH 執行鏈）**：`implement` 與 `review` 各自是獨立的一次性 session，跨模型互審（預設不同於實作棒的 CLI），彼此不共享對話記憶。
 - **淡黃（合併後驗證）**：`integrate.sh --post-merge` 只跑覆蓋測試與相關測試即先落地，全套 `make verify` 由背景 `trunk_verify.sh` 非同步驗證並推進 `verified` ref。
 - **水藍／綠色（第三人關票）**：做完與審過的人都不能關票；永遠由第三個 context 確認改動已進 `verified`、重現審票突變全被殺，才由 `close_ticket.sh` 結案。
+
+### 跨機器回報上游與發佈閉環（GitHub Issues）
+
+消費者 repo（從發佈版安裝）發現協定缺陷時，不直接修改 `.protocol/` 快取，而是走 GitHub Issues 雙向閉環：
+
+```mermaid
+flowchart LR
+    subgraph Consumer["消費者 repo（發佈版機器）"]
+        C1["對 agent 說「回報上游GITHUB」<br/>產出含 Slug 與 ## 前提查證 草稿"] --> C2["./.protocol/tools/report_upstream.sh<br/>附 hostname 與協定版本 SHA"]
+        C3["git pull + auto_reinstall.sh<br/>自動切換至新版快取"]
+    end
+
+    subgraph GitHub["GitHub（協定上游 Repo）"]
+        GH1["GitHub Issue（開啟）"]
+        GH2["GitHub Issue（自動關閉）<br/>+ 新版 release commit"]
+    end
+
+    subgraph Upstream["主力開發 repo（協定本體）"]
+        U1["import_issues.py --watch<br/>收成本地 needs-triage 票"] --> U2["PUSH 實作 → 審核 → 關票<br/>trunk_verify 綠燈"]
+        U2 --> U3["import_issues.py 自動關 Issue<br/>publish_release.sh 切版推送"]
+    end
+
+    C2 -- "gh issue create" --> GH1
+    GH1 --> U1
+    U3 --> GH2
+    GH2 -. "下次拉取升級" .-> C3
+
+    style C2 fill:#fde2e4,stroke:#b5179e,color:#1f2328,stroke-width:2px
+    style GH1 fill:#fef3c7,stroke:#b45309,color:#1f2328,stroke-width:2px
+    style U2 fill:#e0e7ff,stroke:#4338ca,color:#1f2328,stroke-width:2px
+    style GH2 fill:#dcfce7,stroke:#15803d,color:#1f2328,stroke-width:2px
+```
 
 ---
 
@@ -325,8 +358,8 @@ flock    票×階段去重、票號配發、整合佇列與驗證鎖的原子性
 
 ```
 Claude 的一棒    有金額上限（--max-budget-usd，預設 6.00），記錄精確美元成本與 token
-Codex 的一棒     沒有單棒美元上限，界線是牆鐘（timeout 預設 900 秒）與 5h／週額度（codex_quota.py）
-Agy 的一棒       由 agent_runner.py 統一量測牆鐘與用量，依設定模型派工
+Codex 的一棒     沒有單棒美元上限，界線是牆鐘（timeout 預設 1800 秒）與 5h／週額度（codex_quota.py）
+Agy 的一棒       界線是牆鐘（timeout 預設 900 秒），由 agent_runner.py 統一量測牆鐘與用量，依設定模型派工
 ```
 
 **跨 CLI 唯一可直接橫向比較的是牆鐘（wall seconds）**；不同 CLI 的金額與 token 口徑不混加。
