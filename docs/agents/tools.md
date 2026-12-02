@@ -129,11 +129,13 @@
 | 依設定的順序和剩餘額度挑出裁決端，並列出每個被排除的理由 | `decider_select.py` |
 | 無互動裁決端時自動關掉 D0 交回（`close_reproduced.py`）；關不掉、trunk 紅（`red-`）、累積 flake（`flake-`）、`needs-info` 重查或定期健康檢核（`audit-`）時起裁決 turn | `decider_loop.py --once`／`--watch [--interval N] [--for SECONDS]` |
 | Telegram 訊息的唯一消費者：在固定的 `.worktrees/remote-chat` 跑 turn，改動經 `land.sh` 落地；不看裁決租約（`issues/485`） | `remote_chat.py --once`／`--watch [--interval N] [--for SECONDS]` |
-| 一次性的遠端對話 turn（角色 `remote`、固定 claude、不給 Agent），載入 [remote-chat skill](skills/remote-chat/SKILL.md) 判斷意圖與確認寫入 | `remote_chat_turn.sh <tree> <event-file> <session-id> new|resume` |
-| 起一次性的 headless 裁決 turn（支援 claude／codex／agy）；`--tree` 讓它在指定 worktree 跑 | `decider_turn.sh [--tree <worktree>] <agent> <event-file>` |
+| 一次性的遠端對話 turn（角色 `remote`、固定 claude、不給 Agent），先讀 [remote 角色契約](roles/remote.md)，再依其引用的 skill 判斷意圖與確認寫入 | `remote_chat_turn.sh <tree> <event-file> <session-id> new|resume` |
+| 起一次性的 headless 裁決 turn（支援 claude／codex／agy），先讀 [decider 角色契約](roles/decider.md)，依事件選 skill；`--tree` 讓它在指定 worktree 跑 | `decider_turn.sh [--tree <worktree>] <agent> <event-file>` |
 | 裁決 turn 要改主體以外的票之前先認領（一票同時一個持有者）；`--release` 放掉整份認領；認領是 flock，隨 turn 程序結束而放（`--rebind <票檔> <pid>` 是 loop 內部用） | `claim_ticket.sh <票檔>`、`claim_ticket.sh --release <claims 檔>`、`claim_ticket.sh --rebind <票檔> <pid>` |
 | 跑一棒 | `push_one.sh <票檔> implement\|review [--agent claude\|codex\|agy] [--model M] [--foreground]`（預設立刻回傳 run id、棒脫離呼叫者的 session；`--foreground` 同步） |
 | 記錄「這一棒是我殺掉的」 | `record_kill.py <run-id> [--reason <字串>]` |
+
+`decider_turn.sh` 與 `remote_chat_turn.sh` 在啟動 CLI 前檢查各自的角色契約；缺檔或不可讀時，stderr 列出契約路徑並 exit 2。確認使用的協定版本含有契約檔且掛載可讀，再重試 turn。
 
 **開第二個常駐 session 時，要給它 `SESSION_ROLE=implementer`**：
 

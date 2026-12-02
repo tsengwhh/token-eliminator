@@ -93,7 +93,26 @@ flowchart LR
     TG -- "land.sh" --> T
 ```
 
-### 3. 跨機器回報上游與發佈閉環（GitHub Issues）
+### 3. 規則與角色分層
+
+PUSH、裁決與遠端對話啟動器都先要求讀對應的角色契約，再由契約引用程序 skill。
+角色契約隨協定掛載提供；消費者更新協定即可取得。
+
+```mermaid
+flowchart TD
+    G["全域規則書<br/>共同不變式"] --> R["流程角色契約<br/>權限、依賴與路由出口"]
+    R -- "依情境載入" --> S["程序 Skills<br/>執行與驗收步驟"]
+    R -. "依權限與需要委派" .-> C["能力型 Subagents<br/>實作、探索或機械作業"]
+
+    style R fill:#e0e7ff,stroke:#4338ca,color:#1f2328,stroke-width:2px
+    style S fill:#dcfce7,stroke:#15803d,color:#1f2328,stroke-width:2px
+```
+
+六個流程角色為 `implement`、`review`、`close`、`triage`、`decider`、`remote`。
+角色與能力型 subagent 的對照見 [術語說明](docs/agents/vocabulary.md#角色相關四個概念不要混用)，
+完整分層與啟動入口見 [架構說明](docs/agents/architecture.md#規則角色契約程序與能力分層)。
+
+### 4. 跨機器回報上游與發佈閉環（GitHub Issues）
 
 ```mermaid
 flowchart LR

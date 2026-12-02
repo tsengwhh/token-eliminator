@@ -41,6 +41,27 @@ Stage:  implement
 
 **一句話定位**：**工作是被推出去的，狀態全部在 git 裡，寫／審／關永遠是三個獨立的 context。**
 
+### 規則、角色契約、程序與能力分層
+
+啟動器先要求 session 讀對應角色契約，由契約界定權限與路由，再依情境載入程序 skill。
+六個流程角色集中在 `.protocol/docs/agents/roles/`；裁決端互動操作手冊仍是
+[`decider-role.md`](decider-role.md)，權限與事件分流入口則是 [decider 角色契約](roles/decider.md)。
+
+```mermaid
+flowchart TD
+    L["啟動器<br/>push_one.sh / decider_turn.sh / remote_chat_turn.sh"] --> R
+    G["全域規則書<br/>CLAUDE.md"] -- "共同不變式" --> R["流程角色契約<br/>implement / review / close / triage / decider / remote"]
+    R -- "依事件或情境載入" --> S["程序 Skills<br/>如何執行與驗收"]
+    R -. "依角色權限與任務需要委派" .-> C["能力型 Subagents<br/>build-to-spec / scout / chore"]
+
+    style R fill:#e0e7ff,stroke:#4338ca,color:#1f2328,stroke-width:2px
+    style S fill:#dcfce7,stroke:#15803d,color:#1f2328,stroke-width:2px
+```
+
+能力型 subagent 是可選的委派單位；是否可派由角色契約與啟動器工具權限決定。
+角色、PUSH 階段、subagent 與 CLI 的區別見 [`vocabulary.md`](vocabulary.md#角色相關四個概念不要混用)；
+啟動器的契約缺檔處理見 [`tools.md`](tools.md)。
+
 ---
 
 ## 1. 一張票的一生（流程圖）
