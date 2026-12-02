@@ -37,7 +37,7 @@
 | 印出派 fast-lane subagent 用的固定提示（只印，不建樹、也不派 agent） | `subagent_brief.sh <票檔> [--worktree <名>]` |
 | 關票（票檔、佇列、封存三個檔案一起改） | `close_ticket.sh <票檔>` |
 | 在主樹重現最後一輪 Review 的突變，全部被殺才關票並提交 | `close_reproduced.py <票檔>` |
-| 只在指定 worktree 重現 Review 突變，不關票、不修改主樹；PUSH close 的後續落地依階段提示 | `close_reproduced.py --replay-only --tree <worktree> <票檔>` |
+| 只在指定 worktree 重現 Review 突變，不關票、不修改主樹；PUSH close 的後續落地依 [close 角色契約](roles/close.md) | `close_reproduced.py --replay-only --tree <worktree> <票檔>` |
 
 `services.sh` 不帶名稱時操作整組；帶名稱時只操作指定服務，依腳本固定清單順序、重複名稱只算一次。
 任何名稱不認得都會在取鎖與啟停前拒絕整個指令（stderr 列出可用名稱，exit 2）。

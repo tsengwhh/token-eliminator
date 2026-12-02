@@ -235,7 +235,7 @@ cd ~/session-workflow && git pull
 ./.protocol/tools/report_upstream.sh <草稿檔>                              # 把協定問題開成上游 GitHub issue（對 agent 說「回報上游GITHUB」）
 ```
 
-PUSH `close` 在 linked worktree 的重現與落地依階段提示；各用法見 [工具索引](docs/agents/tools.md)，關票判準見 [close-ticket](docs/agents/skills/close-ticket/SKILL.md)。
+PUSH 四階段先讀 `.protocol/docs/agents/roles/<stage>.md`，派工與缺契約時的處理見 [dispatch](docs/agents/skills/dispatch/SKILL.md)。PUSH `close` 在 linked worktree 的重現與落地依 [close 角色契約](docs/agents/roles/close.md)；各用法見 [工具索引](docs/agents/tools.md)，關票判準見 [close-ticket](docs/agents/skills/close-ticket/SKILL.md)。
 
 ### 進階文件索引
 
