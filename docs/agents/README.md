@@ -12,7 +12,7 @@
 | [`integration.md`](integration.md) | 整合順序與合併後驗證 | ✅ |
 | [`comment-norms.md`](comment-norms.md) | 本庫註解與 docstring 的現行判準，供下游自行選用 | ✅ |
 | [`skills/`](skills/) | 各 skill 的 SKILL.md | ✅ |
-| [`roles/`](roles/) | PUSH 專屬階段角色契約（`push-implement.md`、`push-triage.md`） | ✅ |
+| [`roles/`](roles/) | 流程型角色契約（`implement`、`review`、`close`、`triage`、`decider`、`remote`）；啟動器目前仍使用舊入口，PUSH 對照見 [dispatch](skills/dispatch/SKILL.md) | ✅ |
 | [`checklists/`](checklists/) | 特定票按需引用的精簡檢核清單（不註冊成 Skill，避免增加啟動前綴成本） | ✅ |
 | [`core-migration-prompt.md`](core-migration-prompt.md) | 消費者從複製模式遷移到 `.protocol` 掛載的通用提示詞 | ✅ |
 | [`issue-tracker.md`](issue-tracker.md) | 票放在哪裡、header 有哪些欄位 | ✅ |
@@ -29,6 +29,11 @@
 
 **標 ❌ 不代表次要，而是「消費者操作協定時用不到」**，判準見
 `session-workflow/issues/110`。它們留在這個 repo，是因為這裡是它們的產地。
+
+維護 `roles/` 時，角色契約只收權限、引用與路由出口，操作步驟指向對應 skill；
+保留「權限與邊界、引用 Skills、引用腳本與規格、路由出口」四段骨架，單檔不超過 50 行，
+skill 與工具引用使用 `.protocol/` 路徑。修改後在協定 repo 跑
+`.venv/bin/python -m pytest -q tests/test_role_contracts.py`，核對結構與引用存在性。
 
 ## 這套東西解決的問題（一句話）
 
