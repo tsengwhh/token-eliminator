@@ -37,13 +37,10 @@ case "${1:-}" in
         cat <<'USAGE'
 usage: sweep_worktrees.sh [--dry-run]
 
-掃過 .worktrees/ 底下每一棵樹與它的 branch，對每一個嘗試
-`git worktree remove`（沒有任何繞過旗標）與 `git branch -d`（不是 -D）。
-兩個指令定義上都不會丟掉東西——樹髒了、branch 沒併回，git 自己會拒絕；
-被拒絕的留著，並印出原因。PUSH 的鎖還握著的樹一律跳過，不嘗試。
-
-不加旗標就是做（安全性建立在 git 的拒絕上，不需要預覽）。
---dry-run 只列會嘗試清什麼，不動任何東西。
+清理 .worktrees/ 下的 push-*／dl-* 工作樹（git 拒絕的保留）。
+在飛 PUSH 與有行程 cwd 的 dl 樹保留。已併分支用 -d；未併 dl-*／push/*
+過 SWEEP_BRANCH_RETENTION_DAYS（預設 7）天且未被未結票點名，記 SHA 後用 -D。
+--dry-run 只列候選與保留原因。
 USAGE
         exit 0 ;;
     '') : ;;
@@ -52,10 +49,56 @@ esac
 
 REPO="$(repo_root)"
 WT_DIR="$REPO/.worktrees"
-if [ ! -d "$WT_DIR" ]; then
-    printf '沒有 %s，沒有東西可以清。\n' "$WT_DIR"
-    exit 0
-fi
+RETENTION="${SWEEP_BRANCH_RETENTION_DAYS:-7}"
+[[ "$RETENTION" =~ ^[0-9]+$ ]] && [ "$RETENTION" -gt 0 ] || die '保留期必須是正整數天。'
+CUTOFF=$(( $(date +%s) - RETENTION * 86400 ))
+STATE_DIR="$("$PY" - "$TOOLS_DIR" <<'PYEOF'
+import sys
+sys.path.insert(0, sys.argv[1] + '/lib')
+from board_model import push_state_dir
+print(push_state_dir())
+PYEOF
+)" || die '無法讀取 state 目錄。'
+
+live_cwd() {
+    "$PY" - "$1" <<'PYEOF'
+import os
+import sys
+from pathlib import Path
+root = Path(sys.argv[1]).resolve()
+for entry in Path('/proc').iterdir():
+    if not entry.name.isdigit():
+        continue
+    try:
+        cwd = Path(os.readlink(entry / 'cwd'))
+    except (FileNotFoundError, PermissionError):
+        continue
+    if cwd == root or root in cwd.parents:
+        raise SystemExit(0)
+raise SystemExit(1)
+PYEOF
+}
+
+ticket_reference() {
+    "$PY" - "$REPO" "$1" <<'PYEOF'
+import subprocess
+import sys
+from pathlib import Path
+repo, branch = sys.argv[1:]
+result = subprocess.run(['git', '-C', repo, 'grep', '-lzF', '--', branch,
+                         '.scratch/*/issues/*.md'], capture_output=True)
+if result.returncode not in (0, 1):
+    raise SystemExit(2)
+for name in result.stdout.decode().split('\0'):
+    if not name:
+        continue
+    lines = (Path(repo) / name).read_text().splitlines()
+    status = lines[0].removeprefix('Status:').strip() if lines else ''
+    if status not in ('resolved', 'wontfix'):
+        print(name)
+        break
+PYEOF
+}
 
 LOCKED=""
 "$PY" "$TOOLS_DIR/lib/run_state.py" --any >/dev/null 2>&1
@@ -77,6 +120,13 @@ REMOVED_BRANCHES=0
 FREED_BYTES=0
 REJECTED=()
 
+managed_branch() {
+    case "$1" in
+        push/*|push-*|dl-*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 process_entry() {  # process_entry <path> <branch, empty if detached>
     local path="$1" branch="$2"
     case "$path" in
@@ -84,15 +134,20 @@ process_entry() {  # process_entry <path> <branch, empty if detached>
         *) return 0 ;;
     esac
     case "$(basename "$path")" in
-        push-*) : ;;
+        push-*|dl-*) : ;;
         *) return 0 ;;
     esac
     if [ -z "$branch" ]; then
         printf 'detached，不動：%s\n' "$path"
         return 0
     fi
+    managed_branch "$branch" || return 0
     if grep -qxF "$(basename "$path")" <<<"$LOCKED"; then
         printf '鎖被持有，不動：%s（run %s）\n' "$path" "$(basename "$path")"
+        return 0
+    fi
+    if [[ "$(basename "$path")" == dl-* ]] && live_cwd "$path"; then
+        printf '行程 cwd 在樹內，不動：%s\n' "$path"
         return 0
     fi
     if [ "$DRY_RUN" -eq 1 ]; then
@@ -106,11 +161,6 @@ process_entry() {  # process_entry <path> <branch, empty if detached>
         REMOVED_TREES=$((REMOVED_TREES + 1))
         FREED_BYTES=$((FREED_BYTES + ${size:-0}))
         printf '清了：%s\n' "$path"
-        if git -C "$REPO" branch -d "$branch" >/dev/null 2>"$err"; then
-            REMOVED_BRANCHES=$((REMOVED_BRANCHES + 1))
-        else
-            REJECTED+=("branch -d 被拒絕：$branch -- $(tr '\n' ' ' <"$err")")
-        fi
     else
         REJECTED+=("worktree remove 被拒絕：$path -- $(tr '\n' ' ' <"$err")")
     fi
@@ -118,7 +168,6 @@ process_entry() {  # process_entry <path> <branch, empty if detached>
 }
 
 path='' branch=''
-ATTACHED_BRANCHES=$'\n'
 while IFS= read -r line; do
     case "$line" in
         'worktree '*)
@@ -127,7 +176,6 @@ while IFS= read -r line; do
             ;;
         'branch '*)
             branch="${line#branch refs/heads/}"
-            ATTACHED_BRANCHES+="$branch"$'\n'
             ;;
     esac
 done < <(git -C "$REPO" worktree list --porcelain)
@@ -139,30 +187,64 @@ process_orphan_branch() {  # process_orphan_branch <branch>
         printf '鎖被持有，不動：%s（run %s）\n' "$branch" "${branch##*/}"
         return 0
     fi
-    if [ "$DRY_RUN" -eq 1 ]; then
-        printf '會嘗試清：%s（無 worktree）\n' "$branch"
+    local reference sha stamp err
+    if ! reference="$(ticket_reference "$branch")"; then
+        REJECTED+=("未結票查詢失敗，保留：$branch")
         return 0
     fi
-    local err
-    err="$(mktemp)"
-    if git -C "$REPO" branch -d "$branch" >/dev/null 2>"$err"; then
-        REMOVED_BRANCHES=$((REMOVED_BRANCHES + 1))
-        printf '清了 branch：%s\n' "$branch"
+    if [ -n "$reference" ]; then
+        printf '保留：%s（被 %s 點名）\n' "$branch" "$reference"
+        return 0
+    fi
+    if git -C "$REPO" merge-base --is-ancestor "$branch" HEAD; then
+        if [ "$DRY_RUN" -eq 1 ]; then
+            printf '會嘗試清：%s（無 worktree）\n' "$branch"
+            return 0
+        fi
+        err="$(mktemp)"
+        if git -C "$REPO" branch -d "$branch" >/dev/null 2>"$err"; then
+            REMOVED_BRANCHES=$((REMOVED_BRANCHES + 1))
+            printf '清了 branch：%s\n' "$branch"
+        else
+            REJECTED+=("branch -d 被拒絕：$branch -- $(tr '\n' ' ' <"$err")")
+        fi
     else
-        REJECTED+=("branch -d 被拒絕：$branch -- $(tr '\n' ' ' <"$err")")
+        case "$branch" in
+            dl-*|push/*) : ;;
+            *) REJECTED+=("branch -d 被拒絕：$branch -- 未併回，保留") ; return 0 ;;
+        esac
+        sha="$(git -C "$REPO" rev-parse "$branch")" || return 1
+        stamp="$(git -C "$REPO" show -s --format=%ct "$sha")" || return 1
+        if [ "$stamp" -ge "$CUTOFF" ]; then
+            printf '保留：%s（未滿 %s 天）\n' "$branch" "$RETENTION"
+            return 0
+        fi
+        if [ "$DRY_RUN" -eq 1 ]; then
+            printf '會刪 branch（-D）：%s %s，原因：未併回、超過 %s 天且無未結票點名\n' "$branch" "$sha" "$RETENTION"
+            return 0
+        fi
+        if ! mkdir -p "$STATE_DIR" || ! printf '%s %s %s\n' "$(date -u +%FT%TZ)" "$branch" "$sha" >> "$STATE_DIR/swept_branches.log"; then
+            REJECTED+=("SHA 記錄失敗，保留：$branch")
+            return 0
+        fi
+        err="$(mktemp)"
+        if git -C "$REPO" branch -D "$branch" >/dev/null 2>"$err"; then
+            REMOVED_BRANCHES=$((REMOVED_BRANCHES + 1))
+            printf '清了過期 branch：%s %s\n' "$branch" "$sha"
+        else
+            REJECTED+=("branch -D 被拒絕：$branch -- $(tr '\n' ' ' <"$err")")
+        fi
     fi
     rm -f "$err"
 }
 
+ATTACHED_BRANCHES="$(git -C "$REPO" worktree list --porcelain | sed -n 's/^branch refs\/heads\///p')"
 while IFS= read -r orphan; do
     [ -n "$orphan" ] || continue
-    case "$orphan" in
-        push/*|push-*) : ;;
-        *) continue ;;
-    esac
-    case "$ATTACHED_BRANCHES" in
-        *$'\n'"$orphan"$'\n'*) continue ;;
-    esac
+    managed_branch "$orphan" || continue
+    if grep -qxF "$orphan" <<<"$ATTACHED_BRANCHES"; then
+        continue
+    fi
     process_orphan_branch "$orphan"
 done < <(git -C "$REPO" for-each-ref --format='%(refname:short)' refs/heads)
 

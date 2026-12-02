@@ -1030,9 +1030,20 @@ def watch(*, interval: int, duration: float, repo: Path = REPO) -> int:
         fingerprints = _source_fingerprints()
         deadline = time.monotonic() + duration
         last_progress_at = time.monotonic()
+        last_sweep_at = last_progress_at
+        sweep_interval = float(os.environ.get('SWEEP_INTERVAL', '3600'))
         last_notified_at: float | None = None
         try:
             while time.monotonic() < deadline:
+                if time.monotonic() - last_sweep_at >= sweep_interval:
+                    try:
+                        swept = subprocess.run([str(CORE / 'tools' / 'internal' / 'sweep_worktrees.sh')],
+                                               cwd=repo, capture_output=True, text=True, timeout=120)
+                        if swept.returncode:
+                            print(f'push_driver: sweep exit {swept.returncode}: {swept.stdout} {swept.stderr}', flush=True)
+                    except (OSError, subprocess.SubprocessError) as exc:
+                        print(f'push_driver: sweep 失敗：{exc}', flush=True)
+                    last_sweep_at = time.monotonic()
                 children = reap(children, repo)
                 new_children = dispatch_ready(repo=repo)
                 children.extend(new_children)
