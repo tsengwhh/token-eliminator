@@ -138,7 +138,7 @@ flowchart LR
    - **初次安裝到目標 repo（`<TARGET_REPO>`）** → 走步驟 2–5。
    - **已安裝、要更新協定** → 在本發佈 repo 執行 `git pull`，回到 `<TARGET_REPO>` 執行 `./.protocol/tools/needs_reinstall.sh`（回傳 `1` 時照它印出的指令執行安裝）。
    - **已安裝、要開始日常開發** → 讀 `<TARGET_REPO>` 的 `CLAUDE.md`、`.scratch/QUEUE.md`，並執行 `./.protocol/tools/board.py` 確認未結票與驗證狀態；工具索引見 `.protocol/docs/agents/tools.md`。
-   - **目標 repo 是舊版複製模式** → 改照 `.protocol/docs/agents/core-migration-prompt.md` 執行遷移。
+   - **目標 repo 是舊版複製模式** → 改照本發佈 repo 的 [docs/agents/core-migration-prompt.md](docs/agents/core-migration-prompt.md) 執行遷移。
 2. **安裝前檢查**：確認環境為 Linux／WSL2，且具備 `python3`（≥ 3.9）、`git`、`flock`、`timeout`、`rsync`；確認本發佈 repo 與 `<TARGET_REPO>` 的 `git status` 狀態（不可修改本發佈 repo）。
 3. **先預覽再安裝**：在本發佈 repo 根目錄執行 `./install.sh <TARGET_REPO> --dry-run`，將預計異動的檔案與提醒回報給使用者；取得同意後再執行 `./install.sh <TARGET_REPO>`。
 4. **引導完成專案設定（不替使用者猜測）**：
@@ -175,7 +175,7 @@ flowchart LR
 
 這是私有 repo。建議用唯讀的 **Deploy key**（不要開寫入權限）clone 到本機，例如 `~/session-workflow`。
 
-clone 下來的這個資料夾就是「協定 repo」。之後每個裝了工具的專案都會記住它的路徑，所以**放好之後就別再搬**（若真的要搬，參考 [`.protocol/docs/agents/install.md`](.protocol/docs/agents/install.md) §2）。
+clone 下來的這個資料夾就是「協定 repo」。之後每個裝了工具的專案都會記住它的路徑，所以**放好之後就別再搬**（若真的要搬，參考 [`docs/agents/install.md`](docs/agents/install.md) §2）。
 
 ---
 
@@ -195,7 +195,7 @@ cd ~/session-workflow
 1. **貼兩段指引到 `CLAUDE.md`**（`install.sh` 跑完會直接印出內容）：
    - 一段貼到使用者層級的 `~/.claude/CLAUDE.md`，讓這台電腦上其他尚未安裝的 repo 也找得到協定（每台機器一次即可）。
    - 一段貼到該 repo 根目錄的 `CLAUDE.md`。
-2. **填寫 `.protocol.json`**：安裝器會產生骨架；若有不能被誤刪的檔案（例如正式資料庫），填入 `protected_paths`。完整設定見 [`.protocol/docs/agents/protocol-config.md`](.protocol/docs/agents/protocol-config.md)。
+2. **填寫 `.protocol.json`**：安裝器會產生骨架；若有不能被誤刪的檔案（例如正式資料庫），填入 `protected_paths`。完整設定見 [`docs/agents/protocol-config.md`](docs/agents/protocol-config.md)。
 3. **準備 `make verify`**：這是協定唯一要求你的 repo 提供的驗證入口（內容由你決定，通常為跑完整測試套件）。
 4. **確認 `.scratch/QUEUE.md` 存在**：安裝器會補齊缺少的 `QUEUE.md` 與 archive，既有內容原樣保留。
 5. **檢查並 commit 安裝產生的設定檔**，執行以下三個指令確認皆回傳 `0`：
@@ -203,8 +203,8 @@ cd ~/session-workflow
    ./.protocol/tools/board.py && python3 .protocol/tools/check_queue.py && ./.protocol/tools/roster.py
    ```
 
-更完整的安裝與設定說明見 [`.protocol/docs/agents/install.md`](.protocol/docs/agents/install.md)。
-從舊版複製模式升級請照 [遷移程序](.protocol/docs/agents/install.md#從複製模式遷移到-core-掛載)，或直接把 [通用遷移提示詞](.protocol/docs/agents/core-migration-prompt.md) 交給下游 session（發佈 clone 本身可直接讀 `docs/agents/core-migration-prompt.md` <!-- mount-literal: 發佈 clone 的實體文件 -->）。
+更完整的安裝與設定說明見 [`docs/agents/install.md`](docs/agents/install.md)。
+從舊版複製模式升級請照 [遷移程序](docs/agents/install.md#從複製模式遷移到-core-掛載)，或直接把 [通用遷移提示詞](docs/agents/core-migration-prompt.md) 交給下游 session。
 
 ---
 
@@ -235,17 +235,19 @@ cd ~/session-workflow && git pull
 ./.protocol/tools/report_upstream.sh <草稿檔>                              # 把協定問題開成上游 GitHub issue（對 agent 說「回報上游GITHUB」）
 ```
 
-PUSH `close` 在 linked worktree 的重現與落地依階段提示；各用法見 [工具索引](../agents/tools.md)，關票判準見 [close-ticket](../agents/skills/close-ticket/SKILL.md)。
+PUSH `close` 在 linked worktree 的重現與落地依階段提示；各用法見 [工具索引](docs/agents/tools.md)，關票判準見 [close-ticket](docs/agents/skills/close-ticket/SKILL.md)。
 
 ### 進階文件索引
 
+> 以下連結指向本發佈 repo 內的實體文件；安裝到你的專案後，對應檔案位於 `.protocol/docs/agents/`。
+
 | 想了解 | 文件 |
 |---|---|
-| 完整架構、狀態機、時序圖與設計理由 | [`.protocol/docs/agents/architecture.md`](.protocol/docs/agents/architecture.md) |
-| 所有工具與 CLI 參數一覽 | [`.protocol/docs/agents/tools.md`](.protocol/docs/agents/tools.md) |
-| 合併後驗證與整合順序 | [`.protocol/docs/agents/integration.md`](.protocol/docs/agents/integration.md) |
-| 裁決端運作方式與搶票／快車道規則 | [`.protocol/docs/agents/decider-role.md`](.protocol/docs/agents/decider-role.md) |
-| 狀態值與術語白話對照 | [`.protocol/docs/agents/vocabulary.md`](.protocol/docs/agents/vocabulary.md) |
+| 完整架構、狀態機、時序圖與設計理由 | [`docs/agents/architecture.md`](docs/agents/architecture.md) |
+| 所有工具與 CLI 參數一覽 | [`docs/agents/tools.md`](docs/agents/tools.md) |
+| 合併後驗證與整合順序 | [`docs/agents/integration.md`](docs/agents/integration.md) |
+| 裁決端運作方式與搶票／快車道規則 | [`docs/agents/decider-role.md`](docs/agents/decider-role.md) |
+| 狀態值與術語白話對照 | [`docs/agents/vocabulary.md`](docs/agents/vocabulary.md) |
 
 ---
 
