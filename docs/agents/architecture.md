@@ -1,24 +1,20 @@
 # 這套東西現在長什麼樣：一次性 session 做一階段，票在 git 裡
 
 **這份是給人看的說明書。** 它回答三個問題：**東西怎麼流動、誰在什麼時候被叫起來、
-以及為什麼是這個形狀而不是別的。** 操作細節在 `cross-session-decisions.md`。
+以及為什麼是這個形狀而不是別的。** 操作細節在 [`.protocol/docs/agents/cross-session-decisions.md`](cross-session-decisions.md)。
 
-**2026-08-15 起這是唯一有效的架構說明。** P4（`push-lifecycle/issues/07`）之前的版本
-——四個常駐 session、三個實作端槽、`inotifywait` 等票——已經**整個刪掉**了，
+**2026-08-15 起這是唯一有效的架構說明（2026-12 更新至現行多模型＋常駐服務＋合併後驗證版本）。**
+P4（`push-lifecycle/issues/07`）之前的 PULL 架構——四個常駐 session、三個實作端槽、`inotifywait` 等票——已經**整個刪掉**了，
 封存在協定原始碼 repo 的 `docs/agents/legacy/2026-08-11-ARCHITECTURE-pull-era.md`
 （**不隨協定投放，只在原始碼 repo 裡**——見 `issues/109`）。
-那份仍然值得讀（它的量測是真的，而且它解釋了為什麼會走到這裡），
-**但它描述的機制已經不存在**。
-
-所有數字都是 2026-08-15 在本 repo 量的。
 
 ---
 
 ## 0. 三十秒版本
 
-**沒有常駐的 worker，沒有槽位，沒有人在等工作。**
+**沒有常駐的 worker 槽位，每個執行階段都是一個無狀態的一次性 session（PUSH 棒）。**
 
-一張票是 repo 裡的一個 markdown 檔案，前三行就是它的狀態：
+一張票是 repo 裡的一個 markdown 檔案（`.scratch/<feature>/issues/NN-<slug>.md`），前三行就是它的狀態：
 
 ```
 Status: ready-for-agent
@@ -26,15 +22,23 @@ Owner:  push
 Stage:  implement
 ```
 
-有人（你、或一個 session）打一條指令，**當場長出一個一次性 session** 去做那一個階段。
-它做完就 commit、把那三行改成下一個階段，然後**死掉**。
-它的死亡本身就是交棒訊號——因為下一棒是由**已經 commit 的 header** 啟動的，不是由它說「我做完了」。
+你可以手動打一條指令派出一棒，或用 `./.protocol/tools/services.sh start` 啟用常駐服務自動推進整條流水線：
 
 ```bash
-./tools/push_one.sh <票> implement --agent claude
+./.protocol/tools/push_one.sh <票> implement --agent claude|codex|agy
 ```
 
-**一句話定位**：**工作不是被領走的，是被推出去的**；而**唯一活著的東西是 git**。
+每一棒在獨立的 `git worktree` 裡執行，做完小步 commit、跑覆蓋測試與反向突變（`mutate.sh`），
+透過 `integrate.sh --post-merge` 併回 `master` 並改寫票頭，然後**結束死亡**。
+它的死亡本身就是交棒訊號——下一棒永遠只看**已經 commit 的 header**。
+
+同時，可選的背景服務（`services.sh`）把重複的人工步驟自動化：
+- `push_driver.py`：依優先序、依賴（`After:`）、`Touches:` 不重疊與各 CLI 額度（`agent_pick.py`）自動派工。
+- `trunk_verify.sh --watch`：在背景對 `master` 跑全套 `make verify`，綠燈推進 `verified`，紅燈自動 `bisect` 找出 culprit。
+- `decider_loop.py`：在無互動裁決端時自動重現審票突變關票（`close_reproduced.py`）或呼叫一次性 `decider_turn.sh` 裁決。
+- `remote_chat.py`：透過 Telegram 接收遠端指令並經 `land.sh` 序列化落地。
+
+**一句話定位**：**工作是被推出去的，狀態全部在 git 裡，寫／審／關永遠是三個獨立的 context。**
 
 ---
 
@@ -42,153 +46,184 @@ Stage:  implement
 
 ```mermaid
 flowchart TD
-    A["人 或 session 開票<br/><code>new_issue.sh</code>"] --> B{"需要裁決嗎"}
-    B -- "是" --> C["<code>needs-triage / decider</code><br/>寫 ## Decision"]
-    B -- "否" --> D
-    C --> D["<code>ready-for-agent / push / implement</code>"]
-    D --> E["<b>有人打一條指令</b><br/><code>push_one.sh 票 implement</code>"]
-    E --> F["一次性 session：implement 棒<br/>做事 → commit → 改 header"]
-    F --> G["<code>needs-review / push / review</code>"]
-    G -- "同一個行程 exec 下一棒" --> H["一次性 session：review 棒<br/>審 → 可能修 → 改 header"]
-    H --> I["<code>needs-close / decider / close</code>"]
-    I --> J["常駐 session 回合結束時<br/><b>被閘門擋住</b>，讀到這張票"]
-    J --> K["讀 Resolution 與 Review<br/>重跑測試、跑反向突變"]
-    K -- "站得住" --> L["<code>close_ticket.sh</code><br/><code>resolved / closed</code>"]
-    K -- "有落差" --> C
+    A["人 / 互動 session / remote_chat<br/>開票 ./.protocol/tools/new_issue.sh"] --> B{"需要裁決嗎？"}
+    B -- "是" --> C["needs-triage / decider<br/>decider_loop 或互動端寫 ## Decision"]
+    B -- "否（規格已完整）" --> D
+    C -- "需要人拍板" --> H0["ready-for-human / parked<br/>等使用者回覆"]
+    H0 --> C
+    C -- "等前置票或事實" --> H1["needs-info / parked<br/>條件滿足後升格"]
+    H1 --> D
+    C -- "裁完可做" --> D["ready-for-agent / push / implement"]
+
+    D -- "標準路徑：push_driver.py<br/>依額度選 claude / codex / agy" --> E["一次性 implement 棒<br/>worktree 實作 + mutate.sh 突變<br/>integrate.sh --post-merge 併回 master"]
+    D -- "快車道（當場做完）<br/>take_ticket.sh + subagent_brief.sh" --> FT["build-to-spec subagent<br/>worktree 實作 + 呼叫者整合"]
+
+    E -- "遇規格落差" --> C
+    E -- "實作完成" --> G["needs-review / push / review"]
+    FT --> G
+
+    G -- "獨立第二雙眼睛<br/>push_one.sh review" --> R["一次性 review 棒<br/>重跑覆蓋測試 + 重跑突變寫 重現：行<br/>盲點檢查 + Rule: 行"]
+    R -- "退回（Bounces +1，<2）" --> D
+    R -- "退回達上限（Bounces >= 2）<br/>或有只列不裁" --> C
+    R -- "審過通過" --> I["needs-close / decider / close"]
+
+    E -. "合併後背景全套驗證" .-> TV["trunk_verify.sh --watch<br/>綠燈推進 verified / 紅燈 bisect culprit"]
+    TV -. "改動已進 verified" .-> K
+
+    I --> K["第三個 context：decider_loop / 裁決端<br/>close_reproduced.py 重現審票突變"]
+    K -- "突變全殺且在 verified 內" --> L["close_ticket.sh<br/>resolved / closed"]
+    K -- "突變未殺或發現落差" --> C
 
     style E fill:#fde,stroke:#c39
-    style J fill:#def,stroke:#39c
+    style R fill:#eef,stroke:#66c
+    style TV fill:#fff4d6,stroke:#c90
+    style K fill:#def,stroke:#39c
     style L fill:#dfd,stroke:#3a3
 ```
 
-**三個顏色是三種「誰在動」**：粉紅是**唯一需要人（或編排器）主動打的一步**，
-藍色是**閘門把票塞到你面前**，綠色是**關票**。中間 `implement → review` 那一段是自動的。
+**圖中四個核心迴圈**：
+- **粉紅／藍紫（PUSH 執行鏈）**：`implement` 與 `review` 各自是獨立的一次性 session，跨模型互審（預設不同於實作棒的 CLI），彼此不共享對話記憶。
+- **淡黃（合併後驗證）**：`integrate.sh --post-merge` 只跑覆蓋測試與相關測試即先落地，全套 `make verify` 由背景 `trunk_verify.sh` 非同步驗證並推進 `verified` ref。
+- **水藍／綠色（第三人關票）**：做完與審過的人都不能關票；永遠由第三個 context 確認改動已進 `verified`、重現審票突變全被殺，才由 `close_ticket.sh` 結案。
 
 ---
 
 ## 2. `Status:` 的狀態機
 
-**票只有這幾個合法狀態，而轉移不是隨意的。**
+**票只有這 9 個合法狀態，而 `Stage:` 是 `Status:` 的確定性函數（由 `check_queue.py` 強制比對）。**
 
 ```mermaid
 stateDiagram-v2
     [*] --> draft: new_issue.sh
-    draft --> needs_triage: 內容寫完
+    draft --> needs_triage: 內容寫完待裁
+    draft --> ready_for_agent: 規格與前提查證已完整
     needs_triage --> ready_for_agent: 裁決端寫 ## Decision
-    needs_triage --> ready_for_human: 這是使用者的決定
-    ready_for_human --> ready_for_agent: 使用者答了
-    ready_for_agent --> needs_review: 做完最後一筆改動
+    needs_triage --> ready_for_human: 需要使用者決定
+    needs_triage --> needs_info: 等前置票或尚未存在的事實
+    needs_triage --> wontfix: 裁決不做
+    ready_for_human --> needs_triage: 使用者回覆
+    ready_for_human --> ready_for_agent: 使用者直接拍板
+    needs_info --> ready_for_agent: 條件成立升格
+    ready_for_agent --> needs_review: implement 棒或快車道完成
     ready_for_agent --> needs_triage: 實作遇規格落差
-    needs_review --> needs_close: 審過通過
-    needs_review --> ready_for_agent: 審票退回實作
-    needs_review --> needs_triage: Resolution 有「只列不裁」
-    needs_close --> resolved: close_ticket.sh
-    needs_close --> ready_for_agent: 關票前發現落差
     ready_for_agent --> wontfix: 決定不做
+    needs_review --> needs_close: 審過通過（含 重現： 行）
+    needs_review --> ready_for_agent: 退回重做（Bounces +1，< 2）
+    needs_review --> needs_triage: Bounces >= 2 或有未裁落差
+    needs_close --> resolved: close_reproduced.py / close_ticket.sh
+    needs_close --> needs_triage: 重現失敗或發現未裁事項
+    needs_close --> ready_for_agent: 關票前發現實作缺漏
     resolved --> [*]
     wontfix --> [*]
 
     note right of draft
-        draft 不會叫醒任何人
-        （issues/39）
-    end note
-    note right of ready_for_human
-        閘門不擋這個狀態
-        ——那是刻意的逃生門
+        draft / needs-info / ready-for-human
+        皆不叫醒任何人（NEVER_WAKES）
     end note
     note right of needs_close
-        關票的是第三個人
+        關票的是第三個 context
         寫的人、審的人都不行
     end note
 ```
 
-**三條規則從這張圖讀得出來，而它們是整套治理的核心**：
+**三條治理不變式從這張圖直接成立**：
 
 1. **做完最後一筆改動的人不可以寫 `resolved`。** 只能寫 `needs-review`。
-2. **審過通過的人也不能關。** 他寫 `needs-close`。
-3. **`ready-for-human` 是唯一不會被閘門擋的未結狀態**——需要你決定的東西不該一直吵你。
-
-理由是一次實際事故：一張票的 Resolution 誠實完整，**同時包含與 Decision 相牴觸的事實**，
-而 header 已經是 `resolved`——**於是那個落差沒有被任何機制送到任何人面前**。
-**無條件路由勝過有條件判斷。**
+2. **審過通過的人也不能關。** 只能寫 `needs-close`。
+3. **`draft`、`needs-info`、`ready-for-human` 不會叫醒任何人**——避免還沒寫完、正在等外部條件、或要等人的票一直觸發無效回合。
 
 ---
 
-## 3. 一條 PUSH 鏈實際發生了什麼（時序圖）
+## 3. 一條 PUSH 鏈與背景服務的互動（時序圖）
 
-這是 2026-08-15 00:11 真的跑過的那一條（票 `push-lifecycle/issues/08`）：
+以下呈現現行自動化流水線（`services.sh start` 啟用時）從派工、實作、獨立審查、合併後驗證到第三人關票的完整時序：
 
 ```mermaid
 sequenceDiagram
-    participant U as 你 / 編排 session
-    participant P as push_one.sh
-    participant L1 as implement 棒<br/>(一次性)
-    participant G as push_stop_gate.sh
-    participant L2 as review 棒<br/>(一次性)
-    participant Git as git (master)
+    participant D as push_driver.py<br/>(常駐派工器)
+    participant P as push_one.sh<br/>(單棒啟動器)
+    participant L1 as implement 棒<br/>(Claude/Codex/Agy)
+    participant G as push_stop_gate.sh<br/>(收尾硬閘門)
+    participant L2 as review 棒<br/>(跨模型一次性)
+    participant Git as git (master / verified)
+    participant TV as trunk_verify.sh<br/>(合併後驗證)
+    participant DL as decider_loop.py<br/>(自動裁決／關票)
 
-    U->>P: push_one.sh 票 implement --agent codex
-    P->>P: flock 票×階段（第二次呼叫會大聲失敗）
-    P->>P: 記 .record「started run=… agent=codex」
-    P->>L1: 叫起，注入 prompt 與 Stop hook
-    L1->>Git: commit 工作
-    L1->>Git: 把 header 改成 needs-review / push / review
-    L1->>G: 想結束回合
-    G->>Git: 讀 master 上的 header
-    G-->>L1: 已路由 → 放行
-    L1-->>P: exit 0（wall=583s）
-    P->>P: 記 .record「finished exit=0 wall=583 agent=codex tokens…」
-    P->>Git: 讀 committed header：Owner=push, Stage=review
-    P->>L2: exec 自己，接第二棒（同一個行程）
-    L2->>Git: 審、修、commit
-    L2->>Git: header → needs-close / decider / close
-    L2-->>P: exit 0（wall=359s）
-    Note over P: Owner 不再是 push → 鏈到此為止
-    P->>U: 結束
+    D->>D: 掃描 ready-for-agent / push<br/>檢查 After:、Touches: 不重疊、額度
+    D->>P: push_one.sh 票 implement --agent <picked>
+    P->>P: flock 票×階段 + 檢查契約檔存在
+    P->>L1: 透過 agent_runner.py 啟動（獨立 worktree）
+    L1->>L1: 改碼 + 覆蓋測試 + mutate.sh 反向突變
+    L1->>Git: integrate.sh --post-merge 併回 master<br/>header → needs-review / push / review
+    L1->>G: 嘗試結束回合
+    G->>Git: 驗證 master 上已 commit 且路由合法
+    G-->>L1: 放行
+    L1-->>P: exit 0（記錄 legs.tsv 成本與牆鐘）
+
+    par 背景全套驗證
+        TV->>Git: 偵測 master 前進，跑 make verify
+        TV->>Git: 綠燈 → 推進 verified ref（紅燈則 bisect）
+    and 自動接棒審查
+        D->>P: push_one.sh 票 review --agent <different>
+        P->>L2: 透過 agent_runner.py 啟動（獨立 worktree）
+        L2->>L2: 重跑覆蓋測試 + 重跑突變寫 重現：行 + 盲點檢查
+        L2->>Git: integrate.sh --post-merge 併回 master<br/>header → needs-close / decider / close
+        L2->>G: 嘗試結束回合（驗 close_reproduced.py --check）
+        G-->>L2: 放行
+    end
+
+    DL->>Git: 偵測 needs-close / decider 且改動已在 verified 內
+    DL->>DL: close_reproduced.py 重現每一發 重現：突變
+    DL->>Git: 寫 ## 關票 + close_ticket.sh + commit（resolved）
 ```
 
-**四件事值得指出來**：
+**四個關鍵機制**：
 
-- **鏈是由 committed header 驅動的**，不是由那一棒說「我做完了」。它死在半路就沒有下一棒——
-  **而那是對的**：沒有 commit 就沒有東西可以接。
-- **`flock` 鎖的是「票 × 階段」**，所以同一階段不會有雙胞胎，而不同票可以同時跑。
-- **`exec` 是刻意的**：上一棒的鎖必須先消失，下一棒才拿得到。
-- **閘門擋的是「想結束但沒有 commit／沒有路由」**，以及「想把票結案」——
-  `implement`／`review` 棒寫 `Status: resolved` 都會被擋下來並記一行 `refused:`；
-  判準是「這個 run 是不是 `close` 棒，且不在 BASE 的 `Actor:` 裡」
-  （`session-workflow/issues/174`），不是單看 `$STAGE`——`close` 棒才可以。
+- **鏈是由 committed header 驅動的**，不是由那一棒口頭宣稱「我做完了」。半路撞預算或超時而死，就留下 worktree branch 讓下一棒接手或由裁決端處置。
+- **`flock` 鎖的是「票 × 階段」**，加上 `Touches:` 重疊檢查與 `After:` 依賴序，不同票可以安全併行，同一票同一階段絕不會出現雙胞胎。
+- **合併後驗證解耦速度與全套測試**：單棒只跑覆蓋測試與相關測試即可合併，全套 `make verify` 在背景跑並推進 `verified`；關票閘門（`close_reproduced.py`）會確認改動已進 `verified` 才准結案。
+- **跨模型互審**：`agent_pick.py` 依額度與權重在 Claude / Codex / Agy 之間選派，審票棒預設避開實作棒用過的 CLI，降低同模型盲點。
 
 ---
 
-## 4. 三個閘門，各自守什麼（這是最容易搞混的一節）
+## 4. 閘門與守衛一覽（不靠 prompt 自律）
 
 ```mermaid
 flowchart LR
-    subgraph 常駐["常駐 session（你、Codex CLI）"]
+    subgraph PreTool["PreToolUse 閘門（動手前攔截）"]
+        PT1["kill_guard.py<br/>擋下對 protected_paths 的破壞性寫入"]
+        PT2["pipeline_guard.py<br/>擋下會吃掉 exit code 的 cmd | tail"]
+        PT3["push_suite_guard.sh<br/>擋下 PUSH 棒偷跑全套 make verify"]
+    end
+    subgraph StopInteractive["常駐 / 互動 session 收尾"]
         S1["回合結束"] --> SG["stop_gate.sh"]
         SG --> SG1["指名給 decider 的票<br/>needs-triage / needs-review / needs-close"]
-        SG --> SG2["Telegram poller 沒掛上"]
-        SG --> SG3["票改了但沒 commit"]
+        SG --> SG2["票改了但沒 commit"]
     end
-    subgraph 一次性["PUSH 的一次性 session"]
+    subgraph StopPush["PUSH 一次性 session 收尾"]
         S2["回合結束"] --> PG["push_stop_gate.sh"]
-        PG --> PG1["沒 commit 就想結束"]
-        PG --> PG2["想把票結案<br/>（resolved / wontfix / closed）"]
+        PG --> PG1["沒 commit 或沒路由就想結束"]
+        PG --> PG2["非 close 棒想把票結案<br/>（resolved / wontfix / closed）"]
+        PG --> PG3["review 交 needs-close 時<br/>close_reproduced.py --check 必須過"]
     end
-    subgraph Codex側["Codex 的分流"]
+    subgraph Codex側["Codex Stop 分流"]
         CD["codex_stop_dispatch.sh"] -- "有 CLAUDE_PUSH_TICKET" --> PG
         CD -- "沒有 marker" --> SG
+    end
+    subgraph Preflight["開票與派工前靜態閘門"]
+        PF1["premise_gate.py<br/>確認票含 ## 前提查證"]
+        PF2["ticket_preflight.py<br/>列相關測試、估 Level、查衝突"]
+        PF3["check_queue.py<br/>驗證全部票頭與 QUEUE.md 一致"]
     end
 ```
 
 | 閘門 | 判準 | 為什麼要分開 |
 |---|---|---|
-| `stop_gate.sh` | 這個 session 的角色是不是 `decider` | 它服務**常駐**的人：把票塞到你面前 |
-| `push_stop_gate.sh` | 環境變數 `CLAUDE_PUSH_TICKET` 在不在 | 它服務**那一棒**：不准半途而廢、不准自己結案 |
+| `stop_gate.sh` | 這個 session 的 `SESSION_ROLE` 是不是 `decider` | 它服務**常駐／互動**的人：把待裁決的票塞到你面前 |
+| `push_stop_gate.sh` | 環境變數 `CLAUDE_PUSH_TICKET` 在不在 | 它服務**那一棒**：不准半途而廢、不准越權結案、驗 `重現：` 格式 |
 | `codex_stop_dispatch.sh` | 同上那個 marker | Codex 兩種身分都會用，而 hook 只能掛一個 |
 
-**兩個閘門不可以合併**，理由是它們的規則互斥：PUSH 的 prompt 明寫「不要掛 watcher、不要認領槽位」，
-而合併會讓常駐 session 開始被 PUSH 的規則擋。
+**兩個 Stop 閘門不可以合併**，理由是它們的規則互斥：PUSH 棒只負責單張票單階段，不該被其他票的收件匣擋住；而常駐裁決端不該套用 PUSH 棒的單票退出規則。
 
 ---
 
@@ -206,22 +241,22 @@ flowchart LR
 ```
 
 **「拉」買到的是「參與者先存在、自己選擇去看」，而那個性質在只剩一個位址時買不到任何東西。**
-現在的形狀是：**沒有人在等，需要工作的時候才長出一個**。
+現在的形狀是：**沒有常駐 worker 在等，需要工作的時候才長出一個一次性 session**。
 
 ### 5.2 **結論落檔，不回傳**（這一條沒變）
 
 任何要活過這個 turn 的結論，**在得出的那一刻就寫進票檔並 commit**。
-判準：**只送回呼叫者 → 用 subagent 或 `Workflow`；要送到別人、或要活過呼叫者 → 開票。**
+判準：**只送回呼叫者 → 用 subagent 或快車道；要送到別人、或要活過呼叫者 → 開票。**
 
 **在 PUSH 底下這條變得更硬**：一棒死掉之後**沒有任何 context 留下來**，
-它唯一的遺產就是 commit 與 header。
+它唯一的遺產就是 commit、票檔段落與 header。
 
 ### 5.3 **關票的永遠是第三個人**（這一條沒變，而 PUSH 讓它自然成立）
 
 寫的人、審的人、關的人是**三個不同的 context**——在 PUSH 底下前兩個是兩個一次性 session，
-第三個是常駐的裁決端。
+第三個是 `decider_loop.py`（或互動裁決端）。
 
-**而第三步不是蓋章，今天有量到**：
+**而第三步不是蓋章，歷史實測多次抓到前兩棒漏網**：
 
 ```
 34   review 棒自己跑了兩發突變並回報通過，而關票時跑驗收指定的那一發 → **它活著**
@@ -241,79 +276,61 @@ header 改成 `needs-triage`／`decider`、commit，**然後繼續做不受影�
 ## 6. 誰可以當編排器：**任何人**
 
 ```
-push_one.sh      grep 角色／身分檢查 → 0
-push_driver.py   同上 → 0
+push_one.sh       沒有呼叫者角色限制
+push_driver.py    沒有呼叫者角色限制
 push_stop_gate.sh 判準是 marker 在不在，**它擋的是那一棒，不是叫起它的人**
-close_ticket.sh  **也沒有角色檢查**，它只檢查票的狀態必須先是 needs-close
+close_ticket.sh   **也沒有角色檢查**，它只檢查票的狀態必須先是 needs-close
 ```
 
-**所以 `decider` 是一個位址，不是一種權限。** 誰都可以打 `push_one.sh`，包括：
+**所以 `decider` 是一個位址，不是一種權限。** 誰都可以打 `push_one.sh`，包括人、常駐 `push_driver.py`、或任一個 Claude / Codex / Agy session。
 
-| 誰 | 打什麼 | 誰執行 |
-|---|---|---|
-| 你 | `push_one.sh 票 implement` | Claude 的一次性 session |
-| 一個 Claude session | `push_one.sh 票 implement --agent codex` | Codex 的一次性 session |
-| **一個 Codex session** | `push_one.sh 票 implement --agent claude` | Claude 的一次性 session |
+**閘門是用 `--settings`（Claude）或 `.codex/hooks.json`（Codex）在啟動時注入的，與呼叫者的環境無關。**
+`agent_runner.py` 統一封裝 Claude、Codex、Agy 三種 CLI 的呼叫與用量量測。
 
-**閘門是用 `--settings`（Claude）或 `.codex/hooks.json`（Codex，讀 repo 根目錄）注入的，
-與呼叫者的環境無關。** `push_one.sh` 在跑一棒 codex 之前把這個檔案現生
-（`session-workflow/issues/121` 驗過機制：codex-cli 0.147.0 的 `hooks` feature 預設開啟，
-`.codex/hooks.json` 的 PreToolUse 收到的 payload 形狀與 `kill_guard.sh`／
-`pipeline_guard.sh` 已經在解析的一樣，`hookSpecificOutput.permissionDecision:"deny"`
-真的會擋下指令）——PreToolUse 掛 `kill_guard.sh`、`pipeline_guard.sh`，
-Stop 掛 `codex_stop_dispatch.sh` → `push_stop_gate.sh`。
-**`push_write_guard.sh` 沒有跟著掛**：它的 matcher 是 Claude Code 自己的工具名
-（`Write|Edit|MultiEdit|NotebookEdit`），而 codex 的 PreToolUse 目前只對 shell 指令觸發
-——掛一個永遠不會觸發的 matcher 比不掛更危險，所以 codex 這一側的檔案編輯目前沒有對應守衛。
-
-**唯一還需要宣告的情境是反過來的**：`SESSION_ROLE=implementer` 讓一個 session
-**不要**收到票（例如你只是想聊天，或它正在當編排器）。
-不宣告的話，`session_role.py` 的 fallback 就是 `decider`——**任何乾淨的新 session 都收得到票**。
+**常駐裁決由 `decider_loop.py` 承接時**：互動 session 預設自動退成 `implementer` 角色（討論與開票用，不與 `decider_loop` 搶同一張 `needs-close` 票）；需要手動指定時用 `SESSION_ROLE=implementer|decider`。
 
 ---
 
-## 7. 沒有人在的時候誰撿擱淺的票
+## 7. 沒有人在的時候誰推進與撿擱淺的票
 
-**一棒可能死在「已經 commit、還沒路由」之間**（撞到預算或牆鐘上限）。那時：
+一棒可能死在「已經 commit、還沒路由」之間（撞到預算或牆鐘上限），或需要無人值守持續推進：
 
 ```
-push_driver.py --run-one     從鏈尾被叫起，撿起「Owner: push、沒有活著的 run、header 沒被路由」的票
-                             **連言，三個都要成立**——只問「是不是擱淺」會把指名給位址的票搶走
-SessionStart                 **只列出，不啟動**（刻意的：開場自動叫起東西會在你只想看一眼時花掉額度）
+services.sh start            一次啟動本 repo 的背景服務（push_driver / trunk_verify / decider_loop / board / remote_chat）
+push_driver.py --watch       持續撿起 Owner: push、條件滿足的票（含擱淺未路由的票，最多重試至 Hits 上限）
+decider_loop.py --watch      自動重現突變關票（close_reproduced.py）或跑一次性 decider_turn.sh 處理待裁決事件
+SessionStart                 只印簡報，不自動花錢起棒（刻意的：開場看一眼不該消耗額度）
 ```
 
-**所以「第一棒」永遠是一個刻意的動作，而「後續棒」是自動的。**
+**核心協定本身仍不依賴任何常駐服務**：停掉 `services.sh` 之後，單靠 `push_one.sh`、`integrate.sh`、`close_reproduced.py` 與 hook 仍可完全手動運作。
 
 ---
 
-## 8. 傳輸層：兩個 POSIX 原語，零個框架
+## 8. 傳輸層：兩個 POSIX 原語，零個外部框架
 
 ```
-git      票的傳輸與歷史。「誰在什麼時候改了哪一行」是免費的
-flock    票×階段的去重、票號配發的原子性
+git      票的傳輸、併行隔離（worktree）與完整歷史。「誰在什麼時候改了哪一行」是免費的
+flock    票×階段去重、票號配發、整合佇列與驗證鎖的原子性
 ```
 
-**沒有 broker、沒有資料庫、沒有長駐服務、沒有 message bus。**
-P4 之後連 `inotifywait` 都不需要了——**沒有人在等，所以不需要等待原語。**
+**沒有 broker、沒有資料庫、沒有 message bus。**
+所有狀態檔都在 git 裡（票、`QUEUE.md`、`verified` ref），背景服務只是薄薄的 Python / Bash 迴圈，隨時可 `services.sh stop` 停掉重開，不遺失狀態。
 
-**這個選擇有一個常被低估的後果**：**協定的狀態可以用 `git log` 稽核**。
-「那件事當初是怎麼決定的」永遠有答案，而且是原文。
+**這個選擇有一個常被低估的後果**：**協定的全部決策與演進都可以用 `git log` 稽核**。
+「那件事當初是怎麼決定的」永遠有原文答案。
 
 ---
 
-## 9. 成本：兩種單位，不可換算
+## 9. 成本：多模型不同單位，不可混加
 
 ```
-Claude 的一棒    有金額上限（--max-budget-usd，預設 6.00）
-                 實測：implement $3.0258 / 44 turns / 516s，review $3.0474 / 48 turns / 640s
-                 （兩棒都撞到上限，所以真實工作時間更長）
-Codex 的一棒     **沒有金額**，界線是牆鐘（timeout 900 秒）
-                 實測：implement 583s、review 359s，兩棒都沒撞到界線
-                 input 5.54M tokens（其中 cached 5.35M，96%）· output 24.7k
+Claude 的一棒    有金額上限（--max-budget-usd，預設 6.00），記錄精確美元成本與 token
+Codex 的一棒     沒有單棒美元上限，界線是牆鐘（timeout 預設 900 秒）與 5h／週額度（codex_quota.py）
+Agy 的一棒       由 agent_runner.py 統一量測牆鐘與用量，依設定模型派工
 ```
 
-**唯一可比的是牆鐘**（942 vs 1156 秒）。金額與 token **不可以放在同一段**，
-而 `board.py --stats` 已經分成兩段（`session-workflow/issues/82` 的裁決）。
+**跨 CLI 唯一可直接橫向比較的是牆鐘（wall seconds）**；不同 CLI 的金額與 token 口徑不混加。
+所有執行紀錄（PUSH 棒、`decider_turn`、快車道）統一寫入 `legs.tsv`，由 `./.protocol/tools/board.py` 與 `./.protocol/tools/cost_report.py` 分段統計。
 
 ---
 
@@ -322,43 +339,40 @@ Codex 的一棒     **沒有金額**，界線是牆鐘（timeout 900 秒）
 > **session 嘗試結束回合時要能執行一個閘門，而那個閘門必須能「要求 session 繼續」，
 > 不能只能「通知」。**
 
-**這是唯一一條 MUST，而 P4 之後它變成唯一的送達機制**——先前還有 watcher 這條路，現在沒有了。
-一張票要送到一個閒著的常駐 session，靠的**只有**它試圖結束回合時被擋下來。
+**這是唯一一條 MUST**，確保沒有 commit 或沒有路由的 session 無法靜默離場。
 
-其餘全部可以降級：`SessionStart` 的 brief 沒有的話冷啟動讀 `QUEUE.md`；
-worktree 沒有的話退回單 session；Telegram 沒有的話只剩終端一個通道。
+其餘全部可以降級：`SessionStart` brief 沒有的話冷啟動讀 `QUEUE.md`；
+常駐服務不開的話退回手動 `push_one.sh`；Telegram 沒有的話只剩終端與網頁看板。
 
 ---
 
 ## 11. P4 之後量到的（與 2026-08-12 凍結的基準並列）
 
 ```
-                      基準（PULL）        現在（PUSH）
+                      基準（PULL）        PUSH 轉換後基準（2026-08-15）
 make verify WALL      195.20 s            **89 s**          −54%
 後端測試              2695 / 177.09s      2675 / 74.51s     每條成本 2.4 倍改善
 roster.py             1080 行             405 行
 stop_gate.sh          391 行              245 行
-常駐 session 需求      4 個（1+3）         **0 個**（要有人在才收得到票，但不必是特定的人）
+常駐 session 需求      4 個（1+3）         **0 個**（改為按需一次性棒＋可選背景腳本）
 合法的 Owner:         decider + 3 個槽     **decider · push**
 ```
 
-**測試數幾乎沒變（−20），而牆鐘減半**——降的不是「測試變少」，是那些每條都 spawn 子行程
-並等寫死超時的協定測試被刪掉了。
+**測試數幾乎沒變（−20），而牆鐘減半**——降的不是「測試變少」，是那些每條都 spawn 子行程並等寫死超時的 PULL 時代測試被刪掉了。後續 2026-10 引入合併後驗證（`integrate.sh --post-merge` + `trunk_verify.sh`）再進一步把單棒等待全套測試的牆鐘從關鍵路徑移到背景。
 
 ---
 
 ## 12. 它不擅長什麼
 
-**① 大規模平行輸給 `Workflow`。** 要同時展開三十個 agent 做審查或遷移，用確定性 fan-out。
+**① 大規模平行輸給確定性 fan-out。** 要同時展開幾十個無狀態子任務做大量掃描，適合用工作流腳本而非開幾十張票。
 
-**② 裁決仍然是瓶頸，而且是設計上的。** 所有落差都路由到同一個位址。
-**加執行者不會變快**——執行那一頭本來就沒有阻塞。
+**② 裁決仍然是瓶頸，而且是設計上的。** 所有規格落差都路由到 `decider` 位址。
+**加執行者不會自動解決規格模糊**——需要把票寫清楚。
 
 **③ 維護這套工具本身會吃成本，而它是可指名的。** 所以協定裡有一條節制規則：
-**開票之前先問「這是不是某個已知不變式的推論」**——是的話去補那條不變式的守衛，
-不要修第 N 個症狀。
+**開票之前先問「這是不是某個已知不變式的推論」**——是的話去補那條不變式的守衛，不要修第 N 個症狀。
 
-**④ 一棒的品質取決於它讀到什麼。** 它沒有你的 context，只有票、`CLAUDE.md` 與 repo。
+**④ 一棒的品質取決於它讀到什麼。** 它沒有你的對話 context，只有票、`CLAUDE.md` 與 repo。
 **票寫得含糊，那一棒就會照含糊的做**——而它不會回頭問你，它會做完然後死掉。
 
 ---
@@ -367,10 +381,10 @@ stop_gate.sh          391 行              245 行
 
 | 想知道 | 去哪 |
 |---|---|
-| 怎麼操作（路由、審票、指派） | `cross-session-decisions.md` |
-| 裁決端這個角色怎麼運作 | `decider-role.md` |
-| 票檔格式與 `Status:` 的值 | `issue-tracker.md`、`triage-labels.md` |
-| 遷移的完整計畫與每一階段的量測 | **docs/plans/2026-08-12-push-lifecycle-migration.md**（留在上游那個 repo，沒有跟著搬） |
-| P4 到底刪了什麼、為什麼那三個工具留下來 | **.scratch/push-lifecycle/issues/07-delete-the-pull-half.md**（同上，留在上游） |
+| 怎麼操作（路由、審票、指派） | [`.protocol/docs/agents/cross-session-decisions.md`](cross-session-decisions.md) |
+| 合併後驗證與整合程序 | [`.protocol/docs/agents/integration.md`](integration.md) |
+| 裁決端這個角色怎麼運作 | [`.protocol/docs/agents/decider-role.md`](decider-role.md) |
+| 票檔格式、狀態值與白話術語對照 | [`.protocol/docs/agents/issue-tracker.md`](issue-tracker.md)、[`triage-labels.md`](triage-labels.md)、[`vocabulary.md`](vocabulary.md) |
+| 所有工具與指令索引 | [`.protocol/docs/agents/tools.md`](tools.md) |
+| 消費者 repo 設定項（`.protocol.json`） | [`.protocol/docs/agents/protocol-config.md`](protocol-config.md) |
 | **P4 之前是什麼樣子、為什麼要換** | `docs/agents/legacy/2026-08-11-ARCHITECTURE-pull-era.md`（**只在協定原始碼 repo 裡，不隨協定投放**——`issues/109`） |
-| 移植（**注意：那份是 PULL 時代的，要重新清點**）| `docs/agents/legacy/2026-08-11-PORTING-pull-era.md`（同上，只在原始碼 repo 裡） |

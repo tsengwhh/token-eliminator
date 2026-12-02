@@ -1,57 +1,147 @@
-# session-workflow（發佈版）
+# session-workflow
 
-一套讓多個 AI coding session（Claude Code、codex、agy）在同一個 repo 裡分工合作的工具。
-工作用「票」來追蹤，票就是 `.scratch/` 底下的 Markdown 檔；交接靠 git commit，
-規則靠 hook 強制執行，派工、驗證、裁決都由腳本處理。
+**以 Git 為狀態機的多 AI Agent 軟體工程協作協定。**
 
-這個 repo 只放工具本身。每個 commit 都是一個通過完整測試的版本，不含開發歷史和票。
-工具在另一台主力機上開發，**這裡只拉不推**。
+讓多個 AI coding session（**Claude Code、Codex、Agy**）在同一個 repo 裡平行分工、獨立互審、自動驗證——不互相覆蓋、不靠口頭承諾、結論不隨對話壓縮消失，而且每一步都能在 `git log` 裡完整稽核。
 
-## 需求
+> **關於這個發佈 repo**：這裡只放通過完整測試的工具本體，不含開發歷史與內部票。工具在主力開發 repo 演進後自動切版發佈，**本 repo 只拉不推**。
 
-- Linux 或 WSL2。工具會讀 `/proc`，也用到 `flock`、`setsid`，所以 macOS 和原生 Windows 跑不起來。
+---
+
+## 核心特色
+
+- **Git 即狀態機，票即單一真相**：每張工作票就是 `.scratch/<feature>/issues/NN-<slug>.md`，前 3 行（`Status:` / `Owner:` / `Stage:`）驅動整條流水線。零資料庫、零外部 broker、零訊息佇列。
+- **無狀態一次性 PUSH 棒＋多模型混跑**：每個階段在獨立 `git worktree` 啟動全新 session，做完即 commit 交棒並退出。依各家額度與權重動態在 **Claude / Codex / Agy** 間派工，且審票棒預設跨模型互審。
+- **三權分立＋反向突變驗收（`mutate.sh`）**：實作、審查、關票永遠是**三個獨立的 context**。驗收不只看測試綠燈，必須把缺陷塞回程式碼確認測試真的變紅（殺掉突變），關票端再透過 `close_reproduced.py` 重現全部突變才放行。
+- **合併後驗證（Post-Merge Verification）＋自動 Bisect**：單棒只需通過覆蓋測試與相關測試即可經 `integrate.sh --post-merge` 快速落地；背景 `trunk_verify.sh --watch` 非同步跑全套 `make verify`，綠燈推進 `verified`，紅燈自動 `git bisect` 抓出 culprit。
+- **多層機械硬閘門（Hooks）**：不靠 prompt 文字自律。透過 `Stop` / `PreToolUse` hook 與靜態檢查強制擋下「未 commit 就離開」、「越權自行結案」、「管線吃掉 exit code」、「誤刪受保護檔案」與「缺前提查證的票」。
+- **核心零常駐、服務隨開隨停**：只靠檔案、Git 與 hook 就能手動運作；需要無人值守流水線時，一行 `./.protocol/tools/services.sh start` 即可啟用自動派工、自動關票裁決、合併後驗證、即時看板與 Telegram 遠端控制。
+
+---
+
+## 運作方式
+
+### 1. 一張票的完整生命週期
+
+```mermaid
+flowchart TD
+    A["開票<br/>./.protocol/tools/new_issue.sh"] --> B{"規格已定案？"}
+    B -- "待裁決" --> C["needs-triage / decider<br/>寫 ## Decision"]
+    B -- "已完整" --> D["ready-for-agent / push / implement"]
+    C -- "需要人決定" --> H["ready-for-human / parked"]
+    C -- "裁決完成" --> D
+
+    D -- "標準 PUSH 鏈<br/>push_driver.py 自動選模型派棒" --> E["一次性 implement 棒<br/>worktree 實作 + mutate.sh 突變<br/>integrate.sh --post-merge 併回 master"]
+    D -- "快車道（互動當場做完）<br/>subagent_brief.sh" --> FT["build-to-spec subagent<br/>worktree 實作 + 呼叫者整合"]
+
+    E -- "遇規格落差（只列不裁）" --> C
+    E --> G["needs-review / push / review"]
+    FT --> G
+
+    G -- "跨模型獨立第二雙眼睛" --> R["一次性 review 棒<br/>重跑覆蓋測試 + 重現突變寫 重現：行"]
+    R -- "退回（Bounces +1，< 2）" --> D
+    R -- "Bounces >= 2 或有未裁落差" --> C
+    R -- "審過通過" --> I["needs-close / decider / close"]
+
+    E -. "背景非同步全套驗證" .-> TV["trunk_verify.sh --watch<br/>綠燈推進 verified / 紅燈 bisect culprit"]
+    TV -. "改動已進 verified" .-> K
+
+    I --> K["第三個 context：decider_loop / 裁決端<br/>close_reproduced.py 重現審票突變"]
+    K -- "突變全殺且已驗證" --> L["close_ticket.sh<br/>resolved / closed"]
+    K -- "重現失敗或發現落差" --> C
+
+    style E fill:#fde,stroke:#c39
+    style R fill:#eef,stroke:#66c
+    style TV fill:#fff4d6,stroke:#c90
+    style K fill:#def,stroke:#39c
+    style L fill:#dfd,stroke:#3a3
+```
+
+### 2. 系統架構與背景服務分工
+
+```mermaid
+flowchart LR
+    subgraph Git["唯一真相層（Git Repo）"]
+        T[".scratch/ 票檔與 QUEUE.md<br/>Status / Owner / Stage"]
+        WT["獨立 git worktree<br/>每棒隔離不互蓋"]
+        VR["master 與 verified ref"]
+    end
+
+    subgraph Agents["一次性執行層（PUSH 棒）"]
+        AR["push_one.sh + agent_runner.py<br/>Claude / Codex / Agy"]
+        HK["硬閘門 Hooks<br/>push_stop_gate / kill_guard / pipeline_guard"]
+        AR --- HK
+    end
+
+    subgraph Services["可選背景服務（services.sh start）"]
+        PD["push_driver.py<br/>依額度、依賴與不重疊自動派工"]
+        TV["trunk_verify.sh<br/>合併後全套驗證與 bisect"]
+        DL["decider_loop.py<br/>重現突變自動關票與裁決"]
+        BD["board.py / Web 看板<br/>狀態、成本與在飛進度"]
+        TG["remote_chat.py<br/>Telegram 遠端對話與落地"]
+    end
+
+    PD -- "派棒" --> AR
+    AR -- "integrate.sh --post-merge" --> WT
+    WT --> VR
+    TV -- "推進 verified" --> VR
+    DL -- "close_reproduced.py" --> T
+    T --> PD
+    T --> DL
+    T --> BD
+    TG -- "land.sh" --> T
+```
+
+---
+
+## 系統需求
+
+- **Linux 或 WSL2**。工具會讀 `/proc`，並使用 `flock`、`setsid`，目前不支援 macOS 與原生 Windows。
 - `python3`（3.9 以上）、`git`、`flock`、`timeout`、`rsync`。
-  Debian／Ubuntu 可以直接裝：`apt install util-linux coreutils rsync python3`
-- Claude Code 要先登入。要派工給 codex 或 agy 的話，它們的 CLI 也要各自登入。
+  Debian／Ubuntu 可直接安裝：
+  ```bash
+  apt install util-linux coreutils rsync python3
+  ```
+- **Claude Code** 需先登入；若要派工給 **Codex** 或 **Agy**，各自的 CLI 也需先登入。
+
+---
 
 ## 下載
 
-這是私有 repo。建議用唯讀的 **Deploy key** 取得存取權（不要開寫入權限），再 clone 到本機，例如 `~/session-workflow`。
+這是私有 repo。建議用唯讀的 **Deploy key**（不要開寫入權限）clone 到本機，例如 `~/session-workflow`。
 
-clone 下來的這個資料夾就是「協定 repo」。之後每個裝了工具的 repo 都會記住它的路徑，
-所以**放好之後就別再搬**。真的要搬，參考 `.protocol/docs/agents/install.md` §2 改路徑的方法。
+clone 下來的這個資料夾就是「協定 repo」。之後每個裝了工具的專案都會記住它的路徑，所以**放好之後就別再搬**（若真的要搬，參考 [`.protocol/docs/agents/install.md`](.protocol/docs/agents/install.md) §2）。
+
+---
 
 ## 安裝到你的 repo
 
 ```bash
 cd ~/session-workflow
-./install.sh /path/to/your-repo --dry-run   # 先看會動到哪些檔案，不會寫入
-./install.sh /path/to/your-repo             # 正式安裝；之後要更新也是跑這一行
+./install.sh /path/to/your-repo --dry-run   # 先預覽會動到哪些檔案，不會寫入
+./install.sh /path/to/your-repo             # 正式安裝；之後更新也是同一行
 ```
 
-安裝會建立本機版本快取，並讓目標 repo 的 `.protocol` 指向它；協定工具不再複製進消費者。
-上游投放集有未提交修改會拒絕安裝；消費者修改過的舊投放檔會保留並回報，請逐項處理。
+安裝會建立本機版本快取，並讓目標 repo 的 `.protocol` symlink 指向它，**不會把協定工具複製進你的專案**。
+若上游有未提交修改會拒絕安裝；消費者端若曾自行改過舊版投放檔，會保留並回報讓你逐項處理。
 
-裝完後，到目標 repo 做這幾件事：
+裝完後，在目標 repo 完成以下 5 步：
 
-1. **貼兩段設定到 CLAUDE.md。** `install.sh` 跑完會把內容印出來：
-   - 一段貼到使用者層級的 `~/.claude/CLAUDE.md`。這樣這台電腦上其他還沒裝的 repo 也找得到工具，每台電腦只要貼一次。
-   - 一段貼到這個 repo 的 `CLAUDE.md`。
-2. **填寫 `.protocol.json`。** 安裝時會產生一份骨架。有不能被刪的檔案（例如資料庫），就自己填進 `protected_paths`。
-   所有設定項的說明在 [`.protocol/docs/agents/protocol-config.md`](.protocol/docs/agents/protocol-config.md)。
-3. **準備好 `make verify`。** 這是工具唯一要求你的 repo 提供的指令，內容自己決定，通常就是跑完整測試。
-4. **確認 `.scratch/QUEUE.md` 存在。** 安裝器會建立缺少的 QUEUE 與 archive，既有內容保留。
-5. **檢查並 commit 安裝產生的消費者設定**，然後跑下面三個指令做檢查，三個都要回傳 0：
-
+1. **貼兩段指引到 `CLAUDE.md`**（`install.sh` 跑完會直接印出內容）：
+   - 一段貼到使用者層級的 `~/.claude/CLAUDE.md`，讓這台電腦上其他尚未安裝的 repo 也找得到協定（每台機器一次即可）。
+   - 一段貼到該 repo 根目錄的 `CLAUDE.md`。
+2. **填寫 `.protocol.json`**：安裝器會產生骨架；若有不能被誤刪的檔案（例如正式資料庫），填入 `protected_paths`。完整設定見 [`.protocol/docs/agents/protocol-config.md`](.protocol/docs/agents/protocol-config.md)。
+3. **準備 `make verify`**：這是協定唯一要求你的 repo 提供的驗證入口（內容由你決定，通常為跑完整測試套件）。
+4. **確認 `.scratch/QUEUE.md` 存在**：安裝器會補齊缺少的 `QUEUE.md` 與 archive，既有內容原樣保留。
+5. **檢查並 commit 安裝產生的設定檔**，執行以下三個指令確認皆回傳 `0`：
    ```bash
    ./.protocol/tools/board.py && python3 .protocol/tools/check_queue.py && ./.protocol/tools/roster.py
    ```
 
-更完整的說明在 [`.protocol/docs/agents/install.md`](.protocol/docs/agents/install.md)。
+更完整的安裝與設定說明見 [`.protocol/docs/agents/install.md`](.protocol/docs/agents/install.md)。
+從舊版複製模式升級請照 [遷移程序](.protocol/docs/agents/install.md#從複製模式遷移到-core-掛載)，或直接把 [通用遷移提示詞](.protocol/docs/agents/core-migration-prompt.md) 交給下游 session（發佈 clone 本身可直接讀 `docs/agents/core-migration-prompt.md` <!-- mount-literal: 發佈 clone 的實體文件 -->）。
 
-從複製模式升級請照 [遷移程序](.protocol/docs/agents/install.md#從複製模式遷移到-core-掛載)，
-或把 [通用遷移提示詞](.protocol/docs/agents/core-migration-prompt.md) 交給下游 session。
-發佈 clone 本身可直接讀 `docs/agents/core-migration-prompt.md`。 <!-- mount-literal: 發佈 clone 的實體文件 -->
+---
 
 ## 更新
 
@@ -59,31 +149,43 @@ cd ~/session-workflow
 cd ~/session-workflow && git pull
 ```
 
-拉完之後，已安裝的 repo 下次開 session 時，`auto_reinstall.sh` 會在確認安全後自動裝到最新版。
-想手動確認，就在那個 repo 跑 `./.protocol/tools/needs_reinstall.sh`：回傳 0 代表已經最新，
-回傳 1 代表版本舊了，它會印出要執行的更新指令。
+拉完之後，已安裝的 repo 下次開啟 session 時，`auto_reinstall.sh` 會在確認安全後自動切換到最新版。
+想手動檢查版本狀態，在目標 repo 執行 `./.protocol/tools/needs_reinstall.sh`（`exit 0` 表示最新，`exit 1` 表示可更新並印出指令）。
 
-## 日常使用
+---
 
-在已安裝的 repo 裡：
+## 日常指令
+
+在已安裝協定的 repo 裡：
 
 ```bash
-./.protocol/tools/board.py                       # 看板：還沒結的票、正在跑的工作、測試狀態
-./.protocol/tools/services.sh start|stop|status  # 背景服務：派工、自動測試、網頁看板、裁決、Telegram
-./.protocol/tools/new_issue.sh <feature> <slug>  # 開一張新票
-./.protocol/tools/push_one.sh <票> implement|review --agent claude|codex   # 手動派一個 session 去實作或審查
-./.protocol/tools/close_ticket.sh <票>           # 關票，只能用這個指令關
+./.protocol/tools/board.py                                                 # 即時看板：未結票、在飛 PUSH、trunk 驗證與成本
+./.protocol/tools/services.sh start|stop|status                            # 啟停背景服務（派工、驗證、看板、裁決、Telegram）
+./.protocol/tools/new_issue.sh <feature> <slug>                            # 原子配號並建立新票
+./.protocol/tools/push_one.sh <票> implement|review --agent claude|codex   # 手動派出一棒實作或獨立審查
+./.protocol/tools/mutate.sh <檔案> <old> <new> -- <測試指令>               # 執行反向突變驗收（不碰 git）
+./.protocol/tools/close_reproduced.py <票>                                 # 重現審票突變並關票
+./.protocol/tools/close_ticket.sh <票>                                     # 唯一的關票工具（同步更新 QUEUE 與 archive）
+./.protocol/tools/cost_report.py --days 7                                  # 近期各模型與票類成本報表
 ```
 
-所有工具的清單在 [`.protocol/docs/agents/tools.md`](.protocol/docs/agents/tools.md)。整體流程和各角色的分工，看
-[`.protocol/docs/agents/architecture.md`](.protocol/docs/agents/architecture.md) 和
-[`.protocol/docs/agents/decider-role.md`](.protocol/docs/agents/decider-role.md)。
+### 進階文件索引
+
+| 想了解 | 文件 |
+|---|---|
+| 完整架構、狀態機、時序圖與設計理由 | [`.protocol/docs/agents/architecture.md`](.protocol/docs/agents/architecture.md) |
+| 所有工具與 CLI 參數一覽 | [`.protocol/docs/agents/tools.md`](.protocol/docs/agents/tools.md) |
+| 合併後驗證與整合順序 | [`.protocol/docs/agents/integration.md`](.protocol/docs/agents/integration.md) |
+| 裁決端運作方式與搶票／快車道規則 | [`.protocol/docs/agents/decider-role.md`](.protocol/docs/agents/decider-role.md) |
+| 狀態值與術語白話對照 | [`.protocol/docs/agents/vocabulary.md`](.protocol/docs/agents/vocabulary.md) |
+
+---
 
 ## 使用須知
 
-- **不要改 `.protocol/` 指向的版本快取。** 更新會切換掛載點，多個 repo 也可能共用它。要調整行為就改 `.protocol.json`；設定做不到的，回報給工具的維護者。
-- **背景服務要自己啟動，每個 repo 各一組。** 要開發的時候在那個 repo 跑 `./.protocol/tools/services.sh start`，只是看看東西就不用開，用完記得 `stop`。開機後不會自動啟動，這是刻意的。
-- **同一個 repo 一次只能有一台電腦開服務。** 「誰負責裁決」的鎖只存在本機；兩台電腦同時跑同一個 repo，同一張票會被裁決兩次、派工兩次。
-- **AI 的用量額度是整個帳號共用的。** 每個 repo 的派工上限（預設同時 3 個 session）是分開算的，同時在好幾個 repo 開服務，會一起消耗同一份 claude／codex 額度。
-- **Telegram 的憑證放在各 repo 的 `.env.notify`。** 範本是 `.env.notify.sample`，這個檔已經列在 `.gitignore`，**絕對不要 commit**。同一個 bot 只能有一個地方在收訊息，所以每台電腦要用不同的 bot。
-- **這個 clone 只拉不推。** Deploy key 是唯讀的。要改工具，回主力機改。
+- **不要手動修改 `.protocol/` 指向的版本快取**：更新會切換掛載點，多個 repo 也可能共用同一份快取。需客製行為請改 `.protocol.json`；設定做不到的請回報給維護者。
+- **背景服務按 repo 手動啟停**：開發時在該 repo 執行 `./.protocol/tools/services.sh start`，用完記得 `stop`；開機不自動啟動是刻意設計。
+- **同一個 repo 一次只能在一台機器開服務**：裁決鎖與派工鎖都在本機；兩台機器同時對同一個 repo 開服務會造成重複裁決與重複派工。
+- **AI 額度是帳號共用的**：各 repo 的併發上限各自計算，同時對多個 repo 開啟服務會一起消耗同一份 Claude／Codex／Agy 額度。
+- **Telegram 憑證放各 repo 的 `.env.notify`**：範本見 `.env.notify.sample`，已列於 `.gitignore`，**絕對不要 commit**。同一個 bot 只能有一個消費者，多台機器請各自建立 bot。
+- **這個 clone 只拉不推**：Deploy key 為唯讀；修改工具本體請回到主力開發 repo。
