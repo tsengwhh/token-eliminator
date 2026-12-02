@@ -205,7 +205,11 @@ for NAME in "${SELECTED[@]}"; do
                 done
             fi
             if ! running && start_ticks "$PID" >/dev/null; then
-                echo "$NAME 已啟動 pid=$PID（還沒拿到鎖）"
+                if [ "$NAME" = telegram ]; then
+                    echo "$NAME 已啟動 pid=$PID（--follow 寬限期中，期滿自動拿鎖）"
+                else
+                    echo "$NAME 已啟動 pid=$PID（還沒拿到鎖）"
+                fi
             else
                 echo "$NAME 已啟動 pid=$PID${URL:+ $URL}"
             fi
@@ -220,7 +224,10 @@ for NAME in "${SELECTED[@]}"; do
             elif running; then
                 if owned; then LABEL=活著
                 else LABEL='活著（不是 services.sh 起的）'; PID='-'; fi
-            else LABEL=沒在跑; RESULT=1
+            elif owned; then
+                if [ "$NAME" = telegram ]; then LABEL='等待拿鎖（--follow 寬限期）'
+                else LABEL='等待拿鎖'; fi; RESULT=1
+            else LABEL=沒在跑; PID='-'; RESULT=1
             fi
             URL=''
             if prints_url "$NAME"; then
