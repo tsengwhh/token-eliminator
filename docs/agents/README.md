@@ -12,7 +12,7 @@
 | [`integration.md`](integration.md) | 整合順序與合併後驗證 | ✅ |
 | [`comment-norms.md`](comment-norms.md) | 本庫註解與 docstring 的現行判準，供下游自行選用 | ✅ |
 | [`skills/`](skills/) | 各 skill 的 SKILL.md | ✅ |
-| [`roles/`](roles/) | 流程型角色契約（`implement`、`review`、`close`、`triage`、`decider`、`remote`）；啟動器目前仍使用舊入口，PUSH 對照見 [dispatch](skills/dispatch/SKILL.md) | ✅ |
+| [`roles/`](roles/) | 流程型角色契約（`implement.md`、`review.md`、`close.md`、`triage.md`、`decider.md`、`remote.md`）；PUSH 四階段已統一載入，對照見 [dispatch](skills/dispatch/SKILL.md) | ✅ |
 | [`checklists/`](checklists/) | 特定票按需引用的精簡檢核清單（不註冊成 Skill，避免增加啟動前綴成本） | ✅ |
 | [`core-migration-prompt.md`](core-migration-prompt.md) | 消費者從複製模式遷移到 `.protocol` 掛載的通用提示詞 | ✅ |
 | [`issue-tracker.md`](issue-tracker.md) | 票放在哪裡、header 有哪些欄位 | ✅ |

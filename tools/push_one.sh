@@ -510,19 +510,13 @@ if [ -n "${CLAUDE_PUSH_PREVIOUS_BRANCH:-}" ]; then
         "$CLAUDE_PUSH_PREVIOUS_BRANCH")"
 fi
 
+ROLE_CONTRACT="$PROTOCOL_CORE_ROOT/docs/agents/roles/${STAGE}.md"
+STAGE_NOTE=''
 case "$STAGE" in
     implement)
-        ROLE_CONTRACT="$PROTOCOL_CORE_ROOT/docs/agents/roles/push-implement.md"
         STAGE_NOTE='遇落差的通知指令：__REPO__/.protocol/tools/notify.sh "<票號> 需要裁決：<一句話>"' ;;
     review)
-        ROLE_CONTRACT="$PROTOCOL_CORE_ROOT/docs/agents/skills/review-ticket/SKILL.md"
         STAGE_NOTE='交接用 `## Review（…）`，依 skill 的 `Bounces` 與 `needs-close` 入口路由。' ;;
-    close)
-        ROLE_CONTRACT="$PROTOCOL_CORE_ROOT/docs/agents/skills/close-ticket/SKILL.md"
-        STAGE_NOTE='worktree 關票落地步驟（覆寫 skill 主樹步驟）：票上有審票棒的 `重現：` 行時，改跑 `./.protocol/tools/close_reproduced.py --replay-only --tree __WORKTREE_DIR__ __TICKET__` 重現全部突變（不直接跑不帶旗標的 `close_reproduced.py <票檔>`），將輸出寫入 `## 關票` 段落，跑 `./.protocol/tools/close_ticket.sh __TICKET__`，加 `Actor: __RUN__` 並 commit，最後走 `integrate.sh --post-merge` 併回 master；票上無 `重現：` 行時，自行下一發 `./.protocol/tools/mutate.sh` 突變並依同樣步驟寫 `## 關票`、`close_ticket.sh`、commit、`integrate.sh --post-merge`。' ;;
-    triage)
-        ROLE_CONTRACT="$PROTOCOL_CORE_ROOT/docs/agents/roles/push-triage.md"
-        STAGE_NOTE='' ;;
 esac
 if [ ! -f "$ROLE_CONTRACT" ] || [ ! -r "$ROLE_CONTRACT" ]; then
     printf '[push] 角色契約不存在或不可讀：%s\n' "$ROLE_CONTRACT" >&2

@@ -15,7 +15,7 @@ description: 派工——派 PUSH 棒（push_one.sh 的 exit 碼、併發與預�
 ./.protocol/tools/push_one.sh <票檔> review    --agent claude|codex|agy
 ```
 
-四階段薄 prompt 各指向唯一流程來源：implement → [實作角色契約](../../roles/push-implement.md)、review → [review-ticket](../review-ticket/SKILL.md)、close → [close-ticket](../close-ticket/SKILL.md)、triage → [查證角色契約](../../roles/push-triage.md)。調整階段流程時改對應來源；動態執行參數與共用安全邊界留在 `push_one.sh`，Fast Track 仍依 [work-ticket](../work-ticket/SKILL.md)。PUSH `close` 在 linked worktree 的重現與落地步驟由 `push_one.sh` 的階段提示覆寫；關票判準仍依 `close-ticket`，主樹用法與只重現用法見 [工具索引](../../tools.md)。
+四階段薄 prompt 各指向統一角色契約（`.protocol/docs/agents/roles/<stage>.md`）：implement → [implement](../../roles/implement.md)、review → [review](../../roles/review.md)（引用 [review-ticket](../review-ticket/SKILL.md)）、close → [close](../../roles/close.md)（引用 [close-ticket](../close-ticket/SKILL.md)）、triage → [triage](../../roles/triage.md)。調整階段流程時改對應契約或 skill；動態執行參數與共用安全邊界留在 `push_one.sh`，Fast Track 仍依 [work-ticket](../work-ticket/SKILL.md)。PUSH `close` 在 linked worktree 的重現與落地覆寫步驟寫在 [close 角色契約](../../roles/close.md)；關票判準仍依 `close-ticket`，主樹用法與只重現用法見 [工具索引](../../tools.md)。
 
 - **`push_one.sh` 會立刻回傳 run id，棒在背景獨立執行，關掉 session 不影響它；要同步看輸出用 `--foreground`。**拒派（exit 2/3/5/9…）仍同步回傳原本的 exit 碼。agent 子行程自己的非零 exit 若撞上這些保留碼（2–6、9–11），改以 exit 12 回報，原碼留在 legs.tsv（issues/660）。
 - PUSH 棒的測試範圍、等待迴圈與程序 pattern 被 `push_suite_guard.sh` 拒絕時，依 [`integration.md`](../../integration.md)〈PUSH 棒的測試與等待守衛〉調整指令。
