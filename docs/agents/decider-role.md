@@ -1,5 +1,7 @@
 # 裁決端這個角色（與領域無關）
 
+> **角色契約入口**：裁決端的權限邊界、引用 Skills／腳本與合法路由出口見 [`.protocol/docs/agents/roles/decider.md`](roles/decider.md)；本檔為裁決端互動操作手冊（冷啟動、單例換手、搶票、常駐服務與操作習慣）。
+
 本檔講的是**角色怎麼運作**，與任何領域無關。
 要移植這套工作流到別的 repo，本檔可以整份帶走；領域規則書留在各自的 repo（這棵樹沒有領域規則書）。
 事故經過、量測與已被取代的舊做法在 [`decider-role-audit.md`](../refs/decider-role-audit.md)，不需要每次讀。
