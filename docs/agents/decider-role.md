@@ -18,7 +18,7 @@
    含「待決事項與觸發條件」表，那是唯一寫著「什麼時候該重新決定」的地方。
 2. **`.scratch/QUEUE.md`** —— 隊列現況；跑 `.protocol/tools/check_queue.py` 確認一致。
 3. **`.protocol/docs/agents/cross-session-decisions.md`** —— 裁決／收尾／指派協定；用標題找要的那一節，不必整份讀。
-4. **session 不必掛任何背景任務。** `decider_loop`、`push_driver`、`trunk_verify`、`telegram`、`board_serve`
+4. **session 不必掛任何背景任務。** `push_driver`、`trunk_verify`、`board_serve`、`board_hub`、`telegram`、`remote_chat`、`decider_loop`、`import_issues`
    都是常駐服務，不綁 session（`issues/297`）：
 
    ```bash
@@ -26,8 +26,7 @@
    ./.protocol/tools/services.sh start     # 拉起沒在跑的那幾個（已在跑的不重複起）
    ```
 
-   每個服務跑滿 `SERVICES_FOR`（預設 86400 秒）就結束，到期要再 `start`；`trunk_verify` 遇到新紅燈也會退出，
-   由處理紅燈的那個回合重新 `start`。**不要用 `run_in_background` 或 shell 的 `&` 自己掛**——
+   每個服務跑滿 `SERVICES_FOR`（預設 86400 秒）就結束，到期要再 `start`；`trunk_verify` 遇到新紅燈會通知一次並繼續 watch 等待 master 前進（不自動退出）。**不要用 `run_in_background` 或 shell 的 `&` 自己掛**——
    headless 回合掛了背景任務就不會結束，一路跑到逾時（`issues/350`）。
    「我剛剛起了」是意圖，`status` 寫著活著才是事實。
 
@@ -175,7 +174,7 @@ decider 卡住（例如撞每週額度停在等輸入）、而使用者只能遠
 | 覺得這張票需要 Opus（implement 那一棒） | **票沒寫清楚**：補驗收條件，或退回 `needs-triage`。不要換模型 |
 | 想派 Fable | **不要**（單一 turn 可能超過整棒 900 秒牆鐘；要試 Fable 就在沒有牆鐘的 decider session） |
 | claude 棒的 `total_cost_usd` ≥ $5.40（上限 $6；`cost_source=cli`） | **那張票太大**，下次切小。**不要調高預算** |
-| codex 的 `wall` ≥ 810 秒（上限 900） | 同上。codex 沒有預算上限，它的 `total_cost_usd` 是單價表試算（`cost_source=estimate`），只用來比較成本，逼近上限的訊號讀 `wall` |
+| codex 的 `wall` ≥ 1620 秒（上限 1800）；agy ≥ 810 秒（上限 900） | 同上。codex／agy 沒有美元預算上限，`total_cost_usd` 是試算（`cost_source=estimate`），逼近上限的訊號讀 `wall` |
 | 使用者在旁邊看著 | `CLAUDE_PUSH_MAX_CONCURRENT=1` |
 
 ## trunk 紅：判定與開票

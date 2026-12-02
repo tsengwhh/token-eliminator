@@ -114,9 +114,9 @@ Git common dir 找主樹的 `.protocol`；整條指令只執行工具一次，�
 列出留下的變更讓消費者處理。成功後執行 `protocol_core.py gc`，有刪除才轉印輸出；
 GC 保留最新兩版、有消費者釘選或有行程在用的版本。
 
-`push_driver`、`board_serve`、`trunk_verify` 在原有檢查週期偵測主樹 `.protocol` 指向改變，
+`push_driver`、`board_serve`、`trunk_verify`、`decider_loop` 在原有檢查週期偵測主樹 `.protocol` 指向改變，
 等手上子行程結束後從新掛載點重新執行，保留原本的截止時間。
-`decider_loop`、`telegram_watch`、`import_issues` 沒有自動重新載入，繼續用原版本，
+`telegram_watch`、`remote_chat`、`board_hub`、`import_issues` 沒有自動重新載入，繼續用原版本，
 直到 `SERVICES_FOR` 期滿或手動重啟；舊目錄由 GC 的行程使用檢查保護。
 
 已知風險：`gc` 不拿 materialize 的鎖；跨消費者同時 materialize 與 `gc` 可能競爭

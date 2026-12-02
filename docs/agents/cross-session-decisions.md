@@ -40,7 +40,7 @@
 **決策端裁決時：**
 
 1. 在同一個票檔 append `## Decision（<角色>，<日期>）`。
-2. `Status:` 改回 `ready-for-agent`，`Owner:` 改回 `implementer`。
+2. `Status:` 改回 `ready-for-agent`，`Owner:` 改回 `push`（快車道當場做完時留 `decider`），`Stage:` 改回 `implement`。
 3. **逐條回答，並明寫「不要做什麼」** —— 裁決的價值一半在排除，
    否則實作端會為了讓某個算錯的例子成立而去壓別的參數。
 4. commit。
@@ -56,8 +56,8 @@
 
 ### 裁決端關票時要做的三件事
 
-1. **讀那份 Review**，確認規則②的三件事有實際輸出（不是結論）。不足就打回 `needs-review`。
-2. `Status: resolved`，並把 `QUEUE.md` 的列**移到 `QUEUE-archive.md`**。
+1. **讀那份 Review**，確認規則②的三件事有實際輸出（不是結論），且含程式碼的改動已在 `verified` 內。不足就打回 `needs-review` 或 `needs-triage`。
+2. 透過 `./.protocol/tools/close_reproduced.py <票檔>`（重現審票突變並自動寫 `## 關票`、呼叫 `close_ticket.sh` 與 commit）或 `./.protocol/tools/close_ticket.sh <票檔>` 關票（不可手改三個檔案）。
 3. **回報**：這是這條規則存在的理由。回報要含**完成度與時程**，不只「做完了」——
    哪些開著、哪些在審、哪些關了、各花多久、有什麼被擋住。
 
@@ -80,7 +80,7 @@
 
 審票的人要做的是：
 
-- **自己重跑 `make verify`**，並確認**驗證前後 HEAD 相同**
+- **自己重跑票的覆蓋測試檔**，並確認**驗證前後 HEAD 相同**（全套 `make verify` 由背景 `trunk_verify.sh` 在合併後跑，`push_suite_guard.sh` 會擋下 PUSH 棒跑全套）
 - **自己重算對方報的關鍵數字**（測試數、覆蓋範圍、`grep` 的結果）
 - **對新加的守衛做一次突變**：把它該擋的東西塞回去，確認它會紅，再還原
 
@@ -144,9 +144,10 @@ Review 沒有這行、或這行指到的標題找不到的票，`board.py` 冷�
 審票通過，Resolution／Review 都沒有待裁決              → needs-close    / decider
 審票通過，但票上仍有待裁決（任何一方寫的）                → needs-triage   / decider
 那個待裁決被裁完之後，裁決沒生出工作，那輪實作已審過      → needs-close    / decider
-那個待裁決被裁完之後，裁決生出了工作                    → ready-for-agent / 下一個實作端槽
-那個待裁決被裁完之後，裁決沒生出工作，那輪實作沒人審過    → needs-review   / 下一個實作端槽
-審票不通過                                          → needs-review   / 原實作端
+那個待裁決被裁完之後，裁決生出了工作                    → ready-for-agent / push / implement
+那個待裁決被裁完之後，裁決沒生出工作，那輪實作沒人審過    → needs-review   / push / review
+審票不通過（Bounces < 2）                             → ready-for-agent / push / implement（Bounces +1）
+審票不通過（Bounces >= 2）                            → needs-triage   / decider / close
 ```
 
 理由見稽核：[第二輪拆分 09：審票通過 ≠ 可以關](../refs/cross-session-decisions-audit.md#second-split-09)。
@@ -155,7 +156,7 @@ Review 沒有這行、或這行指到的標題找不到的票，`board.py` 冷�
 
 ```
 有「只列不裁」／落差那一節 → needs-triage / Owner: decider
-沒有                      → needs-review / Owner: <輪替到的槽>
+沒有                      → needs-review / Owner: push（或 decider）
 ```
 
 
@@ -210,16 +211,15 @@ Review 沒有這行、或這行指到的標題找不到的票，`board.py` 冷�
 
 ### 但有一件事沒有翻過來，而它是這一節現在真正的內容
 
-**沒有任何東西會自動啟動第一棒。**
+**未啟用背景服務時，沒有任何東西會自動啟動第一棒；啟用 `./.protocol/tools/services.sh start` 後，由 `push_driver.py --watch` 依 `Owner: push`、`After:`、`Touches:` 與額度自動派工。**
 
 ```
-SessionStart          只列出擱淺的 run（brief 自己印「只掃描，不啟動」）
-push_driver.py        只從鏈尾被叫起，撿「已經 commit 但沒路由」的擱淺 run
-                      判準是連言：Owner 是 push、沒有活著的 run、header 沒被路由
+SessionStart          只列出狀態簡報（刻意不在開場花錢起棒）
+push_driver.py        --watch 常駐自動派工 ready-for-agent（Owner: push）、續接 review，並救援
+                      「Owner: push、沒有活著的 run、header 沒被路由」的擱淺 run
 ```
 
-**所以「推」的那一下永遠來自一個人（或一個編排 session）的刻意動作**，
-而不是一個偵測器。**舊判準真正守住的東西——「不要有一個東西替你決定該做什麼」——原封不動。**
+**核心原則沒變——「不要有一個排程器替你決定要做什麼」**：只有人或裁決端把票寫好並路由成 `ready-for-agent / push`，派工器才會推進它。
 
 ### 這條仍然是評估外部框架的問題，只是問法變了
 
@@ -239,18 +239,14 @@ push_driver.py        只從鏈尾被叫起，撿「已經 commit 但沒路由�
 
 理由見稽核：[第二輪拆分 13：通知不是機制](../refs/cross-session-decisions-audit.md#second-split-13)。
 
-### 用阻塞，不要用輪詢（P4 之後只剩通知管道還要掛）
+### 用阻塞，不要用輪詢（現改由 `services.sh` 託管）
 
 ```bash
-./.protocol/tools/telegram_watch.sh             # P4 之後唯一要掛的；收件匣由閘門自己讀
+./.protocol/tools/services.sh start             # 常駐服務管理 telegram 與 remote_chat，session 本身不再掛 watcher
 ```
 
-**收件匣已經不需要掛任何東西**——回合結束時閘門自己讀。這一節現在只適用於
-`telegram_watch.sh`：它阻塞在 Telegram 的 long poll 上。
-背景指令 exit 時 harness 會叫醒該 session —— **exit 本身就是通知**。
-
-**醒來的第一件事是重新掛上監聽，不是先做事。** 阻塞式一樣是一次性的：
-醒來 = 那個行程已經結束 = 沒有人在聽了。這跟 sleep 迴圈踩過的坑完全相同，只是延遲變短。
+**收件匣與 Telegram 都已不需要在互動 session 內掛任何背景監聽**：收件匣由 `decider_loop`／`stop_gate.sh` 處理；Telegram 由 `services.sh` 常駐的 `telegram_watch.sh` 阻塞 long poll 收訊，並由 `remote_chat.py` 作為唯一消費者處理待辦訊息、經 `land.sh` 落地。
+（若手動單獨使用阻塞式監聽，記住阻塞式是一次性的，exit 後需重掛。）
 
 **QUEUE 與票 header 的一致性不放進喚醒條件**，改成**醒來時順手跑一次
 `.protocol/tools/check_queue.py`**。理由：對方改一張票的狀態與搬動 QUEUE 的列是兩個動作，
@@ -296,8 +292,7 @@ Stage: implement
 ### 沒有人在線的時候
 
 **照樣開票、照樣寫 `Owner: decider`。** 票進 `QUEUE.md`，
-**下一個上工的 session 冷啟動就會撿到**——而 P4 之後「下一個 session」不需要是特定的人：
-`session_role.py` 的 fallback 是 `decider`，**任何乾淨的新 session 都收得到**。
+**`decider_loop` 或下一個接手裁決租約的 session 會撿到**——當 `decider_loop` 沒在跑時，`session_role.py` 透過 `decider.pid` 先到先得讓第一個乾淨的新 session 成為 `decider`（第二個自動退成 `implementer`）。
 
 **所以「先有人活著才開票」那條義務要讀成「先有人活著才期待被叫醒」**，
 不是「沒人在線就不要開票」。該記的決定當下就要落檔，
@@ -315,8 +310,7 @@ Stage: implement
 ```
 
 **它不再回答「誰在崗」**——沒有槽就沒有那個問題。
-**而「同時只能有一個裁決端」從機械保證降級成紀律**：兩個乾淨的 session 就是兩個裁決端，
-**沒有任何東西會說**。要開第二個而不讓它收票，給它 `SESSION_ROLE=implementer`。
+**「同時只能有一個裁決端」由 `session_role.py` 機械把關**：`decider_loop` 在跑時，未明示角色的互動 session 一律退成 `implementer`；`decider_loop` 沒跑時，`decider.pid` 採先到先得單例，第二個 session 自動是 `implementer`。要明確禁止某個 session 收票仍可給它 `SESSION_ROLE=implementer`。
 （完整說明見 `decider-role.md`「同時只能有一個」。）
 
 理由見稽核：[第二輪拆分 18：開工前要不要看誰在跑](../refs/cross-session-decisions-audit.md#second-split-18)。
@@ -335,7 +329,7 @@ Stage: implement
 
 worktree、`--ff-only`、`make verify`、`check_queue.py` 當合併前閘門、
 `QUEUE.md` 當冷啟動入口——**這些跟人數無關**，多人模式只換了 `Owner:` 的語意。
-另外 `QUEUE.md` 的列由**解掉那張票的人**自己搬走，不要代勞：
+另外 `QUEUE.md` 的搬列一律由關票端透過 `./.protocol/tools/close_ticket.sh`（或 `close_reproduced.py`）執行，不要手改或代勞：
 那張表的列是票的平行摘要，多方同時編輯同一批長行正是「已結案的列安靜復活」的成因。
 
 

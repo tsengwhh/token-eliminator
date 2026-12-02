@@ -68,7 +68,7 @@
 ### `Model:` 是可選欄位，只決定 implement 那一棒的模型
 
 票頭寫了 `Model: claude-haiku-5-5` 時，**只有 implement 棒**會用它；review、close 照各自的預設（opus；review 可由 `.protocol.json` 的 `claude_review_model` 覆寫，見 [protocol-config.md](protocol-config.md)）。
-這個欄位**只接受 `claude-` 開頭的完整名稱，給別名一律 die**，因為別名會隨 CLI 版本漂移（`session-workflow/issues/238`）。
+這個欄位在 `claude` 棒**只接受 `claude-` 開頭的完整名稱，給別名一律 die**，因為別名會隨 CLI 版本漂移（`session-workflow/issues/238`）；在 `agy` 棒也接受 agy 支援的模型名（`gemini-*`、`gpt-oss-*`、`claude-opus-5-5-*`、`claude-sonnet-5-5-*`）。
 命令列的 `--model` 仍然優先，而且它會同時套用到所有階段、一路帶進鏈裡。
 **想讓某個模型試做實作、又要保留獨立審核，就用這個欄位，不要用 `--model`**（`session-workflow/issues/236`）。
 命令列的 `--model` 仍然接受別名，因為那是當場打字、當場就看得到結果。
@@ -79,7 +79,7 @@
 `--effort low|medium|high|xhigh` 會轉成 `-c model_reasoning_effort=…`。`--effort` 只給 codex 用，claude／agy 棒加了會 die；
 反過來，給 codex 傳 claude 的模型名也會 die。
 **沒指定就不帶旗標，交給 `~/.codex/config.toml` 決定。** `legs.tsv` 的 `model=` 只記錄明確給的 `--model`，
-沒給就留空（不會去解析 config 回填）。票頭的 `Model:` 仍然只收 `claude-*`。
+沒給就留空（不會去解析 config 回填）。票頭的 `Model:` 不適用於 codex（codex 仍以 `--model` 或 `~/.codex/config.toml` 指定）。
 
 **agy 棒**：支援 `--agent agy` 與 `--model <agy 模型名>`；未指定票頭 `Model:` 時，driver 在 agy 的 Gemini 池不足且第三方池達門檻時會自動套用 `.protocol.json` 的 `agy_fallback_model`（僅 implement 棒與救援，review 與裁決端不啟用；見 [protocol-config.md](protocol-config.md) 與 [dispatch skill](skills/dispatch/SKILL.md)）。手派要指定第三方池模型時，明給 `--agent agy --model <模型名>`。
 

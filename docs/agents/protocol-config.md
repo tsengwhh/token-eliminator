@@ -60,7 +60,7 @@
 | `queue_stall_seconds` | `push_driver.py` | 整條 queue 有 `ready-for-agent`（`Owner: push`）待派票且無在飛棒時，連續零進展超過幾秒後透過 `notify.sh` 主動告警（`issues/609`）；設 `<= 0` 停用 | `1800` |
 | `queue_stall_cooldown_seconds` | `push_driver.py` | `push_driver` 全域 queue 停滯通知的冷卻秒數，避免連續洗版（`issues/609`） | `3600` |
 
-`domain_doc_note`、`max_concurrent`、`worktree_links`、`premerge_fast_checks`、`trunk_flake_rerun`、`push_pytest_addopts`、`claude_implement_model`、`claude_review_model` 這八個鍵只有 shell 端會讀，
+`domain_doc_note`、`max_concurrent`、`worktree_links`、`premerge_fast_checks`、`trunk_flake_rerun`、`push_pytest_addopts`、`claude_implement_model`、`claude_review_model` 這八個鍵主要由 shell 端讀取（其中 `max_concurrent` 亦由 Python 端 `board_model.py` 讀取），
 讀法是 `protocol_config.py get <key> [<level>]`（值是按 `Level:` 分派的物件時，第二個參數選 Level）。shell 介面只能用鍵名查詢，程式裡沒有預設值可以讓這個守衛拿來比對，
 所以這八列刻意只檢查鍵名，不加 Python 預設值的標記。
 

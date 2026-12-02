@@ -126,7 +126,7 @@
 |---|---|
 | 依最近 20 棒的赤字與剩餘額度加權選 PUSH agent；預覽審核時指定階段與軟排除對象 | `agent_pick.py [--stage implement\|review] [--exclude <agent>] [--json]` |
 | 依設定的順序和剩餘額度挑出裁決端，並列出每個被排除的理由 | `decider_select.py` |
-| 沒有互動裁決端、trunk 也沒紅時，自動關掉 D0 交回；關不掉就起一個裁決 turn | `decider_loop.py --once`／`--watch [--interval N] [--for SECONDS]` |
+| 無互動裁決端時自動關掉 D0 交回（`close_reproduced.py`）；關不掉、trunk 紅（`red-`）、累積 flake（`flake-`）、`needs-info` 重查或定期健康檢核（`audit-`）時起裁決 turn | `decider_loop.py --once`／`--watch [--interval N] [--for SECONDS]` |
 | Telegram 訊息的唯一消費者：在固定的 `.worktrees/remote-chat` 跑 turn，改動經 `land.sh` 落地；不看裁決租約（`issues/485`） | `remote_chat.py --once`／`--watch [--interval N] [--for SECONDS]` |
 | 一次性的遠端對話 turn（角色 `remote`、固定 claude、不給 Agent），載入 [remote-chat skill](skills/remote-chat/SKILL.md) 判斷意圖與確認寫入 | `remote_chat_turn.sh <tree> <event-file> <session-id> new|resume` |
 | 起一次性的 headless 裁決 turn（支援 claude／codex／agy）；`--tree` 讓它在指定 worktree 跑 | `decider_turn.sh [--tree <worktree>] <agent> <event-file>` |
@@ -140,7 +140,7 @@
 SESSION_ROLE=implementer claude
 ```
 
-角色沒指定時預設是裁決端，所以**開兩個什麼都沒設的 session，就會有兩個裁決端，而且不會有任何東西提醒你**。
+`decider_loop` 在跑時，未明示角色的互動 session 會自動退為 `implementer`；`decider_loop` 沒跑時則由 `decider.pid` 單例先到先得，第二個 session 自動是 `implementer`。需要明確確保該 session 不搶裁決租約時，仍加上 `SESSION_ROLE=implementer`。
 `push_one.sh` 起的每一棒都已經自己帶了這個宣告；這一行是給你手動開的第二個 session 用的。
 
 **人工殺棒的原因要另行記錄。** 自己死掉和被人殺掉留下的痕跡一模一樣，所以面板只能顯示「不知道它是怎麼結束的」。
@@ -210,7 +210,7 @@ SESSION_ROLE=implementer claude
 
 - **hook：由 Claude Code／Codex／Agy 的 hook 直接呼叫，或本身就是 hook 的主體**（15）：`agy_hook_adapter.py`、`codex_stop_dispatch.sh`、`kill_guard.py`、`kill_guard.sh`、`pipeline_guard.py`、`pipeline_guard.sh`、`push_stop_gate.sh`、`push_suite_guard.py`、`push_suite_guard.sh`、`push_write_guard.sh`、`remote_guard.py`、`remote_guard.sh`、`session_start_brief.sh`、`statusline.py`、`stop_gate.sh`
 - **cli：人或 session 手動執行的指令**（56）：`agent_pick.py`、`agent_scorecard.py`、`agy_quota.py`、`auto_reinstall.sh`、`board.py`、`board_hub.py`、`board_serve.py`、`check_queue.py`、`claim_ticket.sh`、`claude_quota.py`、`close_reproduced.py`、`close_ticket.sh`、`codex_quota.py`、`context_profile.py`、`cost_report.py`、`cut_release.py`、`dead_tool_scan.py`、`deadref.py`、`decider_loop.py`、`decider_select.py`、`decider_turn.sh`、`fastlane_session.py`、`import_issues.py`、`inbox_wait.py`、`integrate.sh`、`land.sh`、`link_skills.sh`、`mutate.sh`、`needs_reinstall.sh`、`needs_reverify.sh`、`new_issue.sh`、`new_worktree.sh`、`notify.sh`、`premise_backfill.sh`、`premise_gate.py`、`prune_push_sessions.sh`、`publish_release.sh`、`push_driver.py`、`push_one.sh`、`record_fastlane.py`、`record_kill.py`、`remote_chat.py`、`remote_chat_turn.sh`、`remote_revert.sh`、`report_upstream.sh`、`roster.py`、`rule_anchor_scan.py`、`rulebook_churn.py`、`seize.sh`、`services.sh`、`subagent_brief.sh`、`take_ticket.sh`、`telegram_watch.sh`、`ticket_preflight.py`、`trunk_red_report.py`、`trunk_verify.sh`
-- **lib：被其他工具 import 或 source，也可保留供其他工具呼叫的直接執行入口**（39）：`agent_pick.py`、`agy_quota.py`、`board.py`、`board_model.py`、`board_registry.py`、`check_queue.py`、`claude_quota.py`、`close_ticket.py`、`codex_session.py`、`codex_hooks.sh`、`codex_quota.py`、`cost_report.py`、`decider_select.py`、`inbox_scan.py`、`inbox_wait.py`、`legs_tsv.py`、`list_claude_sessions.py`、`main_tree_guard.sh`、`pipeline_guard.py`、`premise_gate.py`、`protocol_config.py`、`protocol_ref.py`、`protocol_roots.py`、`protocol_roots.sh`、`push_driver.py`、`quota_state.py`、`record_decider.py`、`record_fastlane.py`、`related_tests.py`、`repo_lock_scope.sh`、`repo_scope.py`、`roster.py`、`rule_anchor_scan.py`、`rule_hit.py`、`session_role.py`、`ticket_header.py`、`token_prices.py`、`touches.py`、`unmerged_work.py`
+- **lib：被其他工具 import 或 source，也可保留供其他工具呼叫的直接執行入口**（54）：`agent_pick.py`、`agent_runner.py`、`agy_quota.py`、`board.py`、`board_model.py`、`board_registry.py`、`check_queue.py`、`claude_quota.py`、`close_ticket.py`、`codex_hooks.sh`、`codex_quota.py`、`codex_session.py`、`cost_report.py`、`decider_loop.py`、`decider_select.py`、`fastlane_session.py`、`inbox_scan.py`、`inbox_wait.py`、`legs_tsv.py`、`list_claude_sessions.py`、`loop_lock.py`、`main_tree_guard.sh`、`pipeline_guard.py`、`premise_gate.py`、`protocol_config.py`、`protocol_core.py`、`protocol_ref.py`、`protocol_roots.py`、`protocol_roots.sh`、`push_driver.py`、`push_state.py`、`push_suite_guard.py`、`pytest_par.sh`、`quota_cache.py`、`quota_state.py`、`record_decider.py`、`record_fastlane.py`、`related_tests.py`、`remote_guard.py`、`repo_lock_scope.sh`、`repo_scope.py`、`roster.py`、`rule_anchor_scan.py`、`rule_hit.py`、`run_state.py`、`services_registry.py`、`session_role.py`、`ticket_header.py`、`ticket_level.py`、`ticket_markdown.py`、`token_prices.py`、`touches.py`、`trunk_state.py`、`unmerged_work.py`
 - **internal：掃描用、一次性，或只被測試及其他工具以子行程呼叫**（16）：`codex_catalog.py`、`inbox_scan.py`、`manifest_scan.py`、`protocol_core.py`、`prune_push_sessions.py`、`queue_merge.py`、`quota_state.py`、`related_tests.py`、`rulebook_drift.py`、`stop_gate_turn.py`、`sweep_worktrees.sh`、`telegram_parse.py`、`unshippable_literal_scan.py`、`verify_head_guard.sh`、`verify_lock.sh`、`watcher_standdown.py`。`manifest_scan.py` 另檢查投放的檔有沒有引用不投放的文件（issues/427）
 
 `lib/legs_tsv.py` 提供 `legs_path(repo)`、`rows(path)` 與 frozen `Row`，供 Python 工具共用持久 leg log 的路徑與解析；`rows(path, first=True)` 保留舊讀取端遇到重複 key 時取第一個值的行為。

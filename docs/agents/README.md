@@ -12,15 +12,17 @@
 | [`integration.md`](integration.md) | 整合順序與合併後驗證 | ✅ |
 | [`comment-norms.md`](comment-norms.md) | 本庫註解與 docstring 的現行判準，供下游自行選用 | ✅ |
 | [`skills/`](skills/) | 各 skill 的 SKILL.md | ✅ |
+| [`roles/`](roles/) | PUSH 專屬階段角色契約（`push-implement.md`、`push-triage.md`） | ✅ |
 | [`checklists/`](checklists/) | 特定票按需引用的精簡檢核清單（不註冊成 Skill，避免增加啟動前綴成本） | ✅ |
+| [`core-migration-prompt.md`](core-migration-prompt.md) | 消費者從複製模式遷移到 `.protocol` 掛載的通用提示詞 | ✅ |
 | [`issue-tracker.md`](issue-tracker.md) | 票放在哪裡、header 有哪些欄位 | ✅ |
 | [`triage-labels.md`](triage-labels.md) | `Status:` 可以填哪些值、各代表什麼 | ✅ |
 | [`vocabulary.md`](vocabulary.md) | **白話對照**：`Status:`／`Stage:`／`verdict=`／各個計數器分別是什麼，以及「我做完了該寫什麼」。不新增規則 | ✅ |
 | [`protocol-config.md`](protocol-config.md) | `.protocol.json` 有哪些鍵、各由誰讀取 | ✅ |
 | `protocol-config.skeleton.json`／`settings-hooks.json` | `install.sh` 直接讀取的兩份檔案 | ✅ |
+| [`decider-role.md`](decider-role.md) | 裁決端這個角色怎麼運作 | ✅ |
+| [`cross-session-decisions.md`](cross-session-decisions.md) | 跨 session 協定：路由、審票、指派，也就是下一個 session 要怎麼操作（`session-workflow/issues/195` 拆出稽核版之後留下的那一半） | ✅ |
 | `architecture.md` | 流程圖、狀態機、一條 PUSH 鏈的時序圖 | ❌ |
-| `decider-role.md` | 裁決端這個角色怎麼運作 | ❌ |
-| `cross-session-decisions.md` | 跨 session 協定：路由、審票、指派，也就是下一個 session 要怎麼操作（`session-workflow/issues/195` 拆出稽核版之後留下的那一半） | ❌ |
 | 有日期的量測／決策紀錄與兩份稽核（`cross-session-decisions-audit.md`、`decider-role-audit.md`） | 在 [`../refs/`](../refs/)，整個目錄不投放（`session-workflow/issues/645`）。稽核是每一條裁決的理由、事故經過、被否決的替代方案（`session-workflow/issues/195` 拆出來的稽核那一半） | ❌ |
 | ~~`domain.md`~~ | **2026-08-17 已從這棵樹刪除**（`session-workflow/issues/111`）。它整份都是上游產品的領域文件慣例，而那份慣例在上游自己的 repo 裡有會持續更新的版本；留在這裡，等於替另一個產品保存它的領域規則。**上游那份不動**；消費者手上已經投放過的那一份也會留著（`install.sh` 沒有 `--delete`），這是對的：它從此變成消費者自己的檔案 | — |
 | `legacy/` | PULL 時代的封存文件，**不要照著操作** | ❌ |
