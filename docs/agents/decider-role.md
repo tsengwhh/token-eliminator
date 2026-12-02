@@ -47,7 +47,7 @@
   一個沒人盯收件匣的分頁搶到租約，loop 就讓開，交回的棒沒有人處理。
 - `decider_loop` 沒在跑時，`session_start_brief.sh` 用 `--claim-decider` 把 decider 記成先到先得的單例（`decider.pid`），
   第二個 session 自動是 `implementer`。
-- 要確定某個 session 不裁決：`SESSION_ROLE=implementer claude`（或 codex；啟動那一行設，跑起來就改不了）。
+- 要確定某個 session 不裁決：`SESSION_ROLE=implementer claude`（或 codex／agy；啟動那一行設，跑起來就改不了）。
 
 ```bash
 ./.protocol/tools/roster.py                              # 現在有哪些 client session 在跑（只回答「誰在跑」，不回答「誰有權裁決」）
@@ -137,7 +137,7 @@ decider 卡住（例如撞每週額度停在等輸入）、而使用者只能遠
 
 - **票用 Bash 讀寫**（`cat`／`sed -n`／`grep` 讀，heredoc 或 `sed -i` 寫），不要用 Read／Write／Edit 工具碰票檔：被這些工具碰過的檔案，之後別的棒每改一次，整份內容就被塞回互動 session 的 context。
 - **換題目就 `/clear` 或重開 session**：裁決端的狀態都在票裡，重開不丟東西；長 session 每一回合都在重讀前面所有題目。
-- **要讓 loop（例如 codex）裁決、自己又要留在旁邊時**，用 `SESSION_ROLE=implementer claude` 開互動 session：它不持有裁決租約、閘門也不為收件匣擋它。
+- **要讓 loop（例如 codex 或 agy）裁決、自己又要留在旁邊時**，用 `SESSION_ROLE=implementer claude` 開互動 session：它不持有裁決租約、閘門也不為收件匣擋它。
 
 ## 裁決端可以搶下一張票，而搶的條件是列舉的
 

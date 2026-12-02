@@ -162,7 +162,7 @@ cd ~/session-workflow && git pull
 ./.protocol/tools/board.py                                                 # 即時看板：未結票、在飛 PUSH、trunk 驗證與成本
 ./.protocol/tools/services.sh start|stop|status                            # 啟停背景服務（派工、驗證、看板、裁決、Telegram）
 ./.protocol/tools/new_issue.sh <feature> <slug>                            # 原子配號並建立新票
-./.protocol/tools/push_one.sh <票> implement|review --agent claude|codex   # 手動派出一棒實作或獨立審查
+./.protocol/tools/push_one.sh <票> implement|review --agent claude|codex|agy   # 手動派出一棒實作或獨立審查
 ./.protocol/tools/mutate.sh <檔案> <old> <new> -- <測試指令>               # 執行反向突變驗收（不碰 git）
 ./.protocol/tools/close_reproduced.py <票>                                 # 重現審票突變並關票
 ./.protocol/tools/close_ticket.sh <票>                                     # 唯一的關票工具（同步更新 QUEUE 與 archive）

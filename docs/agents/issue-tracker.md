@@ -76,10 +76,12 @@
 要求的值跟實際的值對不上，或要求的是別名時，棒結束會在 stderr 印出 `[push] 要求 model=…，實際跑的是 …`。
 
 **codex 棒**（`session-workflow/issues/260`）：`--agent codex --model <codex 的模型名>` 會轉成 `codex exec -m`，
-`--effort low|medium|high|xhigh` 會轉成 `-c model_reasoning_effort=…`。`--effort` 只給 codex 用，claude 棒加了會 die；
+`--effort low|medium|high|xhigh` 會轉成 `-c model_reasoning_effort=…`。`--effort` 只給 codex 用，claude／agy 棒加了會 die；
 反過來，給 codex 傳 claude 的模型名也會 die。
 **沒指定就不帶旗標，交給 `~/.codex/config.toml` 決定。** `legs.tsv` 的 `model=` 只記錄明確給的 `--model`，
 沒給就留空（不會去解析 config 回填）。票頭的 `Model:` 仍然只收 `claude-*`。
+
+**agy 棒**：支援 `--agent agy` 與 `--model <agy 模型名>`；未指定票頭 `Model:` 時，driver 在 agy 的 Gemini 池不足且第三方池達門檻時會自動套用 `.protocol.json` 的 `agy_fallback_model`（僅 implement 棒與救援，review 與裁決端不啟用；見 [protocol-config.md](protocol-config.md) 與 [dispatch skill](skills/dispatch/SKILL.md)）。手派要指定第三方池模型時，明給 `--agent agy --model <模型名>`。
 
 ### 為什麼這麼小的事需要一支工具
 

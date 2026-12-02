@@ -11,8 +11,8 @@ description: 派工——派 PUSH 棒（push_one.sh 的 exit 碼、併發與預�
 ## PUSH 棒：`push_one.sh`
 
 ```bash
-./.protocol/tools/push_one.sh <票檔> implement --agent claude|codex
-./.protocol/tools/push_one.sh <票檔> review    --agent claude|codex
+./.protocol/tools/push_one.sh <票檔> implement --agent claude|codex|agy
+./.protocol/tools/push_one.sh <票檔> review    --agent claude|codex|agy
 ```
 
 四階段薄 prompt 各指向唯一流程來源：implement → [實作角色契約](../../roles/push-implement.md)、review → [review-ticket](../review-ticket/SKILL.md)、close → [close-ticket](../close-ticket/SKILL.md)、triage → [查證角色契約](../../roles/push-triage.md)。調整階段流程時改對應來源；動態執行參數與共用安全邊界留在 `push_one.sh`，Fast Track 仍依 [work-ticket](../work-ticket/SKILL.md)。
@@ -23,7 +23,7 @@ description: 派工——派 PUSH 棒（push_one.sh 的 exit 碼、併發與預�
 - `exit 5`：implement 票缺前提查證標題；標題格式與路由時的共用閘門見 [open-ticket](../open-ticket/SKILL.md) 步驟 3。
 - `exit 9`：明給的 `--agent` 與票頭 `Agent:` 不符；明說要覆寫用 `--override-agent`。
 - **driver 收到 exit 5／9**：把票交回 `needs-triage / decider`，保留 `Stage:`，票尾附「派工被拒」與原因並提交；其他非零 exit 照舊只印 log。手派只回傳拒絕碼，不會自動改票。裁決端讀拒絕原因後，依 `decide` 裁定補查證、修正標題或 Agent／明示覆寫，再路由；不要原樣重派。
-- `exit 10`：權重選擇沒有可用的 agent；stderr 列出排除理由，明說要指定用 `--agent claude|codex`。
+- `exit 10`：權重選擇沒有可用的 agent；stderr 列出排除理由，明說要指定用 `--agent claude|codex|agy`。
 - `exit 2`：同一票同一階段已經有人在跑，或該階段角色契約不存在／不可讀。依 stderr 區分；缺契約時先修復協定投放或檔案可讀性，再派工，不略過檢查。契約由 core root 解析，`--dry-run` 也會檢查，失敗時不啟動 runner。
 - `exit 11`：driver 派出的首棒 implement，在拿到鎖後重讀 master 上的 `Owner:` 已不是 `push`（票被 `take_ticket.sh` 領走）；不跑 agent、不寫 started record。手派與續棒不檢查。
 - `exit 4`：這一票這一階段撞牆 `max_leg_hits` 次——要放它走，把票的 `Hits:` 改成 `0`，或明說加 `--override-hits`。

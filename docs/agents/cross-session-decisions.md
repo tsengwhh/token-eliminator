@@ -324,10 +324,10 @@ Stage: implement
 ### 指派帶來的義務（P4 之後剩兩條）
 
 - **「派給誰」現在是「用哪個 agent」，而它是使用者的決定**
-  （`push-lifecycle/issues/06` 的 Decision 三）：`--agent claude` 或 `--agent codex`，
-  由使用者在對話裡指定，**裁決端在票裡記一行**（誰指定的／何時／為什麼）。
-- **負載平衡不再是裁決端的工作**——沒有槽可以平衡。取而代之的是**成本**：
-  一棒 Claude 上限 $6、一棒 Codex 上限 900 秒牆鐘，而**同時叫起幾棒是叫的人決定的**。
+  （`push-lifecycle/issues/06` 的 Decision 三）：`--agent claude`、`--agent codex` 或 `--agent agy`，
+  由使用者在對話裡指定（留空時由 `agent_pick.py` 依權重與額度選派），**裁決端在票裡記一行**（誰指定的／何時／為什麼）。
+- **負載平衡不再是裁決端的工作**——沒有槽可以平衡。取而代之的是**成本與牆鐘**：
+  一棒 Claude 上限 $6／1800 秒、Codex 上限 1800 秒、Agy 上限 900 秒牆鐘，而**同時叫起幾棒是叫的人（或 `push_driver` 上限）決定的**。
 
 理由見稽核：[第二輪拆分 19：指派帶來的義務](../refs/cross-session-decisions-audit.md#second-split-19)。
 
