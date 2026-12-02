@@ -229,11 +229,13 @@ cd ~/session-workflow && git pull
 ./.protocol/tools/new_issue.sh <feature> <slug>                            # 原子配號並建立新票
 ./.protocol/tools/push_one.sh <票> implement|review --agent claude|codex|agy   # 手動派出一棒實作或獨立審查
 ./.protocol/tools/mutate.sh <檔案> <old> <new> -- <測試指令>               # 執行反向突變驗收（不碰 git）
-./.protocol/tools/close_reproduced.py <票>                                 # 重現審票突變並關票
+./.protocol/tools/close_reproduced.py <票>                                 # 在主樹重現審票突變並關票
 ./.protocol/tools/close_ticket.sh <票>                                     # 唯一的關票工具（同步更新 QUEUE 與 archive）
 ./.protocol/tools/cost_report.py --days 7                                  # 近期各模型與票類成本報表
 ./.protocol/tools/report_upstream.sh <草稿檔>                              # 把協定問題開成上游 GitHub issue（對 agent 說「回報上游GITHUB」）
 ```
+
+PUSH `close` 在 linked worktree 的重現與落地依階段提示；各用法見 [工具索引](../agents/tools.md)，關票判準見 [close-ticket](../agents/skills/close-ticket/SKILL.md)。
 
 ### 進階文件索引
 
