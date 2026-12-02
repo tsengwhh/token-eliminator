@@ -33,6 +33,7 @@ import touches  # noqa: E402
 from protocol_roots import repo_root  # noqa: E402
 
 DOC_EXEMPT_PATTERN = r'^(\.scratch/|docs/|CLAUDE\.md$|COACH\.md$|CONTEXT\.md$|FITTER\.md$|TRAINING_STATE\.md$)'
+TEST_PATTERN = r'(^tests/|(^|/)test_[^/]*\.py$|\.test\.[jt]sx?$)'
 MIN_SAMPLES = 5
 
 
@@ -57,7 +58,8 @@ class Row:
     tickets: int = 0
     first_pass: float = 0.0
     reds: int = 0
-    out_of_scope: int = 0
+    out_of_scope_code: int = 0
+    out_of_scope_tests: int = 0
     cost_median: float | None = None
     wall_median: float | None = None
     _firsts: list[bool] = field(default_factory=list, repr=False)
@@ -229,7 +231,9 @@ def build(repo: Path, legs: Path, red_history: Path, *, days: int = 0, now: date
                     ctx.show_names[c] = (git(repo, 'show', '--name-only', '--format=', c) or '').split()
                 names.update(ctx.show_names[c])
             code = [n for n in names if not re.match(DOC_EXEMPT_PATTERN, n)]
-            row.out_of_scope += any(not any(touches.overlaps(n, d) for d in decl) for n in code)
+            oos = [n for n in code if not any(touches.overlaps(n, d) for d in decl)]
+            row.out_of_scope_code += any(not re.search(TEST_PATTERN, n) for n in oos)
+            row.out_of_scope_tests += any(re.search(TEST_PATTERN, n) for n in oos)
         for lst, key in ((row._costs, 'total_cost_usd'), (row._walls, 'wall')):
             v = _num(fin.get(key))
             if v is not None:
@@ -243,13 +247,13 @@ def build(repo: Path, legs: Path, red_history: Path, *, days: int = 0, now: date
 
 
 def render(rows: list[Row]) -> str:
-    head = ['agent', 'model', 'Level', '票數', '一次過', '弄紅trunk', '越界', '成本中位數', '牆鐘中位數']
+    head = ['agent', 'model', 'Level', '票數', '一次過', '弄紅trunk', '越界程式', '越界測試', '成本中位數', '牆鐘中位數']
     out = ['\t'.join(head)]
     for r in rows:
         cost = '—' if r.cost_median is None else f'${r.cost_median:.2f}'
         wall = '—' if r.wall_median is None else f'{r.wall_median:.0f}s'
         line = '\t'.join([r.agent, r.model, r.level, str(r.tickets), f'{r.first_pass:.0%}',
-                          str(r.reds), str(r.out_of_scope), cost, wall])
+                          str(r.reds), str(r.out_of_scope_code), str(r.out_of_scope_tests), cost, wall])
         out.append(line + ('（樣本不足）' if r.tickets < MIN_SAMPLES else ''))
     return '\n'.join(out)
 
