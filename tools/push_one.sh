@@ -519,7 +519,7 @@ case "$STAGE" in
         STAGE_NOTE='交接用 `## Review（…）`，依 skill 的 `Bounces` 與 `needs-close` 入口路由。' ;;
     close)
         ROLE_CONTRACT="$PROTOCOL_CORE_ROOT/docs/agents/skills/close-ticket/SKILL.md"
-        STAGE_NOTE='' ;;
+        STAGE_NOTE='worktree 關票落地步驟（覆寫 skill 主樹步驟）：票上有審票棒的 `重現：` 行時，改跑 `./.protocol/tools/close_reproduced.py --replay-only --tree __WORKTREE_DIR__ __TICKET__` 重現全部突變（不直接跑不帶旗標的 `close_reproduced.py <票檔>`），將輸出寫入 `## 關票` 段落，跑 `./.protocol/tools/close_ticket.sh __TICKET__`，加 `Actor: __RUN__` 並 commit，最後走 `integrate.sh --post-merge` 併回 master；票上無 `重現：` 行時，自行下一發 `./.protocol/tools/mutate.sh` 突變並依同樣步驟寫 `## 關票`、`close_ticket.sh`、commit、`integrate.sh --post-merge`。' ;;
     triage)
         ROLE_CONTRACT="$PROTOCOL_CORE_ROOT/docs/agents/roles/push-triage.md"
         STAGE_NOTE='' ;;
@@ -605,11 +605,11 @@ __CLOSE_AUTHORITY_NOTE__
 EOF
 )"
 PROMPT="${PROMPT_TEMPLATE//__MARKER__/$PUSH_PROMPT_MARKER}"
+PROMPT="${PROMPT//__STAGE_NOTE__/$STAGE_NOTE}"
 PROMPT="${PROMPT//__TICKET__/$TICKET}"
 PROMPT="${PROMPT//__STAGE__/$STAGE}"
 PROMPT="${PROMPT//__RUN__/$RUN_ID}"
 PROMPT="${PROMPT//__ROLE_CONTRACT__/$ROLE_CONTRACT_REF}"
-PROMPT="${PROMPT//__STAGE_NOTE__/$STAGE_NOTE}"
 PROMPT="${PROMPT//__READING__/$READING}"
 PROMPT="${PROMPT//__REPO__/$REPO}"
 PROMPT="${PROMPT//__BRANCH__/$CLAUDE_PUSH_BRANCH}"

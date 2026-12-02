@@ -125,6 +125,39 @@ flowchart LR
 
 ---
 
+## 給 AI Session 的直接指引（讀完即可動手）
+
+> **給使用者**：把本 repo clone 到本機（例如 `~/session-workflow`）後，直接在你的專案開一個 AI session，貼上這一句即可：
+> ```text
+> 請讀 ~/session-workflow/README.md 的「給 AI Session 的直接指引」，幫我把 session-workflow 安裝並設定到目前這個 repo。
+> ```
+
+**如果你是讀到這份 README 的 AI Coding Session，請直接依以下步驟行動：**
+
+1. **先判斷目前任務**：
+   - **初次安裝到目標 repo（`<TARGET_REPO>`）** → 走步驟 2–5。
+   - **已安裝、要更新協定** → 在本發佈 repo 執行 `git pull`，回到 `<TARGET_REPO>` 執行 `./.protocol/tools/needs_reinstall.sh`（回傳 `1` 時照它印出的指令執行安裝）。
+   - **已安裝、要開始日常開發** → 讀 `<TARGET_REPO>` 的 `CLAUDE.md`、`.scratch/QUEUE.md`，並執行 `./.protocol/tools/board.py` 確認未結票與驗證狀態；工具索引見 `.protocol/docs/agents/tools.md`。
+   - **目標 repo 是舊版複製模式** → 改照 `.protocol/docs/agents/core-migration-prompt.md` 執行遷移。
+2. **安裝前檢查**：確認環境為 Linux／WSL2，且具備 `python3`（≥ 3.9）、`git`、`flock`、`timeout`、`rsync`；確認本發佈 repo 與 `<TARGET_REPO>` 的 `git status` 狀態（不可修改本發佈 repo）。
+3. **先預覽再安裝**：在本發佈 repo 根目錄執行 `./install.sh <TARGET_REPO> --dry-run`，將預計異動的檔案與提醒回報給使用者；取得同意後再執行 `./install.sh <TARGET_REPO>`。
+4. **引導完成專案設定（不替使用者猜測）**：
+   - 依 `install.sh` 印出的兩段內容，請使用者確認後補進 `<TARGET_REPO>/CLAUDE.md`；`~/.claude/CLAUDE.md` 屬使用者層級設定，**務必先取得明確同意**再寫入。
+   - 檢查 `<TARGET_REPO>/.protocol.json`：向使用者確認需要防誤刪的 `protected_paths`（例如正式資料庫）與派工權重等設定（完整鍵見 `.protocol/docs/agents/protocol-config.md`）。
+   - 檢查 `<TARGET_REPO>/Makefile` 是否已有 `verify` 目標；若沒有，詢問使用者完整測試指令並協助補上。
+5. **驗收與收尾**：
+   - 在 `<TARGET_REPO>` 執行以下三個指令，確認全部回傳 `0`：
+     ```bash
+     ./.protocol/tools/board.py && python3 .protocol/tools/check_queue.py && ./.protocol/tools/roster.py
+     ```
+   - 列出新增／修改的設定檔，請使用者確認後以明確路徑 `git add` 並 commit。
+   - **不要擅自啟動背景服務**：完成後詢問使用者是否要執行 `./.protocol/tools/services.sh start`。
+6. **硬邊界（不可違反）**：
+   - 絕不直接修改 `.protocol/` 指向的版本快取；絕不對這個唯讀發佈 repo 執行 `git push`；絕不 commit `.env.notify`。
+   - 之後若在消費者 repo 遇到協定問題且使用者說「**回報上游GITHUB**」，照 `.protocol/docs/agents/skills/open-ticket/SKILL.md` 的回報上游分支寫草稿並執行 `./.protocol/tools/report_upstream.sh <草稿檔>`。
+
+---
+
 ## 系統需求
 
 - **Linux 或 WSL2**。工具會讀 `/proc`，並使用 `flock`、`setsid`，目前不支援 macOS 與原生 Windows。

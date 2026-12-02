@@ -95,3 +95,19 @@ resolved/wontfix → closed
 | 審完發現票上有沒裁的事 | `needs-triage` / `decider` |
 | 裁決要求了新工作 | `ready-for-agent`，**不是** `needs-review` |
 | 關票 | 用 `./.protocol/tools/close_ticket.sh <票檔>`，不要手改 |
+
+## 角色相關四個概念不要混用
+
+先分清兩條獨立軸線：
+
+- **能力型角色（Capability Role）**：`scout` / `chore` / `build-to-spec`——描述擅長的工作、工具權限與回報紀律，可跨階段重用。
+- **流程型角色（Workflow / Stage Role）**：`implement` / `review` / `close` / `triage`、`decider`、`remote`——描述工作流責任、狀態轉移與驗收出口。
+
+再對照四個欄位／參數，它們各自代表不同的事，彼此不能自動推導：
+
+| 概念 | 寫在哪／誰用 | 常見值 | 白話 |
+|---|---|---|---|
+| **`SESSION_ROLE`** | 環境變數（互動／守護程式 session） | `decider` / `implementer` / `remote` | **這個常駐／互動 session 的流程型角色** |
+| **PUSH stage** | `push_one.sh <票> <stage>` | `implement` / `review` / `close` / `triage` | **這根一次性 PUSH 棒要跑的工作流階段**（流程型角色） |
+| **Claude `subagent_type`** | 互動 session 派原生 subagent（`.protocol/.claude/agents/*.md`） | `scout` / `chore` / `build-to-spec` | **省錢降階的能力型 subagent** |
+| **CLI `--agent`** | `push_one.sh`／票頭 `Agent:` | `claude` / `codex` / `agy` | **哪一家 CLI vendor 來跑這一棒** |

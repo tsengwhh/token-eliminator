@@ -1,6 +1,6 @@
 ---
 name: skill-upkeep
-description: 技能維護——一張改了流程的票關掉之後、發現某個程序沒有 skill 可依、或 skill 寫的步驟跟現況對不上時用：判斷每一項程序變化該落在哪（更新 skill、新 skill、CLAUDE.md、腳本、或不落），並直接改好提交。
+description: 技能與文件維護——一張改了流程的票關掉之後、發現某個程序沒有 skill 可依、或 skill／操作文件寫的步驟與現況對不上時用：判斷每一項程序變化該落在哪（更新 skill、新 skill、CLAUDE.md、.protocol/docs/agents/*.md、腳本、或不落），並直接改好提交。
 ---
 
 # 技能維護
@@ -17,21 +17,22 @@ decider_loop 關掉 `Touches:` 含 `CLAUDE.md`／`.protocol/docs/agents/` 的票
 
 1. **列出程序變化**：讀觸發的票的 Decision 與 Resolution，以及它 `Touches:` 裡的 `CLAUDE.md`、`.protocol/docs/agents/**`
    在 master 上的現況。沒有觸發的票（自己發現的落差）就從落差本身列。一項一行。
-2. **找現有落點**：每一項取一兩個關鍵字（工具名、旗標、header 名）
-   `grep -rln '<關鍵字>' .protocol/docs/agents/skills CLAUDE.md .protocol/docs/agents/*.md`。
-   票的 Decision 已經改過某個 skill → 那一項只核對：skill 寫的與 master 上的程式行為一致。
+2. **找現有落點**：每一項取一兩個關鍵字（工具名、旗標、header 名、服務名、預設值）
+   `grep -rln '<關鍵字>' .protocol/docs/agents/skills CLAUDE.md .protocol/docs/agents/*.md docs/release/README.md`。
+   票的 Decision 已經改過某個 skill 或文件 → 那一項只核對：寫的與 master 上的程式行為一致。
 3. **分類**，每一項落到下表其中一列：
 
    | 這一項是 | 落點 |
    |---|---|
    | 每個請求都要知道 | `CLAUDE.md` 一行——要過〈規則書新增內容的入口判準〉（日期、事故、代價），缺一就寫進 `docs/` |
    | 特定情境才用、有一步是判斷 | 涵蓋那個情境的 skill → 更新那一步；沒有 skill 涵蓋 → 過〈新 skill 的門檻〉 |
+   | 操作手冊、工具索引、設定表、架構圖或對外安裝說明的同步變化 | 對應的 `.protocol/docs/agents/*.md`（如 `tools.md`、`protocol-config.md`、`decider-role.md`、`cross-session-decisions.md`、`architecture.md`、`install.md`）；影響消費者使用方式或核心流程圖時同步 `docs/release/README.md` |
    | 每一步都是查表 | 腳本——照 skill `open-ticket` 開票，不寫成 skill |
    | 只有這張票會用到 | 不落，寫理由 |
 
-4. **核對過時**：對這次碰到的每個 skill，把它引用的工具、旗標、exit 碼對照 master：
-   `rg -o --no-filename '\.protocol/tools/[A-Za-z0-9_./-]+\.(sh|py)' <SKILL.md> | sort -u | xargs -r ls`（在 repo 根目錄執行，包含子目錄）；exit 碼與旗標對照該工具的 `#: usage:` 與原始碼。
-   對不上 → **程式是事實，改 skill 去配合它**。程式看起來才是錯的 → 照 CLAUDE.md〈不一致要說出來〉開 `needs-triage` 票，skill 先不動。
+4. **核對過時**：對這次碰到的每個 skill 與步驟 2 命中的 `.protocol/docs/agents/*.md`（及必要時的 `docs/release/README.md`），把它引用的工具、旗標、exit 碼、預設牆鐘／預算、服務清單與合法 header 值對照 master：
+   `rg -o --no-filename '\.protocol/tools/[A-Za-z0-9_./-]+\.(sh|py)' <檔> | sort -u | xargs -r ls`（在 repo 根目錄執行，包含子目錄）；exit 碼、旗標與預設值對照該工具的 `#: usage:` 與原始碼。
+   對不上 → **程式是事實，改 skill／文件去配合它**。程式看起來才是錯的 → 照 CLAUDE.md〈不一致要說出來〉開 `needs-triage` 票，文件先不動。
 5. **改**：
    - **skill 與 `CLAUDE.md` 只寫「怎麼做」，不寫稽核式紀錄**：不留事件日期、票號出處、事故經過、量測數字當作理由。
      那些屬於票或 `docs/` 的稽核文件；寫在操作文件裡，讀起來和現行規則一模一樣，過期了也沒有人分得出來。

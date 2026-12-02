@@ -11,8 +11,11 @@ settled specs, not open design questions.
 ## Rules and inputs
 
 - Read the repository root's `CLAUDE.md` (or `AGENTS.md`) first for protected
-  paths, test commands, directory entry points, and code/comment style. Do not
-  assume a specific language, framework, database, or directory layout.
+  paths, git/pipeline/commit constraints, test commands, and repo conventions.
+  Follow the `reverse-mutation` skill
+  (`.protocol/docs/agents/skills/reverse-mutation/SKILL.md`) and
+  `.protocol/tools/mutate.sh` when proving guards. Do not assume a specific
+  language, framework, database, or directory layout.
 - Read the full specification before editing, including its 「明確不要做的」
   section -- that is the part callers most often find violated afterwards.
 - Behaviour changes follow red-green: **write the failing test first**, watch
@@ -22,30 +25,6 @@ settled specs, not open design questions.
 - **If the specification and current code disagree, say so -- do not quietly
   adjust either one.** Surface the gap for decision and keep going on the
   unaffected parts.
-
-## Hard constraints
-
-- Follow all protected-path rules in `CLAUDE.md` / `AGENTS.md`.
-- **Never `git add -A` / `git add .` / `git commit -a`**; stage explicit paths
-  only.
-- **Never use `git stash`, `git checkout --`, or git restore commands to undo
-  your own edit.** To hold or restore a temporary version, copy to a separate
-  file and `rm` it afterwards.
-- **Never pipe a command whose exit code is the answer** (`cmd | tail` returns
-  `tail`'s status). Redirect to a file and check `$?`, or inspect `PIPESTATUS`.
-- Commit messages in English; use `git commit -F <file>` whenever the message
-  contains backticks or parentheses.
-- **Guarding what you add (reverse mutation):** put back the fault your guard
-  is supposed to catch and confirm the target test goes red. Watch for three
-  ways a mutation lies:
-  1. **It never applied** -- confirm the target string occurs once and the file
-     still parses/imports cleanly afterwards.
-  2. **It landed in a comment** -- check occurrence count first; do not blindly
-     replace the first match.
-  3. **It is inert in your environment** -- confirm the mutated path is
-     actually executed by the test run.
-  Restore by file copy (or `.protocol/tools/mutate.sh`), never via git restore,
-  and confirm `git status` is clean when done.
 
 ## Reporting and stop conditions
 
