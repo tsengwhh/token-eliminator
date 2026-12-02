@@ -26,7 +26,8 @@ decider_loop 關掉 `Touches:` 含 `CLAUDE.md`／`.protocol/docs/agents/` 的票
    |---|---|
    | 每個請求都要知道 | `CLAUDE.md` 一行——要過〈規則書新增內容的入口判準〉（日期、事故、代價），缺一就寫進 `docs/` |
    | 特定情境才用、有一步是判斷 | 涵蓋那個情境的 skill → 更新那一步；沒有 skill 涵蓋 → 過〈新 skill 的門檻〉 |
-   | 操作手冊、工具索引、設定表、架構圖或對外安裝說明的同步變化 | 對應的 `.protocol/docs/agents/*.md`（如 `tools.md`、`protocol-config.md`、`decider-role.md`、`cross-session-decisions.md`、`architecture.md`、`install.md`）；影響消費者使用方式或核心流程圖時同步 `docs/release/README.md` |
+   | 操作手冊、工具索引、設定表或對外安裝說明的同步變化 | 對應的 `.protocol/docs/agents/*.md`（如 `tools.md`、`protocol-config.md`、`decider-role.md`、`cross-session-decisions.md`、`architecture.md`、`install.md`）；影響消費者使用方式時同步 `docs/release/README.md` |
+   | 架構拓樸變動（角色分層、背景服務、狀態機轉移、跨 repo 閉環） | 依 skill `arch-diagram`（`.protocol/docs/agents/skills/arch-diagram/SKILL.md`）同步專案架構文件與對外 README 的 Mermaid 圖 |
    | 每一步都是查表 | 腳本——照 skill `open-ticket` 開票，不寫成 skill |
    | 只有這張票會用到 | 不落，寫理由 |
 
