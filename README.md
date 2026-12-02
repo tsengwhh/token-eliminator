@@ -50,11 +50,11 @@ flowchart TD
     K -- "突變全殺且已驗證" --> L["close_ticket.sh<br/>resolved / closed"]
     K -- "重現失敗或發現落差" --> C
 
-    style E fill:#fde,stroke:#c39
-    style R fill:#eef,stroke:#66c
-    style TV fill:#fff4d6,stroke:#c90
-    style K fill:#def,stroke:#39c
-    style L fill:#dfd,stroke:#3a3
+    style E fill:#fde2e4,stroke:#b5179e,color:#1f2328,stroke-width:2px
+    style R fill:#e0e7ff,stroke:#4338ca,color:#1f2328,stroke-width:2px
+    style TV fill:#fef3c7,stroke:#b45309,color:#1f2328,stroke-width:2px
+    style K fill:#dbeafe,stroke:#1d4ed8,color:#1f2328,stroke-width:2px
+    style L fill:#dcfce7,stroke:#15803d,color:#1f2328,stroke-width:2px
 ```
 
 ### 2. 系統架構與背景服務分工
