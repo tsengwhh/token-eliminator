@@ -18,6 +18,8 @@ import os
 import re
 import subprocess
 import tempfile
+from collections.abc import Iterable
+from contextvars import ContextVar
 from typing import NamedTuple
 import sys
 from datetime import date
@@ -276,6 +278,24 @@ def plan(spec: str, *, commit: str | None = None, wontfix: bool = False,
     })
 
 
+_APPLY_ORIGINALS: ContextVar[dict[Path, bytes] | None] = ContextVar(
+    '_APPLY_ORIGINALS', default=None
+)
+
+
+def _restore_originals(
+    originals: dict[Path, bytes],
+    paths: Iterable[Path] | None = None,
+) -> list[tuple[Path, OSError]]:
+    errors: list[tuple[Path, OSError]] = []
+    for path in (originals if paths is None else paths):
+        try:
+            path.write_bytes(originals[path])
+        except OSError as rollback_error:
+            errors.append((path, rollback_error))
+    return errors
+
+
 def apply(planned: ClosePlan) -> dict:
     """Stage every payload before replacing files; restore originals on failure."""
     originals = {path: path.read_bytes() for path, _ in planned.writes}
@@ -292,17 +312,17 @@ def apply(planned: ClosePlan) -> dict:
             os.replace(temporary, path)
             replaced.append(path)
     except BaseException as error:
-        for path in replaced:
-            try:
-                path.write_bytes(originals[path])
-            except OSError as rollback_error:
-                error.add_note(f'Could not restore {path}: {rollback_error}')
+        for path, rollback_error in _restore_originals(originals, replaced):
+            error.add_note(f'Could not restore {path}: {rollback_error}')
         for _, temporary in staged:
             try:
                 temporary.unlink(missing_ok=True)
             except OSError as cleanup_error:
                 error.add_note(f'Could not remove {temporary}: {cleanup_error}')
         raise
+    captured = _APPLY_ORIGINALS.get()
+    if captured is not None:
+        captured.update(originals)
     return planned.result
 
 
@@ -383,12 +403,16 @@ def main(argv: list[str] | None = None) -> int:
                              'the ticket\'s `## 關票` section')
     args = parser.parse_args(argv)
 
+    originals: dict[Path, bytes] = {}
+    token = _APPLY_ORIGINALS.set(originals)
     try:
         result = close(args.ticket, commit=args.commit, wontfix=args.wontfix,
                        branch_dropped=dict(args.branch_dropped))
     except Refused as refusal:
         print(f'refused: {refusal}', file=sys.stderr)
         return 1
+    finally:
+        _APPLY_ORIGINALS.reset(token)
 
     print(f'{result["ticket"]}  ->  Status: {result["status"]}')
     if result['queue_row_removed']:
@@ -404,10 +428,16 @@ def main(argv: list[str] | None = None) -> int:
             print(f'  [{commit.branch}] {commit.sha}')
     print()
     failures = run_checks(ticket=result['ticket'])
-    print()
-    print('Not committed and not staged on purpose: write the `## 關票` section into')
-    print('the ticket first -- it belongs in this commit. Then:')
-    print(f'  git add {result["ticket"]} .scratch/QUEUE.md .scratch/QUEUE-archive.md')
+    if failures:
+        restore_errors = _restore_originals(originals)
+        for path, rollback_error in restore_errors:
+            print(f'!! Could not restore {path}: {rollback_error}', file=sys.stderr)
+        print('checks failed -- restored original files', file=sys.stderr)
+    else:
+        print()
+        print('Not committed and not staged on purpose: write the `## 關票` section into')
+        print('the ticket first -- it belongs in this commit. Then:')
+        print(f'  git add {result["ticket"]} .scratch/QUEUE.md .scratch/QUEUE-archive.md')
     return 1 if failures else 0
 
 
