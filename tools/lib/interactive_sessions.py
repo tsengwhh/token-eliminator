@@ -224,7 +224,41 @@ def _rollout(path: Path, repo: Path) -> tuple[str, int | float | None] | None:
     return sid, None
 
 
-def discover(*, repo: Path = REPO, proc_root: Path = Path('/proc')) -> list[dict]:
+_INDEX_TAIL_BYTES = 1024 * 1024
+
+
+def _codex_titles(path: Path, session_ids: set[str]) -> dict[str, str]:
+    """Read one bounded index tail, keeping only proven sessions' latest titles."""
+    titles = {}
+    if not session_ids:
+        return titles
+    try:
+        with path.open('rb') as stream:
+            end = stream.seek(0, 2)
+            stream.seek(max(0, end - _INDEX_TAIL_BYTES))
+            lines = stream.read(_INDEX_TAIL_BYTES).split(b'\n')
+            if end > _INDEX_TAIL_BYTES:
+                lines = lines[1:]
+    except OSError:
+        return titles
+    for line in lines:
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(record, dict):
+            continue
+        sid = record.get('id')
+        if not isinstance(sid, str) or sid not in session_ids:
+            continue
+        name = record.get('thread_name')
+        name = ' '.join(name.split()) if isinstance(name, str) else ''
+        titles[sid] = name[:48] + '…' if len(name) > 48 else name
+    return titles
+
+
+def discover(*, repo: Path = REPO, proc_root: Path = Path('/proc'),
+             session_index: Path | None = None) -> list[dict]:
     """Rows for proven Codex/AGY interactive processes; inaccessible facts fail closed."""
     repo = Path(repo).resolve()
     rows = []
@@ -279,4 +313,11 @@ def discover(*, repo: Path = REPO, proc_root: Path = Path('/proc')) -> list[dict
                              'name': f'{label} {sid or pid}', 'tokens': tokens, 'decider': False})
         except (OSError, ValueError):
             continue
+    session_ids = {row['session_id'] for row in rows
+                   if row['agent'] == 'codex' and row['session_id']}
+    titles = _codex_titles(session_index if session_index is not None else
+                           Path.home() / '.codex' / 'session_index.jsonl', session_ids)
+    for row in rows:
+        if row['agent'] == 'codex' and titles.get(row['session_id']):
+            row['name'] = f"Codex {titles[row['session_id']]}"
     return rows
