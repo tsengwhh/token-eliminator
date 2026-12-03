@@ -878,13 +878,13 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
             return False
         if plan.red and not board_model.header_value(texts.get(rel, ''), 'Red'):
             return False
-        mine = touches.declared(repo, rel)
-        if stage == 'implement' and not mine:
+        declared_touches = touches.declared(repo, rel)
+        if not declared_touches:
             return False
         if not allow_overlap:
-            if _has_touches_overlap(mine, active_legs, touches):
+            if _has_touches_overlap(declared_touches, active_legs, touches):
                 return True
-        elif not _within_overlap_cap(mine, active_legs, SOFT_OVERLAP_CAP, touches):
+        elif not _within_overlap_cap(declared_touches, active_legs, SOFT_OVERLAP_CAP, touches):
             return False
         if stage == 'implement':
             agent = _agent(repo, rel, texts.get(rel, ''), records=push_records)
@@ -914,7 +914,7 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
             started_at=began, run_id=f'round-{proc.pid}-{len(started)}',
             ticket=rel, stage=stage, agent=agent,
         )
-        active_legs.append(mine)
+        active_legs.append(declared_touches)
         started.append((rel, proc))
         return False
 
