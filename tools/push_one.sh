@@ -387,13 +387,14 @@ if [ "$MAX_CONCURRENT" -gt 0 ] && [ "$CHAIN_LEG" -le 1 ]; then
 fi
 
 touches_report() {  # $TLEGS: in-flight legs -> "clear" or "overlap\t<ticket>\t<mine>\t<theirs>"
-    TOUCHES_LEGS="$TLEGS" "$PY" - "$REPO" "$TICKET" "$PROTOCOL_CORE_ROOT/tools" <<'PYEOF'
+    PROTOCOL_REPO_ROOT="$REPO" TOUCHES_LEGS="$TLEGS" "$PY" - "$REPO" "$TICKET" "$PROTOCOL_CORE_ROOT/tools" <<'PYEOF'
 import os
 import sys
 from pathlib import Path
 
 repo, mine_ticket = Path(sys.argv[1]), sys.argv[2]
 sys.path.insert(0, sys.argv[-1] + '/lib')
+import protocol_config  # noqa: E402
 from touches import declared as _declared, overlaps  # noqa: E402
 
 
@@ -402,18 +403,32 @@ def declared(rel):
 
 
 mine = declared(mine_ticket)
+if not mine:
+    print('clear')
+    raise SystemExit(0)
+
+mode = protocol_config.touches_mode()
+limit = 1 if mode == 'strict' else 2
+active = []
 for line in os.environ.get('TOUCHES_LEGS', '').splitlines():
     other = line.split('\t')[0]
     if not other or other == mine_ticket:
         continue
     theirs = declared(other)
-    if not mine or not theirs:
-        continue
-    for a in mine:
+    if theirs:
+        active.append((other, theirs))
+
+for a in mine:
+    hits = []
+    for other, theirs in active:
         for b in theirs:
             if overlaps(a, b):
-                print('\t'.join(('overlap', other, a, b)))
-                raise SystemExit(0)
+                hits.append((other, b))
+                break
+    if len(hits) >= limit:
+        other, b = hits[0]
+        print('\t'.join(('overlap', other, a, b)))
+        raise SystemExit(0)
 print('clear')
 PYEOF
 }
