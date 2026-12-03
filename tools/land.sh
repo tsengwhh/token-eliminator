@@ -94,7 +94,12 @@ if [ -n "$CHECK" ]; then
     (cd "$WT" && bash -c "$CHECK") >&2 || die "check_queue 失敗" 9
 else
     PY="$REPO/.venv/bin/python"; [ -x "$PY" ] || PY=python3
-    PROTOCOL_REPO_ROOT="$WT" "$PY" "$TOOLS_DIR/check_queue.py" >&2 || die "check_queue 失敗" 9
+    PROTOCOL_REPO_ROOT="$WT" "$PY" "$TOOLS_DIR/check_queue.py" --rows-only >&2 || die "check_queue 失敗" 9
+    while IFS=$'\t' read -r st path; do
+        case "$path" in .scratch/*/issues/*.md) ;; *) continue ;; esac
+        [ "$st" != D ] || continue
+        PROTOCOL_REPO_ROOT="$WT" "$PY" "$TOOLS_DIR/check_queue.py" --ticket "$path" >&2 || die "check_queue 失敗" 9
+    done <<< "$CHANGED"
 fi
 
 git -C "$REPO" merge --ff-only "$BRANCH" >/dev/null 2>&1 \
