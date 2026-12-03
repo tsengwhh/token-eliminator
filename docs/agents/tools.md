@@ -66,8 +66,12 @@
 新增標記時，`tests/test_protocol_mount_paths.py` 的 `MOUNT_LITERAL_LIMIT` 改成加標記後實測的行數，不留空位；
 反向突變是把上限減 1，`test_mount_literal_exemptions_stay_within_limit` 應紅。
 
-修改已有的 `#: usage:` 標頭時，指令同樣使用掛載寫法，並同步 `CLAUDE.md` 中的完整用法；
-`.protocol/tools/internal/rulebook_drift.py` 逐字比對標頭，保留旗標與參數，不做路徑正規化。
+新增工具或修改 `#: usage:` 標頭時，指令同樣使用掛載寫法，並同步本索引；
+`CLAUDE.md` 只保留常用入口，其中已有的用法才需同步，保留旗標與參數，不做路徑正規化。
+`CLAUDE.md` 含有 `.protocol/docs/agents/tools.md` 路徑且 core 的索引檔存在時，
+`.protocol/tools/internal/rulebook_drift.py` 以索引模式檢查：本索引須提及每支帶用法標頭的工具檔名；
+規則書中工具名稱與 `<` 或 `[` 同行時，另須包含與標頭逐字相同的完整用法。
+說明文字或註解若因此被當成用法行，將工具名稱與這些符號分行。
 掛載路徑掃描刻意略過程式註解與 docstring，工具用法標頭由這支 drift 檢查核對。
 
 ### Python 工具的根目錄

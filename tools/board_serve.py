@@ -995,7 +995,7 @@ function renderSessions(snap) {
     meter.appendChild(marker);
     line.appendChild(meter);
     const num = el('span', 'sess-num', tokensText(s.tokens));
-    if (over) num.appendChild(el('span', 'sess-hint', '該 /clear 了'));
+    if (over) num.appendChild(el('span', 'sess-hint', (!s.agent || s.agent === 'claude') ? '該 /clear 了' : '建議開新對話'));
     line.appendChild(num);
     box.appendChild(line);
   }
@@ -1031,8 +1031,8 @@ function render(snap) {
       : '裁決：閒置')
     : '裁決服務停了';
   pills.appendChild(el('span', 'pill' + (snap.decider_loop.running ? '' : ' red'), deciderText));
-  const overLimit = (snap.sessions || []).filter(s => s.tokens !== null && s.tokens >= snap.context_clear_tokens).length;
-  if (overLimit) pills.appendChild(el('span', 'pill amber', '該 /clear ' + overLimit));
+  const overLimit = (snap.sessions || []).filter(s => s.tokens !== null && s.tokens >= snap.context_clear_tokens);
+  if (overLimit.length) pills.appendChild(el('span', 'pill amber', (overLimit.some(s => s.agent && s.agent !== 'claude') ? 'context 偏高 ' : '該 /clear ') + overLimit.length));
   renderSessions(snap);
   $('culprit').textContent = trunk.culprit ? sha(trunk.culprit) + ' ' + (trunk.culprit_subject || '') : '';
 

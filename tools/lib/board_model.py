@@ -33,6 +33,7 @@ import repo_scope  # noqa: E402
 import legs_tsv  # noqa: E402
 import roster  # noqa: E402
 import services_registry  # noqa: E402
+import interactive_sessions  # noqa: E402
 import unmerged_work  # noqa: E402
 try:
     from protocol_config import configured  # noqa: E402
@@ -1472,115 +1473,17 @@ def read_paused_agents(repo: Path = REPO, runtime: Path | None = None,
 
 
 CONTEXT_CLEAR_TOKENS = 200_000
-_TAIL_CHUNK = 256 * 1024
-_PROMPT_MIN = 8
-_PROMPT_MAX = 24
-
-
-def _tail_records(path: Path):
-    """Parsed JSON records from the end of `path` back to its head, reading
-    `_TAIL_CHUNK` bytes at a time so a 26 MB transcript is never read whole."""
-    with path.open('rb') as handle:
-        pos = handle.seek(0, 2)
-        carry = b''
-        while pos > 0:
-            step = min(_TAIL_CHUNK, pos)
-            pos -= step
-            handle.seek(pos)
-            lines = (handle.read(step) + carry).split(b'\n')
-            carry = lines[0]
-            for line in reversed(lines[1:]):
-                try:
-                    yield json.loads(line)
-                except ValueError:
-                    continue
-        try:
-            yield json.loads(carry)
-        except ValueError:
-            pass
-
-
-def _prompt_text(record: dict) -> str | None:
-    """What a person typed, shortened for the board, or None if this record is
-    not a prompt worth showing (meta, sidechain, only command tags, or too short)."""
-    if record.get('type') != 'user' or record.get('isMeta') or record.get('isSidechain'):
-        return None
-    content = (record.get('message') or {}).get('content')
-    if isinstance(content, str):
-        pieces = [content]
-    elif isinstance(content, list):
-        pieces = [block.get('text') for block in content
-                  if isinstance(block, dict) and block.get('type') == 'text']
-    else:
-        return None
-    text = next((' '.join(p.split()) for p in pieces
-                 if isinstance(p, str) and p.strip() and not p.lstrip().startswith('<')), None)
-    if text is None or len(text) < _PROMPT_MIN:
-        return None
-    return text if len(text) <= _PROMPT_MAX else text[:_PROMPT_MAX] + '…'
-
-
-def _transcript_facts(path: Path) -> dict:
-    """One backward pass that stops as soon as it has all four facts: the last
-    main-chain usage, the last custom title, the last AI title, the last prompt."""
-    facts = {'tokens': None, 'custom': None, 'ai': None, 'prompt': None}
-    for record in _tail_records(path):
-        if not isinstance(record, dict):
-            continue
-        kind = record.get('type')
-        if facts['tokens'] is None and kind == 'assistant' and not record.get('isSidechain'):
-            usage = (record.get('message') or {}).get('usage')
-            if isinstance(usage, dict):
-                total = sum(usage.get(key) or 0 for key in (
-                    'input_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens'))
-                facts['tokens'] = total or None
-        elif facts['custom'] is None and kind == 'custom-title':
-            facts['custom'] = record.get('customTitle') or None
-        elif facts['ai'] is None and kind == 'ai-title':
-            facts['ai'] = record.get('aiTitle') or None
-        if facts['prompt'] is None:
-            facts['prompt'] = _prompt_text(record)
-        if all(value is not None for value in facts.values()):
-            break
-    return facts
-
-
-def _argv(pid: int) -> list[str] | None:
-    try:
-        raw = Path(f'/proc/{pid}/cmdline').read_bytes()
-    except OSError:
-        return None
-    return [part.decode('utf-8', 'replace') for part in raw.split(b'\0') if part]
 
 
 def session_contexts(*, repo: Path = REPO, sessions: list[dict] | None = None,
                      transcripts: dict[str, Path] | None = None,
-                     cmdline=_argv, decider_pid: int | None = None) -> list[dict]:
-    """`issues/340`: one row per live interactive session in `repo`, with the"""
-    import list_claude_sessions
-    import session_role
+                     cmdline=interactive_sessions.argv, decider_pid: int | None = None) -> list[dict]:
+    """Merge live clients; explicit Claude fixtures remain isolated from proc."""
+    rows = interactive_sessions.claude_contexts(
+        repo=repo, sessions=sessions, transcripts=transcripts,
+        cmdline=cmdline, decider_pid=decider_pid)
     if sessions is None:
-        sessions = list_claude_sessions.sessions()
-    if transcripts is None:
-        transcripts = list_claude_sessions._transcripts()
-    if decider_pid is None:
-        decider_pid = session_role._decider_holder()
-    root = str(repo)
-    rows = []
-    for row in sessions:
-        cwd = row['cwd']
-        if not row['alive'] or not (cwd == root or cwd.startswith(root + '/')):
-            continue
-        argv = cmdline(row['pid'])
-        if argv is not None and any(arg in ('-p', '--print') for arg in argv):
-            continue
-        path = transcripts.get(row['session_id'])
-        facts = _transcript_facts(path) if path else {'tokens': None, 'custom': None,
-                                                      'ai': None, 'prompt': None}
-        name = (facts['custom'] or facts['ai'] or facts['prompt']
-                or row['name'].removesuffix(' (derived)'))
-        rows.append({'pid': row['pid'], 'name': name, 'tokens': facts['tokens'],
-                     'decider': row['pid'] == decider_pid})
+        rows.extend(interactive_sessions.discover(repo=repo))
     rows.sort(key=lambda r: (r['tokens'] is None, -(r['tokens'] or 0)))
     return rows
 

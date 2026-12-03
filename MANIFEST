@@ -19,6 +19,7 @@ tools/auto_reinstall.sh
 tools/board.py
 tools/board_hub.py
 tools/lib/board_model.py
+tools/lib/interactive_sessions.py
 tools/lib/board_registry.py
 tools/lib/ticket_markdown.py
 tools/lib/legs_tsv.py
