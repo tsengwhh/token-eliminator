@@ -44,10 +44,15 @@ def culprit_tree(repo: Path, culprit: str):
             (tree / '.venv').symlink_to(repo / '.venv')
         yield tree
     finally:
-        subprocess.run(['git', '-C', str(repo), 'worktree', 'remove', '--force', str(tree)],
-                       capture_output=True)
-        subprocess.run(['git', '-C', str(repo), 'worktree', 'prune'], capture_output=True)
-        shutil.rmtree(tmp, ignore_errors=True)
+        if (tree / '.venv').is_symlink():
+            (tree / '.venv').unlink()
+        res = subprocess.run(['git', '-C', str(repo), 'worktree', 'remove', str(tree)],
+                             capture_output=True, text=True)
+        if res.returncode == 0:
+            subprocess.run(['git', '-C', str(repo), 'worktree', 'prune'], capture_output=True)
+            shutil.rmtree(tmp, ignore_errors=True)
+        else:
+            print(f'警告：保留無法安全移除的 worktree {tree}：{res.stderr.strip()}', file=sys.stderr)
 
 
 def red_handler(repo: Path, culprit: str) -> str:
