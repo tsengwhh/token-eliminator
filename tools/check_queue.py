@@ -448,6 +448,17 @@ def main() -> int:
                         f'push_driver 不會自動派沒有 `Touches:` 的票；'
                         f'補上 `Touches:`（integration.md〈自動派工〉） -> {rel}')
 
+    for path in ISSUES:
+        if (ticket_owner(path) == 'push'
+                and ticket_status(path) in ('ready-for-agent', 'needs-review')):
+            raw = _header_raw(path.read_text(encoding='utf-8', errors='replace'), 'Bounces')
+            bounces = int(raw) if raw.isdigit() else 0
+            if bounces >= 2:
+                rel = str(path.relative_to(REPO / '.scratch'))
+                problem('push-ticket-bounces-capped',
+                        f'push-ticket-bounces-capped: push_driver 不會自動派 Bounces >= 2 的票；'
+                        f'重路由回 push 前請將 Bounces 歸零，或改交 needs-triage / decider -> {rel}')
+
     for path, text in _ready_ticket_texts():
         if not re.fullmatch(r'L[0-3]', _header_raw(text, 'Level')):
             rel = str(path.relative_to(REPO / '.scratch'))
