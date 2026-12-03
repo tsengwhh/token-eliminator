@@ -113,6 +113,8 @@ def _read_last_json_payload(path: Path) -> dict[str, Any]:
 
 
 def _classify_reason(agent: str, payload: dict[str, Any], usage: dict[str, Any], exit_code: int) -> tuple[str, str]:
+    if exit_code == 124:
+        return 'timeout', ''
     agy_error = agent == 'agy' and payload.get('status') == 'ERROR'
     failed = exit_code != 0 or payload.get('is_error') is True or agy_error
     error_value = payload.get('error')
