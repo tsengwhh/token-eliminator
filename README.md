@@ -22,6 +22,8 @@
 
 ## 運作方式
 
+自動派工的 `Touches:` 重疊模式預設為 `soft`，可設為 `strict`；候選選擇上限與啟動器限制見 [設定表](docs/agents/protocol-config.md) 的 `touches_mode`。
+
 ### 1. 一張票的完整生命週期
 
 ```mermaid
@@ -75,7 +77,7 @@ flowchart LR
     end
 
     subgraph Services["可選背景服務（services.sh start）"]
-        PD["push_driver.py<br/>依額度、依賴與不重疊自動派工"]
+        PD["push_driver.py<br/>依額度、依賴與 Touches 模式自動派工"]
         TV["trunk_verify.sh<br/>合併後全套驗證與 bisect"]
         DL["decider_loop.py<br/>重現突變自動關票與裁決"]
         BD["board.py / Web 看板<br/>狀態、成本與在飛進度"]

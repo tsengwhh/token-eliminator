@@ -115,8 +115,8 @@
 | 在背景自動派工：每 60 秒檢查一輪，8 小時後結束 | `push_driver.py --watch [--interval N] [--for SECONDS]` |
 | 檢查有沒有待派的票、派工器有沒有在跑 | `push_driver.py --needs-watcher`（exit 0 = 需要掛） |
 
-**自動派工**（`--dispatch-ready` / `--watch`）依序救 candidates、派 ready、補 unclaimed；各類定義與 branch 交接見 [dispatch skill](skills/dispatch/SKILL.md)。
-- `Owner: push`，有宣告 `Touches:`，而且跟目前 in-flight 及同輪已起棒的票不重疊
+**自動派工**（`--dispatch-ready` / `--watch`）的救援、ready/review 合併排序、兩輪選擇與 branch 交接見 [dispatch skill](skills/dispatch/SKILL.md)。
+- `Owner: push`，有宣告 `Touches:`；重疊候選依 [protocol-config.md](protocol-config.md) 的 `touches_mode` 篩選，啟動器限制亦見該處
 - ready 票沿用看板的 `Priority:` 排序與 `After:` 阻擋
 - trunk 紅時只派有 `Red:` 的票
 - agent 的票頭優先、實作繼承與審核重選規則見 [dispatch skill](skills/dispatch/SKILL.md#派工參數)；不可用時改派並傳 `--override-agent`

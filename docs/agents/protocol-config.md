@@ -59,7 +59,9 @@
 | `max_ticket_cost_usd` | `board.py` | 一張票累計成本的上限，單位美金（`issues/152`）。**這個值是人挑的，沿用改制前的舊數字，沒有重新推導** | `30.0` |
 | `queue_stall_seconds` | `push_driver.py` | 整條 queue 有 `ready-for-agent`（`Owner: push`）待派票且無在飛棒時，連續零進展超過幾秒後透過 `notify.sh` 主動告警（`issues/609`）；設 `<= 0` 停用 | `1800` |
 | `queue_stall_cooldown_seconds` | `push_driver.py` | `push_driver` 全域 queue 停滯通知的冷卻秒數，避免連續洗版（`issues/609`） | `3600` |
-| `touches_mode` | `push_driver.py` | `Touches:` 重疊派工模式；合法值為 `"soft"`（優先錯開不重疊票，有空槽時同重疊路徑最多 2 棒並跑）或 `"strict"`（任一重疊即擋，最多 1 棒）；非法值退回預設。`After:` 與空 `Touches:` 在兩種模式皆維持硬擋 | `"soft"` |
+| `touches_mode` | `push_driver.py` | `Touches:` 重疊派工模式；合法值為 `"soft"`（優先錯開不重疊票，有空槽時每條重疊路徑在飛＋本輪已選合計最多 2 棒）或 `"strict"`（任一重疊即擋，最多 1 棒）；非法值退回預設。`After:` 與空 `Touches:` 在兩種模式皆維持硬擋 | `"soft"` |
+
+`touches_mode` 目前只控制 `push_driver.py` 的候選選擇；啟動器 `push_one.sh` 的首棒檢查仍會對任一 `Touches:` 重疊回傳 exit 6（明示 `--override-touches` 可覆寫），所以 driver 選到重疊候選仍可能被拒派。看板的重疊提示也不代表 soft 模式下必定不能選派。
 
 `domain_doc_note`、`max_concurrent`、`worktree_links`、`premerge_fast_checks`、`trunk_flake_rerun`、`push_pytest_addopts`、`claude_implement_model`、`claude_review_model` 這八個鍵主要由 shell 端讀取（其中 `max_concurrent` 亦由 Python 端 `board_model.py` 讀取），
 讀法是 `protocol_config.py get <key> [<level>]`（值是按 `Level:` 分派的物件時，第二個參數選 Level）。shell 介面只能用鍵名查詢，程式裡沒有預設值可以讓這個守衛拿來比對，

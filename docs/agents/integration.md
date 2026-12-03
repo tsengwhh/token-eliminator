@@ -68,7 +68,7 @@ PUSH 棒裡一次 pytest 收到超過 30 個測試檔，就在收集階段以 ex
 `push_driver.py --watch` 在背景輪詢 `Owner: push` 的票，在容量允許的範圍內自動派工；救援、ready 與斷鏈續棒的定義及優先序見 [dispatch skill](skills/dispatch/SKILL.md)。
 **不需要手動派工**；需要的時候，`stop_gate.sh` 會提醒你啟動它。
 
-- **派工條件**：`Owner: push`、有宣告 `Touches:`，而且跟目前在飛（in-flight）及同輪已起的棒沒有重疊；各類票的狀態條件見上方 skill。`Owner: decider` 的快車道票不派。
+- **派工條件**：`Owner: push`、有宣告 `Touches:`，重疊候選依 [protocol-config.md](protocol-config.md) 的 `touches_mode` 篩選（啟動器限制亦見該處）；各類票的狀態條件見上方 skill。`Owner: decider` 的快車道票不派。
 - **trunk 紅時只派修紅票**：`$XDG_STATE_HOME/claude-trunk-verify-<scope>/red` 存在時，救援、ready 與 review 續棒只考慮票頭 `Red:` 非空的票；仍須符合 `Touches:`、`After:`、容量與 agent 選擇等原有條件（`issues/389`）。派工篩選只檢查票頭是否有值，不比對 culprit；看板「有人接」的 culprit 比對與開票步驟見 [trunk-red skill](skills/trunk-red/SKILL.md)。
 - **票頭的 `Agent:` 欄位**：票的第 4 行起到第一個空行之間（header 區）若寫了 `Agent: claude|codex|agy`，就強制使用該 agent（事先授權）；留空則由 `agent_pick.py` 依 `push_agent_weights` 與剩餘額度在 `claude`／`codex`／`agy` 間動態選派（見 [dispatch skill](skills/dispatch/SKILL.md)）。
 - **同時只有一個實例**：靠一把 `flock`（範圍是整個 repo），同一時間只會有一個 `--watch` 實例在跑；要停用可以用 `watcher_standdown.py` 宣告。

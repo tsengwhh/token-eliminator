@@ -33,7 +33,7 @@ Stage:  implement
 它的死亡本身就是交棒訊號——下一棒永遠只看**已經 commit 的 header**。
 
 同時，可選的背景服務（`services.sh`）把重複的人工步驟自動化：
-- `push_driver.py`：依優先序、依賴（`After:`）、`Touches:` 不重疊與各 CLI 額度（`agent_pick.py`）自動派工。
+- `push_driver.py`：依優先序、依賴（`After:`）、`Touches:` 模式（見 [protocol-config.md](protocol-config.md) 的 `touches_mode`）與各 CLI 額度（`agent_pick.py`）自動派工。
 - `trunk_verify.sh --watch`：在背景對 `master` 跑全套 `make verify`，綠燈推進 `verified`，紅燈自動 `bisect` 找出 culprit。
 - `decider_loop.py`：在無互動裁決端時自動重現審票突變關票（`close_reproduced.py`）或呼叫一次性 `decider_turn.sh` 裁決。
 - `remote_chat.py`：透過 Telegram 接收遠端指令並經 `land.sh` 序列化落地。
@@ -203,7 +203,7 @@ sequenceDiagram
     participant TV as trunk_verify.sh<br/>(合併後驗證)
     participant DL as decider_loop.py<br/>(自動裁決／關票)
 
-    D->>D: 掃描 ready-for-agent / push<br/>檢查 After:、Touches: 不重疊、額度
+    D->>D: 掃描 ready-for-agent / push<br/>檢查 After:、Touches: 模式、額度
     D->>P: push_one.sh 票 implement --agent <picked>
     P->>P: flock 票×階段 + 檢查契約檔存在
     P->>L1: 透過 agent_runner.py 啟動（獨立 worktree）
