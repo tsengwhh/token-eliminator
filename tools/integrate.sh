@@ -72,6 +72,20 @@ resolve_worktree() {  # resolve_worktree <arg> -- prints an absolute path, or di
     printf '%s\n' "$candidate"
 }
 
+report_merge_conflict() {
+    local wt="$1" conflicts recent
+    conflicts="$(git -C "$wt" diff --name-only --diff-filter=U 2>/dev/null)"
+    recent="$(git -C "$wt" log --oneline -n 5 HEAD..MERGE_HEAD 2>/dev/null)"
+    printf '\nmerge 衝突，衝突狀態原樣留著：%s\n' "$wt" >&2
+    if [ -n "$conflicts" ]; then
+        printf '衝突檔：\n%s\n' "$conflicts" >&2
+    fi
+    if [ -n "$recent" ]; then
+        printf 'master 最近併入的 commit：\n%s\n' "$recent" >&2
+    fi
+    printf '指引：解衝突、commit 並重跑覆蓋測試後重跑 integrate.sh --post-merge（最多 2 次；語意不明則 git merge --abort 交 needs-triage）。\n' >&2
+}
+
 integrate_one() {
     local arg="$1"
     local WT REPO COMMON BRANCH DIRTY
@@ -114,7 +128,7 @@ integrate_one() {
             exit 13
         fi
         if grep -q 'merge 沒有乾淨完成' <<<"$2"; then
-            printf '\nmerge 衝突，人要解，衝突狀態原樣留著：%s\n' "$WT" >&2
+            report_merge_conflict "$WT"
             exit 11
         fi
         printf '\n未預期的結果（exit %s），上面是完整輸出，人工核對。\n' "$1" >&2
@@ -130,7 +144,7 @@ integrate_one() {
             || die "問不出 master：$REPO"
         printf '\n== git -C %s merge %s ==\n' "$WT" "${MASTER_SHA:0:7}"
         if ! git -C "$WT" merge "$MASTER_SHA" -m "Merge master (${MASTER_SHA:0:7}) into $BRANCH"; then
-            printf '\nmerge 衝突，人要解，衝突狀態原樣留著：%s\n' "$WT" >&2
+            report_merge_conflict "$WT"
             exit 11
         fi
         printf '\n== make -C %s verify ==\n' "$WT"
@@ -249,7 +263,7 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
         printf '\n== git -C %s merge %s ==\n' "$WT" "${MASTER_SHA:0:7}"
         if ! git -C "$WT" merge "$MASTER_SHA" -m "Merge master (${MASTER_SHA:0:7}) into $BRANCH"; then
             if ! resolve_queue_only_conflict "$WT"; then
-                printf '\nmerge 衝突，人要解，衝突狀態原樣留著：%s\n' "$WT" >&2
+                report_merge_conflict "$WT"
                 exit 11
             fi
         fi

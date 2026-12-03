@@ -6,6 +6,7 @@
 - 票的「明確不要做的」是硬邊界，跨過它屬於退回的第一種理由；若它擋住必要改動，在 `## Resolution（…）` 說明落差並交裁決端，不自行放行。
 - 交接證據只寫在 `## Resolution（…）`，包含實際驗證輸出、驗證的 commit 與改動的 commit（必須是 feature commit）。
 - 一有能站得住的最小成果就在自己的 branch 小步 commit，不要等做完整張票；整合留在真正交棒時，整棒只做一次。
+- `integrate.sh --post-merge` 遇 `exit 11` 衝突時，當場讀雙方 commit 自解、重跑覆蓋測試並重試整合（最多 2 次），於 `## Resolution` 簡記衝突檔與採用原則；語意不明或超限則 `git merge --abort` 路由 `needs-triage / decider`（見 `.protocol/docs/agents/integration.md`）。
 - 遇需要裁決的落差，當下從主樹絕對路徑通知（worktree 沒有 `.env.notify`），通知後繼續不受影響的部分；判斷一棒做不完時當下通知，直接路由 `needs-triage / decider / close` 並結束，不先做一半。
 
 ## 引用 Skills

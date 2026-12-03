@@ -97,6 +97,14 @@ PUSH 棒裡一次 pytest 收到超過 30 個測試檔，就在收集階段以 ex
 
 - **相關測試紅時先單跑失敗節點 3 次**（`issues/506`）。`integrate.sh --post-merge` 解析 `FAILED` 行（1–20 條），皆綠記為 flake、追加到 `integrate-flakes.tsv`（與 trunk 的 `flakes.tsv` 分開）並繼續整合；任一次紅、0 條或超過 20 條照舊 `exit 12`。覆蓋測試指令（`TEST_CMD`）不做這件事。
 
+## `exit 11` 衝突自解與止損
+
+`integrate.sh --post-merge` 遇非 `QUEUE.md` 衝突時回傳 `exit 11`，保留衝突現場不自動 `merge --abort`，並在 stderr 印出未合併衝突檔與 `master` 最近併入的 commit 摘要。
+
+- **棒內自解**：由同一棒利用現場脈絡讀雙方 commit 解衝突、commit 並重跑覆蓋測試，再重跑 `integrate.sh --post-merge`（最多重試 2 次）。
+- **止損**：若雙方改動語意不明或重試達 2 次仍衝突，執行 `git merge --abort`，在票檔說明衝突摘要並路由 `needs-triage / decider`，不可硬覆蓋他人改動。
+- **審票紀錄**：凡在棒內解過衝突，必須在 `## Resolution` 簡記衝突檔與採用原則，供審票棒複查。
+
 ## 舊路徑（仍然可用）
 
 互動 session 或裁決端改動橫跨很多檔案，或 master 正紅著、而想確定沒有讓它更糟時，可用這條；
