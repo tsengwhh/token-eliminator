@@ -125,9 +125,38 @@ def tickets_routed_as_review_but_ending_on_a_decision() -> list[str]:
 
 
 HANDOFF_STATES = frozenset({'needs-review', 'needs-close'})
+_PUSH_RUN_TS = re.compile(r'^push-(\d{8}T\d{6})-')
 
 
-def handoffs_with_unmerged_work(only: str | None = None) -> list[str]:
+def _push_run_timestamp(name: str) -> str | None:
+    match = _PUSH_RUN_TS.match(name)
+    return match.group(1) if match else None
+
+
+def _filter_superseded_push_commits(
+    path: Path, relevant: list,
+) -> tuple[list, list[str]]:
+    """Exclude older push-YYYYMMDDTHHMMSS-... commits superseded by a newer Actor."""
+    if not relevant or ticket_status(path) not in HANDOFF_STATES:
+        return relevant, []
+    actor_ts = [ts for actor in ticket_actors(path) if (ts := _push_run_timestamp(actor))]
+    if not actor_ts:
+        return relevant, []
+    latest_ts = max(actor_ts)
+    tagged = [(c, _push_run_timestamp(c.branch.rsplit('/', 1)[-1])) for c in relevant]
+    push_ts = [ts for _, ts in tagged if ts is not None]
+    if not push_ts or not all(ts < latest_ts for ts in push_ts):
+        return relevant, []
+    remaining = [c for c, ts in tagged if ts is None]
+    superseded = list(dict.fromkeys(c.branch for c, ts in tagged if ts is not None))
+    return remaining, superseded
+
+
+def handoffs_with_unmerged_work(
+    only: str | None = None,
+    *,
+    superseded: list[tuple[str, list[str]]] | None = None,
+) -> list[str]:
     """Find handoff tickets while a worktree still has unmerged code."""
     if only is None and not any(ticket_status(path) in HANDOFF_STATES for path in ISSUES):
         return []
@@ -154,6 +183,9 @@ def handoffs_with_unmerged_work(only: str | None = None) -> list[str]:
                 out.append(f'{ticket}\n{error}')
                 continue
             relevant = [c for c in relevant if c.branch not in dropped]
+        relevant, ignored = _filter_superseded_push_commits(path, relevant)
+        if ignored and superseded is not None:
+            superseded.append((ticket, ignored))
         relevant += unattributed
         if relevant:
             out.append(f'{ticket}\n{format_report(relevant)}')
@@ -566,7 +598,15 @@ def main() -> int:
 
     argv = sys.argv[1:]
     only = argv[argv.index('--ticket') + 1] if '--ticket' in argv[:-1] else None
-    unmerged = [] if '--rows-only' in argv else handoffs_with_unmerged_work(only)
+    superseded_branches: list[tuple[str, list[str]]] = []
+    unmerged = [] if '--rows-only' in argv else handoffs_with_unmerged_work(
+        only, superseded=superseded_branches,
+    )
+    for ticket, branches in superseded_branches:
+        print(
+            f'warning: {ticket} 存在已被新棒取代的舊 PUSH 分支（可清理）：'
+            + ', '.join(branches)
+        )
     for report in unmerged:
         problem(
             'handoff-with-unmerged-work',
