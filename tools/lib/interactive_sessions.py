@@ -16,6 +16,7 @@ for _tool_slot in (_tools_dir, _tools_dir / "lib", _tools_dir / "internal"):
 import json
 import math
 import os
+import subprocess
 
 from protocol_roots import repo_root
 
@@ -225,6 +226,49 @@ def _rollout(path: Path, repo: Path) -> tuple[str, int | float | None] | None:
 
 
 _INDEX_TAIL_BYTES = 1024 * 1024
+_SS_TIMEOUT = 0.8
+
+
+def _socket_inode(target: str) -> str | None:
+    """Extract a positive socket inode from a /proc/<pid>/fd symlink target."""
+    if not (target.startswith('socket:[') and target.endswith(']')):
+        return None
+    inode = target[8:-1]
+    return inode if inode.isdigit() and inode != '0' else None
+
+
+def _unix_stream_peers(*, timeout: float = _SS_TIMEOUT) -> dict[str, set[str]]:
+    """Read established Unix stream socket peer inodes via ss -xHn; fail open."""
+    try:
+        result = subprocess.run(
+            ['ss', '-xHn'], capture_output=True, text=True, timeout=timeout, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    if result.returncode != 0:
+        return {}
+    peers: dict[str, set[str]] = {}
+    for line in result.stdout.splitlines():
+        fields = line.split()
+        if len(fields) != 8 or fields[0] != 'u_str' or fields[1] != 'ESTAB':
+            continue
+        local, peer = fields[5], fields[7]
+        if local.isdigit() and peer.isdigit() and local != '0' and peer != '0' and local != peer:
+            peers.setdefault(local, set()).add(peer)
+            peers.setdefault(peer, set()).add(local)
+    return peers
+
+
+def _connected_cli_pids(cli_sockets: dict[int, set[str]], backend_sockets: set[str]) -> set[int]:
+    """Return Codex CLI PIDs connected to a proven app-server backend socket."""
+    if not cli_sockets or not backend_sockets:
+        return set()
+    peers = _unix_stream_peers()
+    if not peers:
+        return set()
+    return {
+        pid for pid, inodes in cli_sockets.items()
+        if any(peers.get(inode, set()) & backend_sockets for inode in inodes)
+    }
 
 
 def _codex_titles(path: Path, session_ids: set[str]) -> dict[str, str]:
@@ -263,6 +307,8 @@ def discover(*, repo: Path = REPO, proc_root: Path = Path('/proc'),
     repo = Path(repo).resolve()
     rows = []
     seen = set()
+    backend_sockets: set[str] = set()
+    cli_sockets: dict[int, set[str]] = {}
     try:
         processes = sorted(proc_root.iterdir(), key=lambda p: int(p.name) if p.name.isdigit() else -1)
     except OSError:
@@ -288,12 +334,22 @@ def discover(*, repo: Path = REPO, proc_root: Path = Path('/proc'),
                 continue
             pid = int(process.name)
             threads = []
+            sockets: set[str] = set()
             if agent == 'codex':
-                for fd in (process / 'fd').iterdir():
+                try:
+                    fds = list((process / 'fd').iterdir())
+                except OSError:
+                    fds = []
+                for fd in fds:
                     try:
-                        target = Path(os.readlink(fd))
+                        raw_target = os.readlink(fd)
                     except OSError:
                         continue
+                    inode = _socket_inode(raw_target)
+                    if inode is not None:
+                        sockets.add(inode)
+                        continue
+                    target = Path(raw_target)
                     if not (target.name.startswith('rollout-') and target.suffix == '.jsonl'):
                         continue
                     facts = _rollout(target, repo)
@@ -302,7 +358,11 @@ def discover(*, repo: Path = REPO, proc_root: Path = Path('/proc'),
             if not threads:
                 if app or not _within(os.readlink(process / 'cwd'), repo):
                     continue
+                if agent == 'codex' and sockets:
+                    cli_sockets[pid] = sockets
                 threads = [(None, None)]
+            elif app:
+                backend_sockets.update(sockets)
             for sid, tokens in threads:
                 identity = (agent, sid) if sid else (agent, pid)
                 if identity in seen:
@@ -313,6 +373,9 @@ def discover(*, repo: Path = REPO, proc_root: Path = Path('/proc'),
                              'name': f'{label} {sid or pid}', 'tokens': tokens, 'decider': False})
         except (OSError, ValueError):
             continue
+    hidden_cli = _connected_cli_pids(cli_sockets, backend_sockets)
+    rows = [row for row in rows
+            if not (row['agent'] == 'codex' and row['session_id'] is None and row['pid'] in hidden_cli)]
     session_ids = {row['session_id'] for row in rows
                    if row['agent'] == 'codex' and row['session_id']}
     titles = _codex_titles(session_index if session_index is not None else
