@@ -868,6 +868,10 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
             return False
         if plan.red and not board_model.header_value(texts.get(rel, ''), 'Red'):
             return False
+        ticket_header = header_of(rel)
+        if _leg_hit_limit_reached(rel, stage, ticket_header):
+            _route_to_decider(ticket=rel, repo=repo)
+            return False
         declared_touches = touches.declared(repo, rel)
         if not declared_touches:
             return False
