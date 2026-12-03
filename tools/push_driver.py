@@ -707,17 +707,7 @@ def _has_touches_overlap(mine: list[str], active_legs: list[list[str]], touches_
 
 def _within_overlap_cap(mine: list[str], active_legs: list[list[str]],
                         limit: int, touches_mod) -> bool:
-    if limit <= 1:
-        return not _has_touches_overlap(mine, active_legs, touches_mod)
-    for a in mine:
-        if sum(1 for leg in active_legs if any(touches_mod.overlaps(a, b) for b in leg)) >= limit:
-            return False
-    for leg in active_legs:
-        for b in leg:
-            if any(touches_mod.overlaps(a, b) for a in mine):
-                if sum(1 for other in active_legs if any(touches_mod.overlaps(b, c) for c in other)) >= limit:
-                    return False
-    return True
+    return touches_mod.within_overlap_cap(mine, active_legs, limit)
 
 
 def _dispatch_queue(rows, unclaimed_items, texts, *, allow_clash: bool = False) -> list[tuple[str, str]]:

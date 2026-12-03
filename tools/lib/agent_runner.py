@@ -676,9 +676,11 @@ def run(req: RunRequest) -> RunResult:
         raw_cost = usage.get('total_cost_usd') if usage else None
         cost_usd = raw_cost if isinstance(raw_cost, (int, float)) and not isinstance(raw_cost, bool) else None
     except Exception as exc:
-        if child_env.get('DECIDER_TURN') == '1' or (not is_push and req.agent != 'claude'):
-            reason = ' '.join(str(exc).splitlines())
+        reason = ' '.join(str(exc).splitlines())
+        if child_env.get('DECIDER_TURN') == '1' or not is_push:
             print(f'[decider-turn] 無法量測用量：{reason}', file=sys.stderr)
+        else:
+            print(f'[push-runner] 無法量測用量（agent={req.agent}）：{reason}', file=sys.stderr)
 
     return RunResult(
         exit_code=exit_code,

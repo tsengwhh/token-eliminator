@@ -35,3 +35,32 @@ def overlaps(a: str, b: str) -> bool:
         return True
     return a.rstrip('/') + '/' != '/' and (
         b.startswith(a.rstrip('/') + '/') or a.startswith(b.rstrip('/') + '/'))
+
+
+def overlap_violation(mine: list[str], active: list[tuple[str, list[str]]],
+                      limit: int) -> tuple[str, str, str] | None:
+    if limit <= 0 or not mine:
+        return None
+    for a in mine:
+        hits = []
+        for ticket, paths in active:
+            for b in paths:
+                if overlaps(a, b):
+                    hits.append((ticket, b))
+                    break
+        if len(hits) >= limit:
+            ticket, b = hits[0]
+            return ticket, a, b
+    for other_ticket, paths in active:
+        for b in paths:
+            for a in mine:
+                if overlaps(a, b):
+                    if sum(1 for _, other in active
+                           if any(overlaps(b, c) for c in other)) >= limit:
+                        return other_ticket, a, b
+                    break
+    return None
+
+
+def within_overlap_cap(mine: list[str], active_legs: list[list[str]], cap: int) -> bool:
+    return overlap_violation(mine, [(str(idx), paths) for idx, paths in enumerate(active_legs)], cap) is None
