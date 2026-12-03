@@ -27,6 +27,7 @@ CONFIG_NAME = '.protocol.json'
 
 
 DEFAULT_MIN_QUOTA_PERCENT = 1
+TOUCHES_MODES = ('soft', 'strict')
 
 
 class ConfigError(Exception):
@@ -106,7 +107,11 @@ def configured(key: str, default: Any) -> Any:
     if isinstance(default, bool):
         return value if isinstance(value, bool) else default
     if isinstance(default, str):
-        return value if isinstance(value, str) else default
+        if not isinstance(value, str):
+            return default
+        if key == 'touches_mode' and value not in TOUCHES_MODES:
+            return default
+        return value
     if isinstance(default, (tuple, frozenset, list)):
         if not isinstance(value, list):
             return default
@@ -122,6 +127,11 @@ def configured(key: str, default: Any) -> Any:
 def configuration_error() -> str | None:
     """Return a diagnostic for a present-but-broken config, if observed."""
     return _error
+
+
+def touches_mode() -> str:
+    """Return configured `touches_mode` ('soft' or 'strict'), defaulting to 'soft'."""
+    return configured('touches_mode', 'soft')
 
 
 def has_override(key: str) -> bool:

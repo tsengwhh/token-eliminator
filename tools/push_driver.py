@@ -693,10 +693,39 @@ def _dead_leg_branch(repo: Path, rel: str,
     return branch if ahead.isdigit() and int(ahead) > 0 else ''
 
 
-def _dispatch_queue(rows, unclaimed_items, texts) -> list[tuple[str, str]]:
+SOFT_OVERLAP_CAP = 2
+
+
+def _has_touches_overlap(mine: list[str], active_legs: list[list[str]], touches_mod) -> bool:
+    return any(
+        touches_mod.overlaps(a, b)
+        for leg in active_legs
+        for a in mine
+        for b in leg
+    )
+
+
+def _within_overlap_cap(mine: list[str], active_legs: list[list[str]],
+                        limit: int, touches_mod) -> bool:
+    if limit <= 1:
+        return not _has_touches_overlap(mine, active_legs, touches_mod)
+    for a in mine:
+        if sum(1 for leg in active_legs if any(touches_mod.overlaps(a, b) for b in leg)) >= limit:
+            return False
+    for leg in active_legs:
+        for b in leg:
+            if any(touches_mod.overlaps(a, b) for a in mine):
+                if sum(1 for other in active_legs if any(touches_mod.overlaps(b, c) for c in other)) >= limit:
+                    return False
+    return True
+
+
+def _dispatch_queue(rows, unclaimed_items, texts, *, allow_clash: bool = False) -> list[tuple[str, str]]:
     """Priority first, then review before implement, then ticket path (issues/394)."""
+    allowed = {'ok', 'clash'} if allow_clash else {'ok'}
     items = [(row.ticket.full_path, 'implement') for row in rows
-             if row.kind == 'ok' and row.ticket.owner == 'push']
+             if row.kind in allowed and row.ticket.owner == 'push'
+             and getattr(row.ticket, 'status', 'ready-for-agent') == 'ready-for-agent']
     items.extend(unclaimed_items)
     return sorted(items, key=lambda item: (
         board_model.priority_rank(board_model.header_value(texts.get(item[0], ''), 'Priority')),
@@ -709,6 +738,7 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
                    state: Path | None = None,
                    push_one: Path | None = None) -> list[tuple[str, subprocess.Popen]]:
     """One round: rescue candidates, then ready work and reviews by priority."""
+    import protocol_config
     import touches
     runs = board_model.push_runs() if runs is _UNSET else runs
     tickets = _scan_tickets(repo)
@@ -754,8 +784,8 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
             print(f'push_driver: {rel} agy Gemini 額度不足 → 改用 --model {model}')
 
     script = push_one or CORE / 'tools' / 'push_one.sh'
+    mode = protocol_config.touches_mode()
     started: list[tuple[str, subprocess.Popen]] = []
-    taken: list[str] = []
     push_records = read_push_records(board_model.push_state_dir())
     texts = {ticket.full_path: ticket.text for ticket in tickets}
     def header_of(rel: str) -> dict[str, str]:
@@ -766,30 +796,39 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
     ready_rows = {row.ticket.full_path: row for row in plan.rows
                   if row.ticket.status == 'ready-for-agent'}
     busy = in_flight_ticket_paths(runs)
-    busy_touches = [path for rel in busy for path in touches.declared(repo, rel)]
+    active_legs: list[list[str]] = [touches.declared(repo, rel) for rel in sorted(busy)]
+    for row in plan.rows:
+        if row.kind == 'fastlane-active':
+            active_legs.append(touches.declared(repo, row.ticket.full_path))
 
     def start_rescues() -> None:
-        for record in rescues:
-            if len(started) >= plan.slots:
-                break
+        allowed_ready = {'ok', 'clash'} if mode == 'soft' else {'ok'}
+        deferred_rescues = []
+
+        def try_rescue(record, *, allow_overlap: bool) -> bool:
             rel, stage = record.ticket, record.stage
             header = header_of(rel)
             if _leg_hit_limit_reached(rel, stage, header):
                 _route_to_decider(rel, repo=repo)
-                continue
+                return False
             if _waiting_on_after(rel, header, repo=repo, tickets=tickets):
-                continue
+                return False
             if plan.red and not board_model.header_value(texts.get(rel, ''), 'Red'):
-                continue
-            if rel in ready_rows and ready_rows[rel].kind != 'ok':
-                continue
+                return False
+            if rel in ready_rows and ready_rows[rel].kind not in allowed_ready:
+                return False
             mine = touches.declared(repo, rel)
-            if not mine or any(touches.overlaps(a, b) for a in mine for b in [*busy_touches, *taken]):
-                continue
+            if not mine:
+                return False
+            if not allow_overlap:
+                if _has_touches_overlap(mine, active_legs, touches):
+                    return True
+            elif not _within_overlap_cap(mine, active_legs, SOFT_OVERLAP_CAP, touches):
+                return False
             chosen = _agent_for(rel, push_records, header, stage=stage)
             agent = None if chosen is None else usable(rel, chosen, stage)
             if agent is None:
-                continue
+                return False
             command = ['bash', str(script), rel, stage, '--agent', agent]
             add_fallback_model(command, rel, agent, stage)
             if agent != chosen:
@@ -811,15 +850,27 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             except (OSError, subprocess.SubprocessError) as exc:
                 print(f'push_driver: {rel} 起不來：{exc}')
-                continue
+                return False
             _STARTED_STAGE[proc.pid] = stage
             _STARTED_AT[proc.pid] = began
             push_records[f'round-{proc.pid}-{len(started)}'] = board_model.PushRecord(
                 started_at=began, run_id=f'round-{proc.pid}-{len(started)}',
                 ticket=rel, stage=stage, agent=agent,
             )
-            taken.extend(mine)
+            active_legs.append(mine)
             started.append((rel, proc))
+            return False
+
+        for record in rescues:
+            if len(started) >= plan.slots:
+                break
+            if try_rescue(record, allow_overlap=False):
+                deferred_rescues.append(record)
+        if mode == 'soft':
+            for record in deferred_rescues:
+                if len(started) >= plan.slots:
+                    break
+                try_rescue(record, allow_overlap=True)
 
     start_rescues()
     items = [item for item in unclaimed(header_reader=header_of, tickets=sorted(texts),
@@ -828,13 +879,20 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
     reviews = _dispatchable_unclaimed(items, header_of, _route_to_decider, repo=repo, tickets=tickets)
     rows = [row for row in plan.rows if row.ticket.full_path not in rescue_tickets]
     now = time.time()
-    for rel, stage in _dispatch_queue(rows, reviews, texts):
-        if len(started) >= plan.slots:
-            break
+
+    def try_dispatch(rel: str, stage: str, *, allow_overlap: bool) -> bool:
         if stage != 'implement' and _recently_finished(rel, now):
-            continue
+            return False
         if plan.red and not board_model.header_value(texts.get(rel, ''), 'Red'):
-            continue
+            return False
+        mine = touches.declared(repo, rel)
+        if stage == 'implement' and not mine:
+            return False
+        if not allow_overlap:
+            if _has_touches_overlap(mine, active_legs, touches):
+                return True
+        elif not _within_overlap_cap(mine, active_legs, SOFT_OVERLAP_CAP, touches):
+            return False
         if stage == 'implement':
             agent = _agent(repo, rel, texts.get(rel, ''), records=push_records)
         else:
@@ -844,10 +902,7 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
         chosen = agent
         agent = None if agent is None else usable(rel, agent, stage)
         if agent is None:
-            continue
-        mine = touches.declared(repo, rel)
-        if any(touches.overlaps(a, b) for a in mine for b in [*busy_touches, *taken]):
-            continue
+            return False
         command = ['bash', str(script), rel, stage, '--agent', agent]
         add_fallback_model(command, rel, agent, stage)
         if agent != chosen:
@@ -859,15 +914,28 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except (OSError, subprocess.SubprocessError) as exc:
             print(f'push_driver: {rel} 起不來：{exc}')
-            continue
+            return False
         _STARTED_STAGE[proc.pid] = stage
         _STARTED_AT[proc.pid] = began
         push_records[f'round-{proc.pid}-{len(started)}'] = board_model.PushRecord(
             started_at=began, run_id=f'round-{proc.pid}-{len(started)}',
             ticket=rel, stage=stage, agent=agent,
         )
-        taken.extend(mine)
+        active_legs.append(mine)
         started.append((rel, proc))
+        return False
+
+    deferred: list[tuple[str, str]] = []
+    for rel, stage in _dispatch_queue(rows, reviews, texts, allow_clash=(mode == 'soft')):
+        if len(started) >= plan.slots:
+            break
+        if try_dispatch(rel, stage, allow_overlap=False):
+            deferred.append((rel, stage))
+    if mode == 'soft':
+        for rel, stage in deferred:
+            if len(started) >= plan.slots:
+                break
+            try_dispatch(rel, stage, allow_overlap=True)
     return started
 
 
