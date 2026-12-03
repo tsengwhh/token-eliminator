@@ -737,7 +737,7 @@ def _dispatch_queue(rows, unclaimed_items, texts, *, allow_clash: bool = False) 
 def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
                    state: Path | None = None,
                    push_one: Path | None = None) -> list[tuple[str, subprocess.Popen]]:
-    """One round: rescue candidates, then ready work and reviews by priority."""
+    """Two overlap passes, each preferring rescues before ready work and reviews."""
     import protocol_config
     import touches
     runs = board_model.push_runs() if runs is _UNSET else runs
@@ -801,78 +801,71 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
         if row.kind == 'fastlane-active':
             active_legs.append(touches.declared(repo, row.ticket.full_path))
 
-    def start_rescues() -> None:
-        allowed_ready = {'ok', 'clash'} if mode == 'soft' else {'ok'}
-        deferred_rescues = []
+    allowed_ready = {'ok', 'clash'} if mode == 'soft' else {'ok'}
+    deferred_rescues = []
 
-        def try_rescue(record, *, allow_overlap: bool) -> bool:
-            rel, stage = record.ticket, record.stage
-            header = header_of(rel)
-            if _leg_hit_limit_reached(rel, stage, header):
-                _route_to_decider(rel, repo=repo)
-                return False
-            if _waiting_on_after(rel, header, repo=repo, tickets=tickets):
-                return False
-            if plan.red and not board_model.header_value(texts.get(rel, ''), 'Red'):
-                return False
-            if rel in ready_rows and ready_rows[rel].kind not in allowed_ready:
-                return False
-            mine = touches.declared(repo, rel)
-            if not mine:
-                return False
-            if not allow_overlap:
-                if _has_touches_overlap(mine, active_legs, touches):
-                    return True
-            elif not _within_overlap_cap(mine, active_legs, SOFT_OVERLAP_CAP, touches):
-                return False
-            chosen = _agent_for(rel, push_records, header, stage=stage)
-            agent = None if chosen is None else usable(rel, chosen, stage)
-            if agent is None:
-                return False
-            command = ['bash', str(script), rel, stage, '--agent', agent]
-            add_fallback_model(command, rel, agent, stage)
-            if agent != chosen:
-                command.append('--override-agent')
-            previous_branch = ''
-            if record.branch:
-                try:
-                    exists = subprocess.run(
-                        ['git', '-C', str(repo), 'rev-parse', '--verify', '--quiet',
-                         f'refs/heads/{record.branch}'],
-                        capture_output=True, text=True, timeout=10,
-                    ).returncode == 0
-                except (OSError, subprocess.SubprocessError):
-                    exists = False
-                previous_branch = record.branch if exists else ''
-            began = time.time()
-            try:
-                proc = subprocess.Popen(command, cwd=repo, env=_driver_env(repo=repo, previous_branch=previous_branch),
-                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            except (OSError, subprocess.SubprocessError) as exc:
-                print(f'push_driver: {rel} 起不來：{exc}')
-                return False
-            _STARTED_STAGE[proc.pid] = stage
-            _STARTED_AT[proc.pid] = began
-            push_records[f'round-{proc.pid}-{len(started)}'] = board_model.PushRecord(
-                started_at=began, run_id=f'round-{proc.pid}-{len(started)}',
-                ticket=rel, stage=stage, agent=agent,
-            )
-            active_legs.append(mine)
-            started.append((rel, proc))
+    def try_rescue(record, *, allow_overlap: bool) -> bool:
+        rel, stage = record.ticket, record.stage
+        header = header_of(rel)
+        if _leg_hit_limit_reached(rel, stage, header):
+            _route_to_decider(rel, repo=repo)
             return False
+        if _waiting_on_after(rel, header, repo=repo, tickets=tickets):
+            return False
+        if plan.red and not board_model.header_value(texts.get(rel, ''), 'Red'):
+            return False
+        if rel in ready_rows and ready_rows[rel].kind not in allowed_ready:
+            return False
+        mine = touches.declared(repo, rel)
+        if not mine:
+            return False
+        if not allow_overlap:
+            if _has_touches_overlap(mine, active_legs, touches):
+                return True
+        elif not _within_overlap_cap(mine, active_legs, SOFT_OVERLAP_CAP, touches):
+            return False
+        chosen = _agent_for(rel, push_records, header, stage=stage)
+        agent = None if chosen is None else usable(rel, chosen, stage)
+        if agent is None:
+            return False
+        command = ['bash', str(script), rel, stage, '--agent', agent]
+        add_fallback_model(command, rel, agent, stage)
+        if agent != chosen:
+            command.append('--override-agent')
+        previous_branch = ''
+        if record.branch:
+            try:
+                exists = subprocess.run(
+                    ['git', '-C', str(repo), 'rev-parse', '--verify', '--quiet',
+                     f'refs/heads/{record.branch}'],
+                    capture_output=True, text=True, timeout=10,
+                ).returncode == 0
+            except (OSError, subprocess.SubprocessError):
+                exists = False
+            previous_branch = record.branch if exists else ''
+        began = time.time()
+        try:
+            proc = subprocess.Popen(command, cwd=repo, env=_driver_env(repo=repo, previous_branch=previous_branch),
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError) as exc:
+            print(f'push_driver: {rel} 起不來：{exc}')
+            return False
+        _STARTED_STAGE[proc.pid] = stage
+        _STARTED_AT[proc.pid] = began
+        push_records[f'round-{proc.pid}-{len(started)}'] = board_model.PushRecord(
+            started_at=began, run_id=f'round-{proc.pid}-{len(started)}',
+            ticket=rel, stage=stage, agent=agent,
+        )
+        active_legs.append(mine)
+        started.append((rel, proc))
+        return False
 
-        for record in rescues:
-            if len(started) >= plan.slots:
-                break
-            if try_rescue(record, allow_overlap=False):
-                deferred_rescues.append(record)
-        if mode == 'soft':
-            for record in deferred_rescues:
-                if len(started) >= plan.slots:
-                    break
-                try_rescue(record, allow_overlap=True)
+    for record in rescues:
+        if len(started) >= plan.slots:
+            break
+        if try_rescue(record, allow_overlap=False):
+            deferred_rescues.append(record)
 
-    start_rescues()
     items = [item for item in unclaimed(header_reader=header_of, tickets=sorted(texts),
                                         push_runs=lambda: runs)
              if header_of(item[0]).get('Status') == 'needs-review']
@@ -932,6 +925,10 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
         if try_dispatch(rel, stage, allow_overlap=False):
             deferred.append((rel, stage))
     if mode == 'soft':
+        for record in deferred_rescues:
+            if len(started) >= plan.slots:
+                break
+            try_rescue(record, allow_overlap=True)
         for rel, stage in deferred:
             if len(started) >= plan.slots:
                 break
