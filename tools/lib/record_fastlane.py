@@ -66,9 +66,22 @@ def references(event: dict) -> set[str]:
     return set(re.findall(r'(?:issues/|fix-|close-)(\d{3,})(?=-|\b)', json.dumps(inputs)))
 
 
+def _has_tokens(usage: dict, creation: dict) -> bool:
+    return any((
+        usage.get('input_tokens'),
+        usage.get('output_tokens'),
+        usage.get('cache_read_input_tokens'),
+        usage.get('cache_creation_input_tokens'),
+        creation.get('ephemeral_5m_input_tokens'),
+        creation.get('ephemeral_1h_input_tokens'),
+    ))
+
+
 def message_cost(message: dict) -> float | None:
     usage = message.get('usage') or {}
     creation = usage.get('cache_creation') or {}
+    if message.get('model') == '<synthetic>' and not _has_tokens(usage, creation):
+        return 0.0
     return record_decider.cost_usd(dict(
         model=message.get('model'), input_tokens=usage.get('input_tokens', 0) or 0,
         output_tokens=usage.get('output_tokens', 0) or 0,
@@ -112,7 +125,9 @@ def measure(path: Path, number: str, start: datetime, stop: datetime) -> dict:
             message = event.get('message', {})
             explicit = refs_by_id.get(message.get('id'), references(event))
             assigned = explicit or assigned
-            model = message.get('model') or model
+            m = message.get('model')
+            if m and m != '<synthetic>':
+                model = m
             ident = message.get('id')
             if ident is None or ident not in seen:
                 if ident is not None:
