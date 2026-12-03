@@ -17,6 +17,8 @@ import json
 import math
 import os
 import subprocess
+import sqlite3
+from urllib.parse import unquote, urlsplit
 
 from protocol_roots import repo_root
 
@@ -301,12 +303,148 @@ def _codex_titles(path: Path, session_ids: set[str]) -> dict[str, str]:
     return titles
 
 
+def _agy_candidates(process: Path) -> list[tuple[Path, str]]:
+    """Identify conversations only from this process's open database paths."""
+    candidates = []
+    try:
+        fds = sorted((process / 'fd').iterdir(), key=lambda p: p.name)
+    except OSError:
+        return candidates
+    for fd in fds:
+        try:
+            target = Path(os.readlink(fd))
+        except OSError:
+            continue
+        if target.parent.name == 'conversations' and target.suffix == '.db' and target.stem:
+            candidate = (target.parent.parent, target.stem)
+            if candidate not in candidates:
+                candidates.append(candidate)
+    return candidates
+
+
+def _agy_summaries(app: Path, cids: set[str]) -> dict[str, tuple]:
+    """One read-only query per app directory, restricted to open conversations."""
+    db = app / 'conversation_summaries.db'
+    try:
+        connection = sqlite3.connect(f'file:{db}?mode=ro', uri=True, timeout=0.2)
+        try:
+            placeholders = ','.join('?' for _ in cids)
+            return {row[0]: row[1:] for row in connection.execute(
+                'SELECT conversation_id, title, workspace_uris, parent_conversation_id, '
+                f'nesting_depth FROM conversation_summaries WHERE conversation_id IN ({placeholders})',
+                sorted(cids))}
+        finally:
+            connection.close()
+    except sqlite3.Error:
+        return {}
+
+
+def _agy_workspaces(value) -> list[str]:
+    try:
+        uris = json.loads(value)
+        if not isinstance(uris, list) or not all(isinstance(uri, str) for uri in uris):
+            return []
+        paths = []
+        for uri in uris:
+            parsed = urlsplit(uri)
+            if parsed.scheme == 'file' and parsed.netloc in ('', 'localhost') and parsed.path.startswith('/'):
+                paths.append(unquote(parsed.path))
+        return paths
+    except (TypeError, ValueError):
+        return []
+
+
+def _agy_token(value) -> int | None:
+    if type(value) is int and value >= 0:
+        return value
+    if isinstance(value, str) and value and value.isascii() and value.isdecimal():
+        try:
+            return int(value)
+        except ValueError:
+            pass
+    return None
+
+
+def _agy_transcript(path: Path) -> tuple[int | None, str | None]:
+    """Latest planner context and explicit user title from one bounded tail."""
+    try:
+        with path.open('rb') as stream:
+            end = stream.seek(0, 2)
+            stream.seek(max(0, end - _ROLLOUT_TAIL_BYTES))
+            lines = stream.read(_ROLLOUT_TAIL_BYTES).split(b'\n')
+            if end > _ROLLOUT_TAIL_BYTES:
+                lines = lines[1:]
+    except OSError:
+        return None, None
+    tokens, prompt = None, None
+    planner_seen = False
+    for line in reversed(lines):
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(record, dict):
+            continue
+        if not planner_seen and record.get('type') == 'PLANNER_RESPONSE':
+            planner_seen = True
+            values = [record.get('input_tokens'), record.get('cache_read_tokens')]
+            parsed = [_agy_token(value) for value in values]
+            if any(value is not None for value in values) and all(
+                    value is None or number is not None for value, number in zip(values, parsed)):
+                input_tokens, cache_read_tokens = (number or 0 for number in parsed)
+                tokens = input_tokens + cache_read_tokens
+        if (prompt is None and record.get('type') == 'USER_INPUT'
+                and record.get('source') == 'USER_EXPLICIT'):
+            content = record.get('content')
+            if isinstance(content, str):
+                _, start, rest = content.partition('<USER_REQUEST>')
+                text, end_tag, _ = rest.partition('</USER_REQUEST>')
+                if start and end_tag:
+                    prompt = ' '.join(text.split()) or None
+        if planner_seen and prompt is not None:
+            break
+    return tokens, prompt
+
+
+def _agy_rows(candidates: list[tuple[Path, int, Path, str]], repo: Path) -> list[dict]:
+    apps: dict[Path, set[str]] = {}
+    for _, _, app, cid in candidates:
+        apps.setdefault(app, set()).add(cid)
+    summaries = {app: _agy_summaries(app, cids) for app, cids in apps.items()}
+    rows: dict[str, dict] = {}
+    for process, pid, app, cid in candidates:
+        title, workspace, parent, depth = summaries[app].get(cid, (None, None, None, None))
+        if parent or (isinstance(depth, (int, float)) and depth > 0):
+            continue
+        paths = _agy_workspaces(workspace)
+        if paths:
+            if not any(_within(path, repo) for path in paths):
+                continue
+        else:
+            try:
+                if not _within(os.readlink(process / 'cwd'), repo):
+                    continue
+            except OSError:
+                continue
+        tokens, prompt = _agy_transcript(
+            app / 'brain' / cid / '.system_generated' / 'logs' / 'transcript.jsonl')
+        name = ' '.join(title.split()) if isinstance(title, str) else ''
+        name = name or prompt or cid
+        name = name[:48] + '…' if len(name) > 48 else name
+        row = {'pid': pid, 'agent': 'agy', 'session_id': cid, 'name': f'AGY {name}',
+               'tokens': tokens, 'decider': False}
+        if cid not in rows or (rows[cid]['tokens'] is None and tokens is not None):
+            rows[cid] = row
+    return list(rows.values())
+
+
 def discover(*, repo: Path = REPO, proc_root: Path = Path('/proc'),
              session_index: Path | None = None) -> list[dict]:
     """Rows for proven Codex/AGY interactive processes; inaccessible facts fail closed."""
     repo = Path(repo).resolve()
     rows = []
     seen = set()
+    agy_candidates = []
     backend_sockets: set[str] = set()
     cli_sockets: dict[int, set[str]] = {}
     try:
@@ -333,6 +471,11 @@ def discover(*, repo: Path = REPO, proc_root: Path = Path('/proc'),
             if not app and not _interactive_args(agent, args[1:]):
                 continue
             pid = int(process.name)
+            if agent == 'agy':
+                candidates = _agy_candidates(process)
+                if candidates:
+                    agy_candidates.extend((process, pid, app_dir, cid) for app_dir, cid in candidates)
+                    continue
             threads = []
             sockets: set[str] = set()
             if agent == 'codex':
@@ -373,6 +516,7 @@ def discover(*, repo: Path = REPO, proc_root: Path = Path('/proc'),
                              'name': f'{label} {sid or pid}', 'tokens': tokens, 'decider': False})
         except (OSError, ValueError):
             continue
+    rows.extend(_agy_rows(agy_candidates, repo))
     hidden_cli = _connected_cli_pids(cli_sockets, backend_sockets)
     rows = [row for row in rows
             if not (row['agent'] == 'codex' and row['session_id'] is None and row['pid'] in hidden_cli)]
