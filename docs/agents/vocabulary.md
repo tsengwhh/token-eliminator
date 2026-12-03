@@ -103,6 +103,10 @@ resolved/wontfix → closed
 - **能力型角色（Capability Role）**：`scout` / `chore` / `build-to-spec`——描述擅長的工作、工具權限與回報紀律，可跨階段重用。
 - **流程型角色（Workflow / Stage Role）**：`implement` / `review` / `close` / `triage`、`decider`、`remote`——描述工作流責任、狀態轉移與驗收出口。
 
+流程型角色契約放在 `.protocol/docs/agents/roles/`：`implement.md`、`review.md`、
+`close.md`、`triage.md`、`decider.md`、`remote.md`；能力型角色定義放在
+`.protocol/.claude/agents/*.md`。
+
 再對照四個欄位／參數，它們各自代表不同的事，彼此不能自動推導：
 
 | 概念 | 寫在哪／誰用 | 常見值 | 白話 |

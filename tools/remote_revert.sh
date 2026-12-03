@@ -17,7 +17,7 @@ exit codes:
   3  trunk 目前不是紅燈（綠燈期間禁止緊急 revert，一律開票）
   4  <sha> 不在 verified..master 區間內（或缺少 verified／master）
   5  <sha> 是 merge commit 或無父節點（不猜 -m，請人工處理）
-  6  建立暫存 worktree 或 git revert --no-edit 衝突／失敗（已清理暫存樹與分支）
+  6  建立暫存 worktree 或 git revert --no-edit 衝突／失敗（安全清理暫存樹與分支，清理被拒時保留現場）
   7  integrate.sh --post-merge 失敗（worktree 依 integrate.sh 規則保留供查驗）
 USAGE
 }
@@ -113,19 +113,31 @@ WORKTREE_BIN="${REMOTE_REVERT_WORKTREE_BIN:-$PROTOCOL_CORE_ROOT/tools/new_worktr
 INTEGRATE_BIN="${REMOTE_REVERT_INTEGRATE_BIN:-$PROTOCOL_CORE_ROOT/tools/integrate.sh}"
 
 cleanup_temp_worktree() {
-    git -C "$REPO" worktree remove --force "$WT" 2>/dev/null || true
-    git -C "$REPO" branch -D "$BRANCH" 2>/dev/null || true
+    if [ -e "$WT" ]; then
+        if ! git -C "$REPO" worktree remove "$WT"; then
+            printf '警告：無法安全移除暫存 worktree，保留於 %s 供人工檢查\n' "$WT" >&2
+            return
+        fi
+    fi
+    if git -C "$REPO" show-ref --verify --quiet "refs/heads/$BRANCH"; then
+        if ! git -C "$REPO" branch -d "$BRANCH"; then
+            printf '警告：無法安全刪除暫存分支 %s，保留供人工檢查\n' "$BRANCH" >&2
+        fi
+    fi
 }
 
 if ! ( cd "$REPO" && PROTOCOL_REPO_ROOT="$REPO" CLAUDE_PUSH_TICKET="remote-revert-$SHORT7" "$WORKTREE_BIN" "$WT_NAME" --branch ); then
     printf '建立暫存 worktree 失敗：%s\n' "$WT" >&2
-    [ -e "$WT" ] && cleanup_temp_worktree
+    cleanup_temp_worktree
     exit 6
 fi
 
 if ! git -C "$WT" revert --no-edit "$FULL_SHA"; then
     CONFLICTS="$(git -C "$WT" diff --name-only --diff-filter=U 2>/dev/null || true)"
-    git -C "$WT" revert --abort 2>/dev/null || true
+    if ! git -C "$WT" revert --abort; then
+        printf '警告：revert --abort 失敗，保留暫存 worktree %s 與分支 %s 供人工檢查\n' "$WT" "$BRANCH" >&2
+        exit 6
+    fi
     if [ -n "$CONFLICTS" ]; then
         printf 'revert 衝突檔案：\n%s\n' "$CONFLICTS" >&2
     fi
