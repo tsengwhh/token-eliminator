@@ -28,6 +28,7 @@
 | 文件類改動（票、`docs/`、`CLAUDE.md`、skills）從 worktree 落地到 master：同一把排隊鎖、路徑白名單、認領／票頭快照／`Red:`／`Origin:` 唯一檢查；不收程式碼、不碰 `QUEUE.md` | `land.sh <worktree> [--claims <檔>] [--snapshot <檔>]` |
 | 清掉已經併入、也沒人持有的舊 worktree | `integrate.sh --prune`（預設只預覽，要加 `--yes`） |
 | 排隊整合：先取排隊鎖、再取讓路鎖；逾時及重試規則見 [integration.md](integration.md)〈整合與 trunk 驗證互相讓路〉；整合後由 `trunk_verify.sh` 驗 master | `integrate.sh --post-merge <worktree> [-- <測試指令...>]` |
+| 整合遇 `exit 11`：保留衝突現場，stderr 列衝突檔與 master commit 摘要；自解、重試與止損依 [integration.md](integration.md)〈`exit 11` 衝突自解與止損〉 | `integrate.sh`（一般與 `--post-merge` 模式） |
 | 管理跟 session 脫鉤、有時限的背景服務：啟動、停止、看狀態與 log。預設跑 24 小時（可用 `SERVICES_FOR` 覆寫），start 可以重跑；PUSH 只能查 status | `services.sh start\|stop\|status [<service>...]` |
 | trunk 紅時的查表報告：culprit、接手的票、改了哪些檔案、失敗的區段，以及每個節點單獨重跑的結果 | `trunk_red_report.py [--reruns N]`（預設 3 次；只報告，不開票） |
 | trunk 紅燈時的遠端緊急 revert：僅針對 `verified..master` 內的單親 commit 在獨立 worktree 做純 `git revert --no-edit` 並經 `integrate.sh --post-merge` 落地 | `remote_revert.sh <sha>` |

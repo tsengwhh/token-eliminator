@@ -17,6 +17,7 @@ description: 互動 session 要自己把票做完（快車道）時用——選�
    建樹被無主分支守衛拒絕時，依 [tools.md](../../tools.md) 處理。
    在 worktree 裡跑 `link_skills.sh` 一律帶 `"$PWD"`：不帶參數時它沿用環境裡的 `PROTOCOL_REPO_ROOT`，會寫到主樹（`issues/559`）。
 4. **整合**：`./.protocol/tools/integrate.sh --post-merge <worktree> -- <覆蓋測試>`，照 [integration.md](../../integration.md)；全套由背景的 `trunk_verify.sh` 跑。
+   遇 `exit 11`，依該文件〈`exit 11` 衝突自解與止損〉處理；需交裁決時走該段路由，成功整合才進下一步。
 5. **路由（判斷步驟）**：**預設自己審、自己關**——照 [close-ticket](../close-ticket/SKILL.md) 自己重跑一發突變，
    重現之後、關票之前（送審則在送審之前）跑 `python3 ./.protocol/tools/lib/record_fastlane.py <票檔>`，把快車道成本與作動時間記進 legs.tsv；終點在等 `verified` 之前。記錄失敗只印警告，不擋路由。
    關票段寫明「審的人不是獨立棒」（〈速度優先於棒數〉，使用者 2026-08-30、2026-11-24 裁示）。

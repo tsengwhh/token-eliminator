@@ -14,6 +14,7 @@
 - **無狀態一次性 PUSH 棒＋多模型混跑**：每個階段在獨立 `git worktree` 啟動全新 session，做完即 commit 交棒並退出。依各家額度與權重動態在 **Claude / Codex / Agy** 間派工，且審票棒預設跨模型互審。
 - **三權分立＋反向突變驗收（`mutate.sh`）**：實作、審查、關票永遠是**三個獨立的 context**。驗收不只看測試綠燈，必須把缺陷塞回程式碼確認測試真的變紅（殺掉突變），關票端再透過 `close_reproduced.py` 重現全部突變才放行。
 - **合併後驗證（Post-Merge Verification）＋自動 Bisect**：單棒只需通過覆蓋測試與相關測試即可經 `integrate.sh --post-merge` 快速落地；背景 `trunk_verify.sh --watch` 非同步跑全套 `make verify`，綠燈推進 `verified`，紅燈自動 `git bisect` 抓出 culprit。
+  整合遇 `exit 11` 時會保留現場並列出衝突檔與 master commit 摘要；棒內自解與止損依 [整合規範](../../.protocol/docs/agents/integration.md)〈`exit 11` 衝突自解與止損〉。
 - **多層機械硬閘門（Hooks）**：不靠 prompt 文字自律。透過 `Stop` / `PreToolUse` hook 與靜態檢查強制擋下「未 commit 就離開」、「越權自行結案」、「管線吃掉 exit code」、「誤刪受保護檔案」與「缺前提查證的票」。
 - **核心零常駐、服務隨開隨停**：只靠檔案、Git 與 hook 就能手動運作；需要無人值守流水線時，一行 `./.protocol/tools/services.sh start` 即可啟用自動派工、自動關票裁決、合併後驗證、即時看板與 Telegram 遠端控制。
 - **跨機器回報上游與自動發佈閉環（GitHub Issues）**：在別台機器的消費者 repo 遇到協定問題時，只要對 agent 說「**回報上游GITHUB**」，即可透過 `report_upstream.sh` 帶上版本資訊開成上游 GitHub issue；主力開發端 `import_issues.py` 收票修復結案後自動關 issue 並切版發佈，消費者 `git pull` 即自動升級。
