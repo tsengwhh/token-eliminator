@@ -579,7 +579,7 @@ function quotaRow(name, cells) {
   return row;
 }
 function quotaErrorRow(name, q) {
-  return quotaRow(name, [el('span', 'qerr', '查不到（' + q.error + '）')]);
+  return quotaRow(name, [dashCell(), dashCell()]);
 }
 function remainingOf(window_) { return window_ && typeof window_.used_percent === 'number' ? 100 - window_.used_percent : null; }
 function dashCell() { return el('span', 'qdash', '—'); }
