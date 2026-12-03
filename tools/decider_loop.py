@@ -46,8 +46,23 @@ from protocol_roots import core_root, repo_root  # noqa: E402
 REPO = repo_root()
 CORE = core_root()
 CLOSE_RETRY_SECONDS = 600
+DIRTY_TREE_NOTIFY_AFTER = 3
+DIRTY_TREE_BACKOFF_SECONDS = 300
 INFO_RECHECK_SECONDS = 1800
 DRAIN_SECONDS = 1800
+
+
+def _dirty_notify_after() -> int:
+    raw = os.environ.get('DECIDER_LOOP_DIRTY_NOTIFY_AFTER')
+    return int(raw) if raw is not None else DIRTY_TREE_NOTIFY_AFTER
+
+
+def _dirty_backoff_seconds() -> float:
+    raw = os.environ.get('DECIDER_LOOP_DIRTY_BACKOFF_SECONDS')
+    return float(raw) if raw is not None else DIRTY_TREE_BACKOFF_SECONDS
+
+
+_dirty_closes: dict[str, tuple[int, float]] = {}
 
 
 def _tool_bin(env: str, name: str) -> str:
@@ -252,6 +267,19 @@ class Scheduler:
     def running_in(self, lane: str) -> int:
         return (sum(1 for t in self.turns if t.proc is not None and t.lane == lane)
                 + (len(self.replays) if lane == GENERAL else 0))
+
+    def is_claimed(self, ticket: str) -> bool:
+        num = Path(ticket).name.split('-', 1)[0]
+        lock = self.claims_dir / f'{num}.lock'
+        if not lock.exists():
+            return False
+        try:
+            with lock.open('r+') as handle:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(handle, fcntl.LOCK_UN)
+                return False
+        except OSError:
+            return True
 
     def submit_replay(self, ticket: str, close_bin: str, done) -> str:
         """Replay a close's mutations off the loop; `done(rc, stdout, stderr, wall)` runs from reap()."""
@@ -811,6 +839,10 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
     for line in list(failed_closes):
         if line not in current:
             del failed_closes[line]
+    active_tickets = {line.split(' | ', 1)[0] for line in current}
+    for ticket in list(_dirty_closes):
+        if ticket not in active_tickets:
+            del _dirty_closes[ticket]
     for line in current:
         retry = line in failed_closes
         ticket = line.split(' | ', 1)[0]
@@ -837,6 +869,9 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
             if ticket_header.status(first) not in (None, 'needs-close'):
                 print(f'關票 {ticket}：已不是 needs-close（快照過時），略過', flush=True)
                 continue
+            _, dirty_until = _dirty_closes.get(ticket, (0, 0.0))
+            if dirty_until > 0 and time.monotonic() < dirty_until:
+                continue
             processed.add(line)
             process_change = any(t == 'CLAUDE.md' or t.startswith('docs/agents/')  # mount-literal
                                  for t in touches_declared(REPO, ticket))
@@ -847,9 +882,29 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
             def finish(rc, stdout, stderr, wall, line=line, ticket=ticket, retry=retry,
                        fingerprint=fingerprint, attempted_at=attempted_at, process_change=process_change):
                 if rc == 3:
-                    print(f'關票 {ticket}：可重試（主樹不乾淨或尚未 verified），下一輪再試', flush=True)
+                    if '工作樹不乾淨' in stderr:
+                        count, _ = _dirty_closes.get(ticket, (0, 0.0))
+                        count += 1
+                        threshold = _dirty_notify_after()
+                        backoff = _dirty_backoff_seconds()
+                        if count >= threshold:
+                            _dirty_closes[ticket] = (count, time.monotonic() + backoff)
+                            if count == threshold:
+                                detail = stderr.strip()
+                                _notify(
+                                    f'關票被擋住：主樹有未提交修改，{ticket} 已連續 {count} 次無法關票，'
+                                    f'暫停重試 {int(backoff)} 秒。請檢查並清理主樹未提交檔案。\n{detail}'
+                                )
+                            print(f'關票 {ticket}：主樹不乾淨（第 {count} 次），退避 {int(backoff)} 秒後再試', flush=True)
+                        else:
+                            _dirty_closes[ticket] = (count, 0.0)
+                            print(f'關票 {ticket}：主樹不乾淨（第 {count}/{threshold} 次），下一輪再試', flush=True)
+                    else:
+                        _dirty_closes.pop(ticket, None)
+                        print(f'關票 {ticket}：可重試（主樹不乾淨或尚未 verified），下一輪再試', flush=True)
                     processed.discard(line)
                     return
+                _dirty_closes.pop(ticket, None)
                 record_close(ticket, rc, wall)
                 if rc != 0:
                     failed_closes[line] = (fingerprint, attempted_at)
@@ -870,6 +925,22 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
                     print(f'技能維護 {ticket}：已排一個回合', flush=True)
 
             if _scheduler is not None:
+                if getattr(_scheduler, 'is_claimed', None) and _scheduler.is_claimed(ticket):
+                    print(f'關票 {ticket}：已有 turn 認領，下一輪再試', flush=True)
+                    processed.discard(line)
+                    continue
+                started = time.monotonic()
+                try:
+                    preflight = subprocess.run([close_bin, '--preflight', ticket], cwd=REPO,
+                                               capture_output=True, text=True)
+                except OSError as error:
+                    print(f'關票 {ticket}：預檢無法啟動：{error}', flush=True)
+                    processed.discard(line)
+                    continue
+                if preflight.returncode != 0:
+                    finish(preflight.returncode, preflight.stdout, preflight.stderr, time.monotonic() - started)
+                    continue
+                _dirty_closes.pop(ticket, None)
                 def replayed(rc, output, _err, wall, finish=finish, ticket=ticket, close_bin=close_bin):
                     if rc != 0:
                         finish(rc, output, '', wall)

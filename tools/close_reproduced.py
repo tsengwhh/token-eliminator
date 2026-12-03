@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#: usage: ./.protocol/tools/close_reproduced.py [--check | --replay-only --tree <worktree> | --close-only] <票檔>
+#: usage: ./.protocol/tools/close_reproduced.py [--check | --preflight | --replay-only --tree <worktree> | --close-only] <票檔>
 #: role: cli
 """Replay the last review's mutation commands, then close and commit the ticket."""
 from __future__ import annotations
@@ -247,21 +247,25 @@ def check_commands(spec: str) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('ticket')
-    parser.add_argument('--check', action='store_true',
-                        help='only parse the 重現： lines of master:<ticket>')
-    parser.add_argument('--replay-only', action='store_true',
-                        help='replay the mutations inside --tree only; never touch the main tree')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--check', action='store_true',
+                      help='only parse the 重現： lines of master:<ticket>')
+    mode.add_argument('--preflight', action='store_true',
+                      help='only check master cleanliness and verified status')
+    mode.add_argument('--replay-only', action='store_true',
+                      help='replay the mutations inside --tree only; never touch the main tree')
     parser.add_argument('--tree', help='worktree for --replay-only')
-    parser.add_argument('--close-only', action='store_true',
-                        help='skip the replay; close and commit under the integration queue lock')
+    mode.add_argument('--close-only', action='store_true',
+                      help='skip the replay; close and commit under the integration queue lock')
     args = parser.parse_args()
     if args.replay_only and not args.tree:
         parser.error('--replay-only 需要 --tree')
-    if args.replay_only and args.close_only:
-        parser.error('--replay-only 與 --close-only 只能選一個')
     try:
         if args.check:
             check_commands(args.ticket)
+        elif args.preflight:
+            require_clean_master()
+            require_verified(args.ticket)
         elif args.replay_only:
             replay_only(args.ticket, args.tree)
         else:
