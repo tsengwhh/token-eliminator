@@ -395,11 +395,11 @@ from pathlib import Path
 repo, mine_ticket = Path(sys.argv[1]), sys.argv[2]
 sys.path.insert(0, sys.argv[-1] + '/lib')
 import protocol_config  # noqa: E402
-from touches import declared as _declared, overlaps  # noqa: E402
+import touches  # noqa: E402
 
 
 def declared(rel):
-    return _declared(repo, rel)
+    return touches.declared(repo, rel)
 
 
 mine = declared(mine_ticket)
@@ -418,17 +418,11 @@ for line in os.environ.get('TOUCHES_LEGS', '').splitlines():
     if theirs:
         active.append((other, theirs))
 
-for a in mine:
-    hits = []
-    for other, theirs in active:
-        for b in theirs:
-            if overlaps(a, b):
-                hits.append((other, b))
-                break
-    if len(hits) >= limit:
-        other, b = hits[0]
-        print('\t'.join(('overlap', other, a, b)))
-        raise SystemExit(0)
+hit = touches.overlap_violation(mine, active, limit)
+if hit is not None:
+    other, a, b = hit
+    print('\t'.join(('overlap', other, a, b)))
+    raise SystemExit(0)
 print('clear')
 PYEOF
 }
