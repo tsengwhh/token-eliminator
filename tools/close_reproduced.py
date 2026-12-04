@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 #: usage: ./.protocol/tools/close_reproduced.py [--check | --preflight | --replay-only --tree <worktree> | --close-only] <票檔>
 #: role: cli
-"""Replay the last review's mutation commands, then close and commit the ticket."""
+"""Check the last review's 重現： lines and red/green output (no replay), then close and commit the ticket."""
 from __future__ import annotations
 
 # Tool import bootstrap: independent of cwd and migration depth.
@@ -111,6 +111,8 @@ def review_commands(text: str) -> list[tuple[str, list[str]]]:
         commands.append((command, argv))
     if not commands:
         raise Refused('最後一個 Review 沒有重現：./.protocol/tools/mutate.sh 指令。')
+    if not re.search(r'突變被殺：紅 -> 綠', section):
+        raise Refused('最後一個 Review 沒有貼突變被殺：紅 -> 綠 的輸出。')
     return commands
 
 
@@ -144,20 +146,6 @@ def require_verified(spec: str) -> None:
                           f'（{git("rev-parse", "verified")[:8]}）之內。')
 
 
-def replay(commands: list[tuple[str, list[str]]], cwd: Path | None = None) -> list[str]:
-    evidence = []
-    for command, argv in commands:
-        result = run(argv, cwd)
-        print(result.stdout, end='')
-        print(result.stderr, end='', file=sys.stderr)
-        if result.returncode != 0:
-            raise Refused(f'突變重現失敗（exit {result.returncode}）：{command}')
-        summaries = [line for line in result.stdout.splitlines()
-                     if line.startswith(('=== 突變後', '=== 還原後'))]
-        evidence.append(command + ' → ' + '；'.join(summaries))
-    return evidence
-
-
 class Unparsable(Refused):
     """The ticket's 重現： lines could not be parsed (replay-only exit 2)."""
 
@@ -168,10 +156,9 @@ def replay_only(spec: str, tree: str) -> None:
     if not ticket.is_relative_to(root / '.scratch') or not ticket.is_file():
         raise Unparsable('票檔必須存在於 worktree 的 .scratch/。')
     try:
-        commands = review_commands(ticket.read_text(encoding='utf-8'))
+        review_commands(ticket.read_text(encoding='utf-8'))
     except Refused as error:
         raise Unparsable(str(error)) from error
-    replay(commands, root)
 
 
 def take_queue_lock():
@@ -202,8 +189,7 @@ def close_reproduced(spec: str, close_only: bool = False) -> None:
         commands = review_commands(original.decode('utf-8'))
     require_clean_master()
     require_verified(spec)
-    evidence = ([c + ' → 已在 detached worktree 重現（--replay-only）' for c, _ in commands]
-                if close_only else replay(commands))
+    evidence = [c + ' → 未重跑（審票棒已貼紅綠輸出）' for c, _ in commands]
 
     files = [ticket, REPO / '.scratch/QUEUE.md', REPO / '.scratch/QUEUE-archive.md']
     originals = {path: path.read_bytes() if path.exists() else None for path in files}
@@ -216,7 +202,7 @@ def close_reproduced(spec: str, close_only: bool = False) -> None:
                 path.write_bytes(content)
 
     note = (f'\n\n## 關票（{date.today().isoformat()}，close_reproduced.py）\n\n'
-            f'重現審票棒的 {len(commands)} 發突變，全部被殺（腳本重現，不是關票者自己的突變）：\n'
+            f'審票棒貼了 {len(commands)} 行重現：與紅綠輸出，關票不重跑（只檢查有貼，突變由審票棒自己重跑）：\n'
             + '\n'.join(evidence) + '\n')
     ticket.write_bytes(original + note.encode('utf-8'))
     try:
@@ -232,7 +218,7 @@ def close_reproduced(spec: str, close_only: bool = False) -> None:
 
     git('add', '--', *(str(path.relative_to(REPO)) for path in files))
     number = ticket.name.split('-', 1)[0]
-    message = f'docs(issues/{number}): close it -- reproduced {len(commands)} review mutations\n'
+    message = f'docs(issues/{number}): close it -- review mutation evidence checked, not replayed\n'
     with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8') as body:
         body.write(message)
         body.flush()
@@ -253,7 +239,7 @@ def main() -> int:
     mode.add_argument('--preflight', action='store_true',
                       help='only check master cleanliness and verified status')
     mode.add_argument('--replay-only', action='store_true',
-                      help='replay the mutations inside --tree only; never touch the main tree')
+                      help='check the 重現： lines inside --tree only (no mutation is run); never touch the main tree')
     parser.add_argument('--tree', help='worktree for --replay-only')
     mode.add_argument('--close-only', action='store_true',
                       help='skip the replay; close and commit under the integration queue lock')

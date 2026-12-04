@@ -44,7 +44,7 @@ description: 開票——把一件要做的事寫成實作端不必問就能做�
    **Decision 改動既有函式簽名、預設行為或一類呼叫端時**：在 `## 前提查證` 附上列出 repo 內全部呼叫端的 grep 結果（避免遺漏平行路徑，例如 `dispatch_ready()` 與 `run_one()`，`issues/592`），並在 Decision 寫出**不變式**與該條 grep，預設授權「同一不變式的漏網呼叫端照同一規則改，列進 Resolution」，不必只列不裁；只有改法與 Decision 不同時才只列不裁。
 5. **驗收條件**：
    - 測試寫在哪個檔、每一條斷言什麼（a、b、c…）。測試既有資料型別（dataclass／NamedTuple）時，必須實例化正式型別，禁止用 `SimpleNamespace`／`dict` 假冒真實型別，避免欄位錯誤被假物件掩蓋（`issues/617`、`620`）。
-   - **反向突變表**：每一發改什麼、哪一條會紅（見 skill `reverse-mutation`）。純文件可以不要突變，但要寫明。
+   - **反向突變**：**一票一發**——打在本票新增的判斷上，`--expect-red` 指名單一 nodeid、`-n 0`；寫改什麼、哪一條會紅（見 skill `reverse-mutation`）。審票重現那一發，關票不重跑（issues/781）。純文件可以不要突變，但要寫明。
    - **效能／成本優化票**（結論是「變快了」「變便宜了」）：在驗收條件點名實作端與審票端逐項過 `.protocol/docs/agents/checklists/benchmark-checklist.md`；它不是 skill，不點名就沒有人會讀。
    - **`Level: L2`／`L3` 或高風險的票**：同樣在驗收條件點名實作端自檢、審票端對照 `.protocol/docs/agents/checklists/l2-l3-quality-checklist.md`；清單裡的精簡／結構建議只能進「只列不擋」，不是新的退回理由。
    - 覆蓋測試檔：只列**這張票自己的**測試檔（與突變）。相關測試不寫進驗收、不要求棒手跑：`integrate.sh` 整合時依同一來源（`related_tests`，即 `ticket_preflight.py` 列的那份）自動跑，印出 `相關測試：N 個檔，M 秒`；實作棒把那一行（或「先跑前 N 個高優先檔，其餘 M 個延後」連同逐行的 `延後：<檔名>`、或沒有需要加跑的那行）貼進 `## Resolution`（審票棒引用它，見 skill `review-ticket`）。只有消費者把 `premerge_related_tests` 設成 `false` 時，才在驗收列出要手跑的相關測試。
