@@ -43,7 +43,7 @@
 
 | 等待資料 | 觸發條件／重算 | 恢復動作 |
 |---|---|---|
-| 全部子票落地與總驗收 | 子票均 resolved，逐項對照完整、程式 commits 已入 verified、無 trunk 紅或未裁殘留，且母票無自身產品 diff | 恢復 `needs-triage / decider / close`；裁決端核對來源、建立母票自身 Review，轉 `needs-close / decider / close`，交 close_reproduced 隔離重現後關票，依上列承接程序執行 |
+| 全部子票落地與總驗收 | 子票均 resolved，逐項對照完整、程式 commits 已入 verified、無 trunk 紅或未裁殘留，且母票無自身產品 diff | 恢復 `needs-triage / decider / close`；裁決端核對來源、建立母票自身 Review，轉 `needs-close / decider / close`，交 close_reproduced 檢查承接的審票紅綠證據後關票，依上列承接程序執行 |
 | 任一前置缺項 | 重讀上列資料仍有缺項 | 保持 `needs-info / decider / parked` 並具名列出缺項及重查條件；新設計分歧轉 `needs-triage / decider / close`，母票自身產品變更照原審查流程 |
 
 查表只恢復路由，不是已重現突變的證據；已裁政策沿用既有 Decision，缺少資料就記缺項，不重新詢問相同政策。

@@ -35,7 +35,7 @@ Stage:  implement
 同時，可選的背景服務（`services.sh`）把重複的人工步驟自動化：
 - `push_driver.py`：依優先序、依賴（`After:`）、`Touches:` 模式（見 [protocol-config.md](protocol-config.md) 的 `touches_mode`）與各 CLI 額度（`agent_pick.py`）自動派工。
 - `trunk_verify.sh --watch`：在背景對 `master` 跑全套 `make verify`，綠燈推進 `verified`，紅燈自動 `bisect` 找出 culprit。
-- `decider_loop.py`：在無互動裁決端時自動重現審票突變關票（`close_reproduced.py`）或呼叫一次性 `decider_turn.sh` 裁決。
+- `decider_loop.py`：在無互動裁決端時自動檢查審票證據關票（`close_reproduced.py`）或呼叫一次性 `decider_turn.sh` 裁決。
 - `remote_chat.py`：透過 Telegram 接收遠端指令並經 `land.sh` 序列化落地。
 - `import_issues.py`（主力開發 repo 專用）：把消費者透過 `report_upstream.sh` 開出的上游 GitHub issue 收成本地 `needs-triage` 票，本地結案後自動關 issue，搭配 `publish_release.sh` 切版發佈。
 
@@ -92,9 +92,9 @@ flowchart TD
     E -. "合併後背景全套驗證" .-> TV["trunk_verify.sh --watch<br/>綠燈推進 verified / 紅燈 bisect culprit"]
     TV -. "改動已進 verified" .-> K
 
-    I --> K["第三個 context：decider_loop / 裁決端<br/>close_reproduced.py 重現審票突變"]
-    K -- "突變全殺且在 verified 內" --> L["close_ticket.sh<br/>resolved / closed"]
-    K -- "突變未殺或發現落差" --> C
+    I --> K["第三個 context：decider_loop / 裁決端<br/>close_reproduced.py 檢查審票紅綠證據"]
+    K -- "證據齊備且在 verified 內" --> L["close_ticket.sh<br/>resolved / closed"]
+    K -- "證據缺項或發現落差" --> C
 
     style E fill:#fde2e4,stroke:#b5179e,color:#1f2328,stroke-width:2px
     style R fill:#e0e7ff,stroke:#4338ca,color:#1f2328,stroke-width:2px
@@ -106,7 +106,7 @@ flowchart TD
 **圖中四個核心迴圈**：
 - **粉紅／藍紫（PUSH 執行鏈）**：`implement` 與 `review` 各自是獨立的一次性 session，跨模型互審（預設不同於實作棒的 CLI），彼此不共享對話記憶。
 - **淡黃（合併後驗證）**：`integrate.sh --post-merge` 只跑覆蓋測試與相關測試即先落地，全套 `make verify` 由背景 `trunk_verify.sh` 非同步驗證並推進 `verified` ref。
-- **水藍／綠色（第三人關票）**：做完與審過的人都不能關票；永遠由第三個 context 確認改動已進 `verified`、重現審票突變全被殺，才由 `close_ticket.sh` 結案。
+- **水藍／綠色（第三人關票）**：做完與審過的人都不能關票；永遠由第三個 context 確認改動已進 `verified`、檢查審票棒貼的重現指令與紅綠輸出，才由 `close_ticket.sh` 結案。
 
 ### 跨機器回報上游與發佈閉環（GitHub Issues）
 
@@ -227,8 +227,8 @@ sequenceDiagram
     end
 
     DL->>Git: 偵測 needs-close / decider 且改動已在 verified 內
-    DL->>DL: close_reproduced.py 重現每一發 重現：突變
-    DL->>Git: 寫 ## 關票 + close_ticket.sh + commit（resolved）
+    DL->>DL: 主樹 preflight → --check 審票紅綠證據（不建隔離樹、不佔車道）
+    DL->>Git: --close-only：寫 ## 關票 + close_ticket.sh + commit（resolved）
 ```
 
 **四個關鍵機制**：
@@ -352,7 +352,7 @@ close_ticket.sh   **也沒有角色檢查**，它只檢查票的狀態必須先�
 ```
 services.sh start            一次啟動本 repo 的背景服務（push_driver / trunk_verify / decider_loop / board / remote_chat）
 push_driver.py --watch       持續撿起 Owner: push、條件滿足的票（含擱淺未路由的票，最多重試至 Hits 上限）
-decider_loop.py --watch      自動重現突變關票（close_reproduced.py）或跑一次性 decider_turn.sh 處理待裁決事件
+decider_loop.py --watch      自動檢查審票證據關票（close_reproduced.py）或跑一次性 decider_turn.sh 處理待裁決事件
 SessionStart                 只印簡報，不自動花錢起棒（刻意的：開場看一眼不該消耗額度）
 ```
 

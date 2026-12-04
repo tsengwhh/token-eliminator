@@ -12,7 +12,7 @@
 
 - **Git 即狀態機，票即單一真相**：每張工作票就是 `.scratch/<feature>/issues/NN-<slug>.md`，前 3 行（`Status:` / `Owner:` / `Stage:`）驅動整條流水線。零資料庫、零外部 broker、零訊息佇列。
 - **無狀態一次性 PUSH 棒＋多模型混跑**：每個階段在獨立 `git worktree` 啟動全新 session，做完即 commit 交棒並退出。依各家額度與權重動態在 **Claude / Codex / Agy** 間派工，且審票棒預設跨模型互審。
-- **三權分立＋反向突變驗收（`mutate.sh`）**：實作、審查、關票永遠是**三個獨立的 context**。驗收不只看測試綠燈，必須把缺陷塞回程式碼確認測試真的變紅（殺掉突變），關票端再透過 `close_reproduced.py` 重現全部突變才放行。
+- **三權分立＋反向突變驗收（`mutate.sh`）**：實作、審查、關票永遠是**三個獨立的 context**。驗收不只看測試綠燈，必須把缺陷塞回程式碼確認測試真的變紅（殺掉突變），審票棒獨立重現並貼紅綠輸出，關票端透過 `close_reproduced.py` 檢查證據後放行（不重跑突變）。
 - **合併後驗證（Post-Merge Verification）＋自動 Bisect**：單棒只需通過覆蓋測試與相關測試即可經 `integrate.sh --post-merge` 快速落地；背景 `trunk_verify.sh --watch` 非同步跑全套 `make verify`，綠燈推進 `verified`，紅燈自動 `git bisect` 抓出 culprit。
   整合遇 `exit 11` 時會保留現場並列出衝突檔與 master commit 摘要；棒內自解與止損依 [整合規範](../../.protocol/docs/agents/integration.md)〈`exit 11` 衝突自解與止損〉。
 - **多層機械硬閘門（Hooks）**：不靠 prompt 文字自律。透過 `Stop` / `PreToolUse` hook 與靜態檢查強制擋下「未 commit 就離開」、「越權自行結案」、「管線吃掉 exit code」、「誤刪受保護檔案」與「缺前提查證的票」。
@@ -50,9 +50,9 @@ flowchart TD
     E -. "背景非同步全套驗證" .-> TV["trunk_verify.sh --watch<br/>綠燈推進 verified / 紅燈 bisect culprit"]
     TV -. "改動已進 verified" .-> K
 
-    I --> K["第三個 context：decider_loop / 裁決端<br/>close_reproduced.py 重現審票突變"]
-    K -- "突變全殺且已驗證" --> L["close_ticket.sh<br/>resolved / closed"]
-    K -- "重現失敗或發現落差" --> C
+    I --> K["第三個 context：decider_loop / 裁決端<br/>close_reproduced.py 檢查審票紅綠證據"]
+    K -- "證據齊備且已驗證" --> L["close_ticket.sh<br/>resolved / closed"]
+    K -- "證據缺項或發現落差" --> C
 
     style E fill:#fde2e4,stroke:#b5179e,color:#1f2328,stroke-width:2px
     style R fill:#e0e7ff,stroke:#4338ca,color:#1f2328,stroke-width:2px
@@ -80,7 +80,7 @@ flowchart LR
     subgraph Services["可選背景服務（services.sh start）"]
         PD["push_driver.py<br/>依額度、依賴與 Touches 模式自動派工"]
         TV["trunk_verify.sh<br/>合併後全套驗證與 bisect"]
-        DL["decider_loop.py<br/>重現突變自動關票與裁決"]
+        DL["decider_loop.py<br/>檢查審票證據自動關票與裁決"]
         BD["board.py / Web 看板<br/>狀態、成本與在飛進度"]
         TG["remote_chat.py<br/>Telegram 遠端對話與落地"]
     end
@@ -251,7 +251,7 @@ cd ~/session-workflow && git pull
 ./.protocol/tools/new_issue.sh <feature> <slug>                            # 原子配號並建立新票
 ./.protocol/tools/push_one.sh <票> implement|review --agent claude|codex|agy   # 手動派出一棒實作或獨立審查
 ./.protocol/tools/mutate.sh <檔案> <old> <new> -- <測試指令>               # 執行反向突變驗收（不碰 git）
-./.protocol/tools/close_reproduced.py <票>                                 # 在主樹重現審票突變並關票
+./.protocol/tools/close_reproduced.py <票>                                 # 在主樹檢查審票紅綠證據並關票（不重跑突變）
 ./.protocol/tools/close_ticket.sh <票>                                     # 唯一的關票工具（同步更新 QUEUE 與 archive）
 ./.protocol/tools/cost_report.py --days 7                                  # 近期各模型與票類成本報表
 ./.protocol/tools/report_upstream.sh <草稿檔>                              # 把協定問題開成上游 GitHub issue（對 agent 說「回報上游GITHUB」）

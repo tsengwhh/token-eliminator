@@ -24,7 +24,7 @@
 - `.protocol/docs/agents/cross-session-decisions.md`（裁決、收尾與分流協定）
 - `.protocol/tools/claim_ticket.sh`（改動主體以外的票前先認領）
 - `.protocol/tools/land.sh`（文件與票務改動序列化落地）
-- `.protocol/tools/close_reproduced.py`、`.protocol/tools/close_ticket.sh`（重現突變並關票）
+- `.protocol/tools/close_reproduced.py`、`.protocol/tools/close_ticket.sh`（檢查審票證據並關票，不重跑突變）
 - `.protocol/tools/check_queue.py`（核對票頭與 `QUEUE.md` 一致）
 
 ## 路由出口
