@@ -23,7 +23,7 @@ description: 派工——派 PUSH 棒（push_one.sh 的 exit 碼、併發與預�
 - `exit 5`：implement 票缺前提查證標題；標題格式與路由時的共用閘門見 [open-ticket](../open-ticket/SKILL.md) 步驟 3。
 - `exit 9`：明給的 `--agent` 與票頭 `Agent:` 不符；明說要覆寫用 `--override-agent`。
 - **driver 收到 exit 5／9**：把票交回 `needs-triage / decider`，保留 `Stage:`，票尾附「派工被拒」與原因並提交；其他非零 exit 照舊只印 log。手派只回傳拒絕碼，不會自動改票。裁決端讀拒絕原因後，依 `decide` 裁定補查證、修正標題或 Agent／明示覆寫，再路由；不要原樣重派。
-- `exit 10`：權重選擇沒有可用的 agent；stderr 列出排除理由，明說要指定用 `--agent claude|codex|agy`。
+- `exit 10`：當前階段沒有可用 agent 或政策拒派；保留票等待，stderr 列出理由。人工 `--agent` 只授權當前階段越池，仍受配置錯誤、停派與額度檢查。
 - `exit 2`：同一票同一階段已經有人在跑，或該階段角色契約不存在／不可讀。依 stderr 區分；缺契約時先修復協定投放或檔案可讀性，再派工，不略過檢查。契約由 core root 解析，`--dry-run` 也會檢查，失敗時不啟動 runner。
 - `exit 11`：driver 派出的首棒 implement，在拿到鎖後重讀 master 上的 `Owner:` 已不是 `push`（票被 `take_ticket.sh` 領走）；不跑 agent、不寫 started record。手派與續棒不檢查。
 - `exit 4`：這一票這一階段撞牆 `max_leg_hits` 次——要放它走，把票的 `Hits:` 改成 `0`，或明說加 `--override-hits`。
@@ -36,11 +36,11 @@ description: 派工——派 PUSH 棒（push_one.sh 的 exit 碼、併發與預�
 
 ## 派工參數
 
-- `--agent` 由使用者指定時照指定；手動 `push_one.sh` 沒給時讀票頭，票頭也空著時用 `agent_pick.py` 的預設 `implement` 選派；要先看會選到誰與理由，加 `--dry-run`。driver 的 `implement` 在票頭 `Agent:` 空著時先繼承同票上一棒，無紀錄才自動選派。
+- `--agent` 由使用者指定時照指定；手動 `push_one.sh` 沒給時讀票頭，票頭也空著時明傳當前 stage 給選派器；implement/review 用各自政策，close/triage 委派 decider 選派器；要先看會選到誰與理由，加 `--dry-run`。driver 的 `implement` 在票頭 `Agent:` 空著時先繼承仍在 implement 正權重池的同票上一棒，否則自動選派。
 - 自動選派按最近 20 棒的赤字與剩餘額度加權；階段權重、未知額度與設定格式見 [protocol-config.md](../../protocol-config.md) 的 `push_agent_weights`、`review_agent_weights`、`review_cross_agent`。預覽審核選派用 `./.protocol/tools/agent_pick.py --stage review --exclude <實作端 agent> --json`。
 - 票頭 `Agent:` 空著時，實作交棒 `review` 與 driver 接手斷鏈審核都重選，軟排除實作端；driver 取最近一次 `implement` 的 agent，沒有才取最近一棒。其他候選皆不合格時仍可選回實作端；`review_cross_agent=false` 時忽略排除。票頭指定優先，救援同一棒仍沿用原 agent。
-- 交棒審核重選失敗時沿用原 agent；換 agent 時自動清空 `MODEL`／`EFFORT`，由新 agent 的預設值接手。退回 `implement` 沿用原 agent。各家共用此規則，agy 也可審核。
-- 選到的 agent 停派中或額度低於 `decider_min_quota_percent` 時，driver 這一棒改派 `push_agent_weights` 裡下一個有額度的；agy 先依下列雙池備援規則判定可用性。票頭不改。手動 `push_one.sh --agent X` 照指定，不改派。
+- 交棒審核重選失敗時停止交棒、保留票等待；換 agent 時自動清空 `MODEL`／`EFFORT`，由新 agent 的預設值接手。退回 `implement` 的原 agent 仍須通過當前政策。人工越池與 `--override-agent` 不傳到下一階段。各家共用此規則，agy 也可審核。
+- 選到的 agent 停派中或額度低於 `decider_min_quota_percent` 時，driver 這一棒只在當前階段的正權重池內改派下一個有額度的；agy 先依下列雙池備援規則判定可用性。票頭固定 Agent 不合格時等待、不默換。手動 `push_one.sh --agent X` 照指定但仍檢查配置、pause、quota；CLI／票頭衝突需 `--override-agent`。driver／chain 透過 `PROTOCOL_PUSH_AGENT_SOURCE` 傳遞自動來源，其內部 `--agent` 沒有人工越池權限；啟動前重讀政策，不殺已啟動棒。
 - agy 的 Gemini 池不足（或缺池）、第三方池達額度門檻時，driver 對未指定票頭 `Model:` 的 implement 棒（含救援）自動附加備援 `--model`；自動選派的有效權重也改用第三方池剩餘量。設定、預設模型與停用方式見 [protocol-config.md](../../protocol-config.md) 的 `agy_fallback_model`；review 與裁決端不啟用備援。手派要使用第三方池時，明給 `--agent agy --model <備援模型>`，`push_one.sh` 不會自動切模型；實際撞額度停派仍共用 agy 停派狀態。
 - 未明給 `--model` 時，Claude 實作棒與審核棒可分別用 `.protocol.json` 的 `claude_implement_model`、`claude_review_model` 覆寫預設（字串，或按票頭 `Level:` 分派的物件）；票頭 `Model:`、設定鍵與 `Level:` 的優先順序、合法值及讀取失敗處理見 [protocol-config.md](../../protocol-config.md) 的這兩個鍵。`close`／`triage` 依原有預設；**Fable 不派任何一棒**。
 - 成本或牆鐘逼近上限就是票太大：下次切小，不要調高預算。

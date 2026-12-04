@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#: usage: ./.protocol/tools/agent_pick.py [--stage implement|review] [--exclude <agent>] [--json]
+#: usage: ./.protocol/tools/agent_pick.py [--stage implement|review|close|triage] [--exclude <agent>] [--launch] [--preferred <agent>] [--manual] [--json]
 #: role: cli, lib
 """Choose PUSH agents by recent weighted deficit and available quota."""
 from __future__ import annotations
@@ -176,14 +176,57 @@ def choose(*, stage='implement', exclude=(), records=None, quotas=None):
     return _choose_resolved(policy, exclude=exclude, records=records, quotas=quotas)
 
 
+def launch_choice(stage, preferred=None, *, manual=False, model=""):
+    """Re-read policy and admit one launch without transferring manual authority."""
+    import time
+    import board_model
+    import decider_select
+    role = stage if stage in ('implement', 'review') else 'decider'
+    policy = protocol_config.resolve_role_policies()[role]
+    if policy.error:
+        return None, [policy.error]
+    if preferred is not None:
+        if preferred not in PUSH_SUPPORTED:
+            return None, [f'不支援的 agent：{preferred}']
+        if not manual and preferred not in policy.candidates:
+            return None, [f'{preferred}：不在 {role} 正權重池，等待']
+        if any((board_model.read_paused_until(repo_root(), agent=name) or 0) > time.time()
+               for name in (None, preferred)):
+            return None, [f'{preferred}：停派中，等待']
+        if role == 'decider':
+            if not manual:
+                return decider_select.choose(preferred=preferred)
+            quota = decider_select._quota(preferred, [])
+        else:
+            quota = fetch_quotas((preferred,))[preferred]
+        minimum = protocol_config.configured('decider_min_quota_percent', protocol_config.DEFAULT_MIN_QUOTA_PERCENT)
+        reason = quota_reason(preferred, quota, minimum, unknown_allowed=(role == 'implement'))
+        if (preferred == 'agy' and stage == 'implement' and
+                model.startswith(('claude-', 'gpt-oss-')) and not isinstance(quota, Exception)):
+            remaining = agy_quota.pool_remaining(quota, '3p')
+            reason = None if remaining is not None and remaining >= minimum else '第三方池額度不足'
+        return (None, [f'{preferred}：{reason}']) if reason else (preferred, [])
+    if policy.wait_reason:
+        return None, [policy.wait_reason]
+    if role == 'decider':
+        return decider_select.choose()
+    return choose(stage=stage)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--stage', choices=('implement', 'review'), default='implement')
+    parser.add_argument('--stage', choices=('implement', 'review', 'close', 'triage'), default='implement')
     parser.add_argument('--exclude', action='append', default=[])
     parser.add_argument('--json', action='store_true')
+    parser.add_argument('--preferred')
+    parser.add_argument('--manual', action='store_true')
+    parser.add_argument('--launch', action='store_true')
+    parser.add_argument('--launch-model', default='')
     args = parser.parse_args()
-    policy = protocol_config.resolve_role_policies()[args.stage]
-    agent, reasons = _choose_resolved(policy, exclude=args.exclude)
+    policy = protocol_config.resolve_role_policies()[args.stage if args.stage in ('implement', 'review') else 'decider']
+    agent, reasons = (launch_choice(args.stage, args.preferred, manual=args.manual, model=args.launch_model)
+                      if args.launch or args.stage in ('close', 'triage')
+                      else _choose_resolved(policy, exclude=args.exclude))
     if args.json:
         print(json.dumps({'agent': agent, 'reasons': reasons, 'policy': asdict(policy)}, ensure_ascii=False))
     else:

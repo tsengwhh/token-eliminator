@@ -115,3 +115,7 @@ resolved/wontfix → closed
 | **PUSH stage** | `push_one.sh <票> <stage>` | `implement` / `review` / `close` / `triage` | **這根一次性 PUSH 棒要跑的工作流階段**（流程型角色） |
 | **Claude `subagent_type`** | 互動 session 派原生 subagent（`.protocol/.claude/agents/*.md`） | `scout` / `chore` / `build-to-spec` | **省錢降階的能力型 subagent** |
 | **CLI `--agent`** | `push_one.sh`／票頭 `Agent:` | `claude` / `codex` / `agy` | **哪一家 CLI vendor 來跑這一棒** |
+
+## 角色權重與 PUSH
+
+implement（實作）、review（審核）、decider（裁決）是三個角色；PUSH 是一次性派工機制。`implement_agent_weights` 是實作正式鍵，`push_agent_weights` 只是相容別名。權重是角色內相對分配，0 停用自動候選，全 0 暫停自動派工；不代表保留額度的硬上限。缺省、沿用、順序與人工當次例外的完整語意見 [角色候選與權重](protocol-config.md#啟動前確認角色候選與權重)。

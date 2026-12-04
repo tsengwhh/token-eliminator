@@ -62,11 +62,63 @@
 | `queue_stall_cooldown_seconds` | `push_driver.py` | `push_driver` 全域 queue 停滯通知的冷卻秒數，避免連續洗版（`issues/609`） | `3600` |
 | `touches_mode` | `push_driver.py`、`push_one.sh` | `Touches:` 重疊派工模式；合法值為 `"soft"`（優先錯開不重疊票，有空槽時每條重疊路徑在飛＋本輪已選合計最多 2 棒）或 `"strict"`（任一重疊即擋，最多 1 棒）；非法值退回預設。`After:` 與空 `Touches:` 在兩種模式皆維持硬擋 | `"soft"` |
 
+## 啟動前確認角色候選與權重
+
 三組角色權重由 `protocol_config.resolve_role_policies()` 從同一份設定快照解析。缺省實作使用 Codex8/Claude2（可能用到 Claude）；review 缺省／空物件沿用實作；decider 缺省／空物件使用 `decider_agents` 順序，順序候選不等於權重分配。實作新舊鍵的空物件屬非法值，不能冒充缺省。
 
 `{"codex":0,"claude":0,"agy":8}` 保留三欄且只允許該角色自動選 AGY，AGY 不可用就等待。三欄全 0 是合法的「角色已停用自動派工」，將所需欄位改回正整數即可恢復。負數、浮點數、布林值、未知 agent、非物件與 null 均拒絕該角色；不會偷偷退回預設。review 沿用非法實作政策時也拒絕，獨立合法角色不受影響。整份 JSON 損壞或不可讀則所有角色政策拒絕派工；修好後下次解析自動恢復。其他一般設定維持既有相容讀法。
 
 權重是相對分配，不是額度保留上限；啟動服務前應確認角色候選及來源。`agent_pick.py --json` 的 `policy` 欄包含角色、來源、原權重、正權重候選、錯誤或等待原因；選派前先排除 0，review 軟排除不會擴大候選池。implement 保留未知 quota 與 AGY 第三方池備援，review 不套用這兩項備援。
+
+安裝／更新與 `--dry-run` 都只讀顯示這三組政策，不查 quota、不啟動模型或服務、不改既有設定。骨架刻意不填角色權重，保留上述缺省；缺省是資訊，請依額度用途決定是否明設。
+
+以下完整範例適用於「實作只用 AGY、審核只用 Codex、裁決只用 AGY」的情境，不是通用最佳比例。每組保留三欄，0 不會成為備援：
+
+```json
+{
+  "implement_agent_weights": {"codex": 0, "claude": 0, "agy": 8},
+  "review_agent_weights": {"codex": 10, "claude": 0, "agy": 0},
+  "decider_agent_weights": {"codex": 0, "claude": 0, "agy": 8}
+}
+```
+
+舊鍵遷移前（只存在舊鍵時照舊運作，更新不代改）：
+
+```json
+{"push_agent_weights": {"codex": 2, "claude": 0, "agy": 8}}
+```
+
+遷移後，數值保持相同；備份原檔後把鍵名改為 implement：
+
+```json
+{"implement_agent_weights": {"codex": 2, "claude": 0, "agy": 8}}
+```
+
+新舊同值可並存，來源列出兩鍵；新舊異值會拒絕 implement 與沿用它的 review。修法是移除舊鍵或統一兩鍵；不要靠人工 `--agent` 繞過錯誤。上面的遷移後範例就是移除舊鍵的修法。
+
+暫停三角色自動派工（合法等待，與非法設定拒派不同）：
+
+```json
+{
+  "implement_agent_weights": {"codex": 0, "claude": 0, "agy": 0},
+  "review_agent_weights": {"codex": 0, "claude": 0, "agy": 0},
+  "decider_agent_weights": {"codex": 0, "claude": 0, "agy": 0}
+}
+```
+
+恢復時把要使用的欄位改回正整數，例如三角色都只恢復 Codex：
+
+```json
+{
+  "implement_agent_weights": {"codex": 1, "claude": 0, "agy": 0},
+  "review_agent_weights": {"codex": 1, "claude": 0, "agy": 0},
+  "decider_agent_weights": {"codex": 1, "claude": 0, "agy": 0}
+}
+```
+
+票頭 `Agent:` 與 `DECIDER_LOOP_AGENT` 是池內固定偏好，0／移出池時等待。只有使用者當次手動 CLI `--agent` 可越過角色候選（含全 0），仍須通過配置、quota 與 pause 檢查；與票頭衝突仍需 `--override-agent`。人工例外只授權當階段，driver／chain 內部的 `--agent` 不取得此權限。每次啟動前重讀設定，下一次啟動生效；不追溯中止已啟動的棒，也不必重啟服務。
+
+## 其他派工設定說明
 
 `touches_mode` 同時控制 `push_driver.py` 的候選選擇與啟動器 `push_one.sh` 的首棒檢查：`soft` 模式放行第 2 棒重疊、第 3 棒起回傳 exit 6；`strict` 模式任一重疊即回傳 exit 6（明示 `--override-touches` 可覆寫）。看板的重疊提示也不代表 soft 模式下必定不能選派。
 

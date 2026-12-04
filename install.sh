@@ -526,5 +526,24 @@ else
     printf '  · 目標端設定讀不到，略過 worktree_links 檢查。\n'
 fi
 
+PROTOCOL_REPO_ROOT="$TARGET" PYTHONDONTWRITEBYTECODE=1 python3 - "$BOOTSTRAP_CONFIG" <<'PYROLES'
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(sys.argv[1]).parent))
+from protocol_config import resolve_role_policies
+
+print('\n啟動前確認角色候選與權重（只讀設定，未查額度）：')
+for role, policy in resolve_role_policies().items():
+    mode = '權重' if policy.mode == 'weighted' else '順序'
+    candidates = ','.join(policy.candidates) or '無'
+    weights = ','.join(f'{agent}={weight}' for agent, weight in policy.weights.items()) or '無'
+    disabled = ','.join(agent for agent, weight in policy.weights.items() if weight == 0) or '無'
+    print(f'  {role}：來源={policy.source}；{mode}；候選={candidates}；權重={weights}；停用={disabled}')
+    if policy.error or policy.wait_reason:
+        print('    ' + (policy.error or policy.wait_reason))
+print('缺省可能使用 Claude；如需保留額度，請在啟動服務前明設角色權重。權重不是硬配額。')
+print('設定與修法：.protocol/docs/agents/protocol-config.md#啟動前確認角色候選與權重')
+PYROLES
+
 printf '\n然後在目標端跑一次，三個都要 exit 0：\n'
 printf '   ./.protocol/tools/board.py && python3 .protocol/tools/check_queue.py && ./.protocol/tools/roster.py\n'

@@ -174,36 +174,15 @@ ticket_agent() {  # the header's `Agent:` as the next invocation will read it
     "$PY" "$PROTOCOL_CORE_ROOT/tools/lib/ticket_header.py" get Agent < "$REPO/$TICKET"
 }
 TICKET_AGENT="$(ticket_agent)"
-AGENT_REASON='明給 --agent'
-if [ "$AGENT_GIVEN" -eq 0 ]; then
-    if [ -n "$TICKET_AGENT" ]; then
-        AGENT="$TICKET_AGENT"
-        AGENT_REASON='票頭 Agent:'
-    else
-        PICK_JSON="$("$PY" "$PROTOCOL_CORE_ROOT/tools/agent_pick.py" --json)"
-        PICK_STATUS=$?
-        if [ "$PICK_STATUS" -ne 0 ]; then
-            "$PY" -c 'import json, sys; [print(reason, file=sys.stderr) for reason in json.loads(sys.argv[1])["reasons"]]' "$PICK_JSON"
-            printf '沒有可用的 agent；明說要指定：--agent claude|codex（退出碼 10）\n' >&2
-            exit 10
-        fi
-        AGENT="$("$PY" -c 'import json, sys; print(json.loads(sys.argv[1])["agent"])' "$PICK_JSON")"
-        AGENT_REASON="push_agent_weights（agent_pick.py 依權重、最近紀錄與額度選擇）：$PICK_JSON"
-    fi
-elif [ -n "$TICKET_AGENT" ] && [ "$AGENT" != "$TICKET_AGENT" ] && [ "$OVERRIDE_AGENT" -eq 0 ]; then
-    printf 'refused: --agent %s 與票頭 Agent: %s 不符；明說要覆寫：--override-agent（退出碼 9）\n' "$AGENT" "$TICKET_AGENT" >&2
-    exit 9
-fi
-
-case "$AGENT" in
-    claude|codex|agy) ;;
-    *) die "agent 只能是 claude、codex 或 agy，收到：$AGENT" ;;
-esac
-
 case "$STAGE" in
     implement|review|close|triage) ;;
     *) die "階段只能是 implement、review、close 或 triage，收到：$STAGE" ;;
 esac
+case "$AGENT" in
+    claude|codex|agy) ;;
+    *) die "agent 只能是 claude、codex 或 agy，收到：$AGENT" ;;
+esac
+source "$PROTOCOL_CORE_ROOT/tools/lib/push_launch_policy.sh"
 
 if [ "$STAGE" = 'implement' ] && ! "$PY" "$PROTOCOL_CORE_ROOT/tools/premise_gate.py" "$REPO/$TICKET" 2>/dev/null; then
     if [ "$PREMISE_UNCHECKED_GIVEN" -eq 1 ]; then
@@ -790,6 +769,11 @@ case "$AGENT" in
     *)      AGENT_WALL_CLOCK_SECONDS="$WALL_CLOCK_TIMEOUT_SECONDS" ;;
 esac
 
+if ! "$PY" "$PROTOCOL_CORE_ROOT/tools/agent_pick.py" "${POLICY_ARGS[@]}" >/dev/null; then
+    printf '[push] 啟動前政策已變更或 agent 不可用，保留票等待（退出碼 10）。\n' >&2
+    exit 10
+fi
+
 RUNNER_ARGS=(
     run
     --agent "$AGENT"
@@ -1134,15 +1118,23 @@ fi
 check_after || exit "$RC"
 
 printf '[push] 交棒：%s → 第 %s 棒\n' "$NEXT_STAGE" "$(( CHAIN_LEG + 1 ))" >&2
-NEXT_AGENT="$AGENT"
+NEXT_AGENT=''
+NEXT_AGENT_SOURCE=auto
 NEXT_TICKET_AGENT="$(ticket_agent)"
-if [ -n "$NEXT_TICKET_AGENT" ] && [ "$OVERRIDE_AGENT" -eq 0 ]; then
+if [ -n "$NEXT_TICKET_AGENT" ]; then
     NEXT_AGENT="$NEXT_TICKET_AGENT"
+    NEXT_AGENT_SOURCE=header
 elif [ "$NEXT_STAGE" = 'review' ] && [ -z "$NEXT_TICKET_AGENT" ]; then
     if NEXT_PICK_JSON="$("$PY" "$PROTOCOL_CORE_ROOT/tools/agent_pick.py" --stage review --exclude "$AGENT" --json 2>/dev/null)"; then
         PICKED_AGENT="$("$PY" -c 'import json, sys; print(json.loads(sys.argv[1]).get("agent") or "")' "$NEXT_PICK_JSON" 2>/dev/null || true)"
-        [ -n "$PICKED_AGENT" ] && NEXT_AGENT="$PICKED_AGENT"
+        NEXT_AGENT="$PICKED_AGENT"
     fi
+    if [ -z "$NEXT_AGENT" ]; then
+        printf '[push] review 沒有可用的 agent，停止交棒、保留票等待。\n' >&2
+        exit "$RC"
+    fi
+else
+    NEXT_AGENT="$AGENT"
 fi
 if [ "$NEXT_STAGE" = 'implement' ]; then
     FAILING="$("$PY" "$PROTOCOL_CORE_ROOT/tools/push_driver.py" --fast-fail-agent "$TICKET" 2>/dev/null || true)"
@@ -1161,8 +1153,8 @@ if [ "$NEXT_AGENT" != "$AGENT" ]; then
     EFFORT=''
 fi
 AGENT_OVERRIDE_ARGS=()
-[ "$OVERRIDE_AGENT" -eq 1 ] && AGENT_OVERRIDE_ARGS=(--override-agent)
-exec env "CLAUDE_PUSH_CHAIN_LEG=$(( CHAIN_LEG + 1 ))" \
+: # Manual override authority ends with the current stage.
+exec env "PROTOCOL_PUSH_AGENT_SOURCE=$NEXT_AGENT_SOURCE" "CLAUDE_PUSH_CHAIN_LEG=$(( CHAIN_LEG + 1 ))" \
     bash "$0" "$TICKET" "$NEXT_STAGE" --agent "$NEXT_AGENT" "${AGENT_OVERRIDE_ARGS[@]}" --budget "$BUDGET" ${MODEL:+--model "$MODEL"} ${EFFORT:+--effort "$EFFORT"}
 }
 
