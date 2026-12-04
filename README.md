@@ -259,6 +259,8 @@ cd ~/session-workflow && git pull
 
 PUSH 四階段先讀 `.protocol/docs/agents/roles/<stage>.md`，派工與缺契約時的處理見 [dispatch](docs/agents/skills/dispatch/SKILL.md)。PUSH `close` 在 linked worktree 的重現與落地依 [close 角色契約](docs/agents/roles/close.md)；各用法見 [工具索引](docs/agents/tools.md)，關票判準見 [close-ticket](docs/agents/skills/close-ticket/SKILL.md)。
 
+手動首派與自動交棒都按當前階段的角色政策檢查；票頭固定 `Agent:` 不合格時等待。人工 `--agent` 越池例外只限當階段，仍檢查配置、停派與額度。角色權重與恢復方式見 [設定說明](docs/agents/protocol-config.md#啟動前確認角色候選與權重)，首派、備援與交棒操作見 [dispatch](docs/agents/skills/dispatch/SKILL.md#派工參數)。
+
 ### 進階文件索引
 
 > 以下連結指向本發佈 repo 內的實體文件；安裝到你的專案後，對應檔案位於 `.protocol/docs/agents/`。

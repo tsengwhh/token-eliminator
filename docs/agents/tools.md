@@ -124,13 +124,13 @@
 - `Owner: push`，有宣告 `Touches:`；重疊候選依 [protocol-config.md](protocol-config.md) 的 `touches_mode` 篩選，啟動器限制亦見該處
 - ready 票沿用看板的 `Priority:` 排序與 `After:` 阻擋
 - trunk 紅時只派有 `Red:` 的票
-- agent 的票頭優先、實作繼承與審核重選規則見 [dispatch skill](skills/dispatch/SKILL.md#派工參數)；不可用時改派並傳 `--override-agent`
+- agent 的票頭優先、實作繼承與審核重選規則見 [dispatch skill](skills/dispatch/SKILL.md#派工參數)；固定票頭不可用時等待，自動備援限當前角色池
 
 ## 一次性的實作端 session（PUSH）
 
 | 想做的事 | 工具 |
 |---|---|
-| 依最近 20 棒的赤字與剩餘額度加權選 PUSH agent；預覽審核時指定階段與軟排除對象 | `agent_pick.py [--stage implement\|review] [--exclude <agent>] [--json]` |
+| 依角色政策選派；close／triage 委派裁決選派器，`--launch` 重讀入場政策，`--manual` 僅供當次人工例外（見 [dispatch](skills/dispatch/SKILL.md)） | `agent_pick.py [--stage implement\|review\|close\|triage] [--exclude <agent>] [--launch] [--preferred <agent>] [--manual] [--json]` |
 | 依設定的順序和剩餘額度挑出裁決端，並列出每個被排除的理由 | `decider_select.py` |
 | 無互動裁決端時自動關掉 D0 交回（`close_reproduced.py`）；關不掉、trunk 紅（`red-`）、累積 flake（`flake-`）、`needs-info` 重查或定期健康檢核（`audit-`）時起裁決 turn | `decider_loop.py --once`／`--watch [--interval N] [--for SECONDS]` |
 | Telegram 訊息的唯一消費者：在固定的 `.worktrees/remote-chat` 跑 turn，改動經 `land.sh` 落地；不看裁決租約（`issues/485`） | `remote_chat.py --once`／`--watch [--interval N] [--for SECONDS]` |
