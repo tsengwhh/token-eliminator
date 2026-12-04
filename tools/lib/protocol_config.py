@@ -15,6 +15,7 @@ for _tool_slot in (_tools_dir, _tools_dir / "lib", _tools_dir / "internal"):
 
 
 import json
+from dataclasses import dataclass
 import re
 import sys
 from pathlib import Path
@@ -40,7 +41,7 @@ _cache_key: tuple[Path, int, int] | tuple[Path, None] | None = None
 _error: str | None = None
 
 
-def _document() -> dict[str, Any]:
+def _document(*, refresh: bool = False) -> dict[str, Any]:
     global _cache, _cache_doc, _cache_key, _error
     if _cache is not None and _cache is not _cache_doc:
         return _cache
@@ -51,7 +52,7 @@ def _document() -> dict[str, Any]:
         key: tuple[Path, int, int] | tuple[Path, None] = (path, None)
     else:
         key = (path, st.st_mtime_ns, st.st_size)
-    if _cache is not None and _cache_key == key:
+    if not refresh and _cache is not None and _cache_key == key:
         return _cache
     if key == (path, None):
         _cache = {}
@@ -92,6 +93,88 @@ def _valid_agent_weights(value: Any) -> bool:
         k in ('claude', 'codex', 'agy') and type(v) is int and v > 0
         for k, v in value.items()
     )
+
+
+ROLE_WEIGHT_KEYS = ('implement_agent_weights', 'push_agent_weights',
+                    'review_agent_weights', 'decider_agent_weights')
+DEFAULT_IMPLEMENT_WEIGHTS = {'codex': 8, 'claude': 2}
+DEFAULT_DECIDER_AGENTS = ('codex', 'claude')
+ROLE_AGENTS = ('codex', 'claude', 'agy')
+
+
+@dataclass(frozen=True)
+class RolePolicy:
+    """Resolved role, source, mode, original weights and positive candidates.
+    error rejects dispatch; wait_reason describes a valid disabled pool.
+    """
+
+    role: str
+    source: str
+    mode: str
+    weights: dict[str, int]
+    candidates: tuple[str, ...]
+    error: str | None = None
+    wait_reason: str | None = None
+
+
+def _policy_error(role: str, source: str, detail: str) -> RolePolicy:
+    return RolePolicy(role, source, 'weighted', {}, (), error=(
+        f'{role}: {source}: {detail}；拒絕派工。請修正 .protocol.json 的問題鍵／值；'
+        '參閱 .protocol/docs/agents/protocol-config.md'))
+
+
+def _weighted_policy(role: str, source: str, value: Any) -> RolePolicy:
+    if (not isinstance(value, dict) or not value or any(
+            agent not in ROLE_AGENTS or type(weight) is not int or weight < 0
+            for agent, weight in value.items())):
+        return _policy_error(role, source, f'權重須為非空物件、已知 agent 與非負整數，收到 {value!r}')
+    weights = dict(value)
+    candidates = tuple(agent for agent, weight in weights.items() if weight > 0)
+    return RolePolicy(role, source, 'weighted', weights, candidates,
+                      wait_reason=(None if candidates else
+                                   f'{role}: {source}: 角色已停用自動派工（全 0）；'
+                                   '請將所需 agent 權重改回正整數；'
+                                   '參閱 .protocol/docs/agents/protocol-config.md'))
+
+
+def resolve_role_policies() -> dict[str, RolePolicy]:
+    """Resolve all roles from one fresh document, without quota or fallback.
+    Document errors reject all roles; role errors affect only inheriting roles.
+    """
+    try:
+        document = _document(refresh=True)
+    except (ConfigError, OSError, UnicodeError) as exc:
+        return {role: _policy_error(role, CONFIG_NAME, str(exc))
+                for role in ('implement', 'review', 'decider')}
+    new, old, review_key, decider_key = ROLE_WEIGHT_KEYS
+    supplied = [key for key in (new, old) if key in document]
+    source = ' + '.join(supplied) or 'default'
+    implement = _weighted_policy('implement', source, DEFAULT_IMPLEMENT_WEIGHTS)
+    for key in supplied:
+        implement = _weighted_policy('implement', source, document[key])
+        if implement.error:
+            break
+    if not implement.error and len(supplied) == 2 and document[new] != document[old]:
+        implement = _policy_error('implement', source,
+                                  f'別名衝突：{document[new]!r} != {document[old]!r}；請統一或移除舊鍵')
+    if review_key not in document or document[review_key] == {}:
+        review = RolePolicy('review', review_key + ' -> ' + implement.source,
+                            implement.mode, dict(implement.weights), implement.candidates,
+                            implement.error.replace('implement:', 'review:', 1) if implement.error else None,
+                            implement.wait_reason.replace('implement:', 'review:', 1) if implement.wait_reason else None)
+    else:
+        review = _weighted_policy('review', review_key, document[review_key])
+    if decider_key not in document or document[decider_key] == {}:
+        order = document.get('decider_agents', list(DEFAULT_DECIDER_AGENTS))
+        if not isinstance(order, list) or not order or any(
+                not isinstance(agent, str) or agent not in ROLE_AGENTS for agent in order):
+            decider = _policy_error('decider', 'decider_agents', f'候選順序非法：{order!r}')
+        else:
+            decider = RolePolicy('decider', 'decider_agents' if 'decider_agents' in document else 'default',
+                                 'ordered', {}, tuple(dict.fromkeys(order)))
+    else:
+        decider = _weighted_policy('decider', decider_key, document[decider_key])
+    return {'implement': implement, 'review': review, 'decider': decider}
 
 
 def configured(key: str, default: Any) -> Any:

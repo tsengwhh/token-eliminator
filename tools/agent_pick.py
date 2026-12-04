@@ -16,6 +16,7 @@ for _tool_slot in (_tools_dir, _tools_dir / "lib", _tools_dir / "internal"):
 
 import argparse
 from collections import Counter
+from dataclasses import asdict
 from datetime import datetime
 import json
 from pathlib import Path
@@ -72,6 +73,8 @@ def pick(records, quotas, weights, *,
     eligible = {}
     effective_quotas = dict(quotas)
     for agent, weight in weights.items():
+        if weight <= 0:
+            continue
         reason = quota_reason(agent, quotas[agent], min_quota, unknown_allowed=unknown_allowed)
         if agent == 'agy' and agy_fallback_model_name and not isinstance(quotas[agent], Exception):
             if agy_fallback_model(quotas[agent], min_quota=min_quota,
@@ -148,24 +151,29 @@ def fetch_quotas(agents) -> dict:
     return quotas
 
 
-def choose(*, stage='implement', exclude=(), records=None, quotas=None):
-    import protocol_config
-    push_weights = protocol_config.configured('push_agent_weights', {'codex': 8, 'claude': 2})
-    if stage == 'review':
-        review_weights = protocol_config.configured('review_agent_weights', {})
-        weights = review_weights or push_weights
-        if not protocol_config.configured('review_cross_agent', True):
-            exclude = ()
-    else:
-        weights = push_weights
+def _choose_resolved(policy, *, exclude=(), records=None, quotas=None):
+    if policy.error or policy.wait_reason:
+        return None, [policy.error or policy.wait_reason]
+    stage = policy.role
+    weights = {agent: policy.weights[agent] for agent in policy.candidates}
+    if stage == 'review' and not protocol_config.configured('review_cross_agent', True):
+        exclude = ()
     if quotas is None or any(agent not in quotas for agent in weights):
         quotas = fetch_quotas(weights)
     hist = history() if records is None else list(records)
     return pick(hist, quotas, weights,
                 min_quota=protocol_config.configured('decider_min_quota_percent', protocol_config.DEFAULT_MIN_QUOTA_PERCENT),
-                exclude=exclude,
+                exclude=exclude, unknown_allowed=(stage == 'implement'),
                 agy_fallback_model_name=(protocol_config.configured(
                     'agy_fallback_model', 'claude-sonnet-5-5-medium') if stage == 'implement' else ''))
+
+
+def choose(*, stage='implement', exclude=(), records=None, quotas=None):
+    """Return the compatible (agent, reasons) pair using strict role policy."""
+    if stage not in ('implement', 'review'):
+        raise ValueError(f'Unsupported PUSH selection stage: {stage}')
+    policy = protocol_config.resolve_role_policies()[stage]
+    return _choose_resolved(policy, exclude=exclude, records=records, quotas=quotas)
 
 
 def main():
@@ -174,10 +182,12 @@ def main():
     parser.add_argument('--exclude', action='append', default=[])
     parser.add_argument('--json', action='store_true')
     args = parser.parse_args()
-    agent, reasons = choose(stage=args.stage, exclude=args.exclude)
+    policy = protocol_config.resolve_role_policies()[args.stage]
+    agent, reasons = _choose_resolved(policy, exclude=args.exclude)
     if args.json:
-        print(json.dumps({'agent': agent, 'reasons': reasons}, ensure_ascii=False))
+        print(json.dumps({'agent': agent, 'reasons': reasons, 'policy': asdict(policy)}, ensure_ascii=False))
     else:
+        print(f'{policy.role} 政策來源：{policy.source}；候選：{list(policy.candidates)}')
         for reason in reasons:
             print(reason)
         print(f'選擇實作端：{agent}' if agent else '沒有可用的 agent')

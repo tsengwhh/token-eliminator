@@ -28,16 +28,17 @@
 
 | 鍵 | 誰讀它 | 意思 | 本 repo 的預設 |
 |---|---|---|---|
-| `push_agent_weights` | `agent_pick.py` | PUSH 預設 agent 權重；支援 claude、codex、agy，值為正整數；無效設定整份退回預設。票頭指定優先，driver 的 implement 先繼承同票上一棒，否則按最近 20 棒的赤字 × 剩餘額度加權選；額度未知仍可派 | `{"codex": 8, "claude": 2}` |
+| `implement_agent_weights` | `protocol_config.py`、`agent_pick.py` | 實作角色權重；已知 agent（codex、claude、agy）的非負整數，0 停用；明給非法值拒絕派工。與舊鍵同值可接受、異值拒絕 | `{"codex": 8, "claude": 2}` |
+| `push_agent_weights` | `protocol_config.py`、`agent_pick.py` | `implement_agent_weights` 的相容別名；只有舊鍵時沿用其值，新舊異值拒絕實作及沿用它的 review 派工 | `{"codex": 8, "claude": 2}` |
 | `claude_implement_model` | `push_one.sh` | Claude 實作棒的預設模型覆寫；接受字串，或按票頭 `Level:` 分派的物件（如 `{"L1": "sonnet", "L2": "opus", "default": "sonnet"}`；`Level` 不分大小寫，未命中走 `default`，再沒有就走原有預設）。值為 `sonnet`／`opus`／`haiku`／`fable` 或 `claude-*`。優先順序：`--model` → 票頭 `Model:` → 此鍵 → 原有預設；不影響其他階段或 agent。非法值、物件內非字串值或讀取失敗會拒絕派工 | 留空／未設走原預設：`L0/L1` 為 `claude-haiku-5-5`，其餘 `sonnet` |
 | `claude_review_model` | `push_one.sh` | Claude 審核棒（只有 `review` 階段）的預設模型覆寫；接受字串或按票頭 `Level:` 分派的物件（格式同 `claude_implement_model`）。優先順序：`--model` → 此鍵 → 預設 `opus`；票頭 `Model:` 不影響審核棒（`issues/236`），不影響 `close`／`triage` 或其他 agent。非法值、物件內非字串值或讀取失敗會拒絕派工 | 留空／未設走原預設 `opus` |
 | `level_modules` | `ticket_level.py` | `Touches:` 路徑如何歸到模組與語言（唯讀等級估算，`issues/682`）：物件，鍵是路徑前綴或 glob，值 `{"module": "名稱", "lang": "語言"}`；沒命中的路徑用預設切法（程式路徑前兩段，依副檔名分語言） | `{}` <!-- default: {} --> |
 | `level_thresholds` | `ticket_level.py` | 唯讀等級估算的門檻覆寫：物件，只寫要改的鍵（`l4_mod`、`l4_lang`、`l4_acceptance`、`l4_mutations`、`l3_mod`、`l3_acceptance`、`l3_mutations`、`l1_files`、`l1_acceptance`、`l1_mutations`）。估算只印警告，不阻擋派工 | `{}`（空物件＝全用 `ticket_level.py` 的 `DEFAULT_THRESHOLDS`）<!-- default: {} --> |
 | `agy_fallback_model` | `agent_pick.py`、`push_driver.py` | agy Gemini 額度不足時 implement 棒使用的第三方池模型；空字串關閉。review、裁決端與票頭指定 Model 的棒不啟用。 | `"claude-sonnet-5-5-medium"` |
-| `review_agent_weights` | `agent_pick.py` | `review` 階段專用的 agent 權重（格式與驗證同 `push_agent_weights`）；空物件 `{}` 代表沿用 `push_agent_weights` | `{}` |
+| `review_agent_weights` | `agent_pick.py` | `review` 階段專用權重（非負整數）；缺省或空物件 `{}` 沿用有效 implement 政策，非空物件不回退 implement 池 | `{}` |
 | `review_cross_agent` | `agent_pick.py` | 布林值。`review` 選派時是否軟排除實作端 agent（其他家皆不可用時仍會退回實作端，不因此卡票） | `true` |
 | `audit_interval_days` | `decider_loop.py` | 定期協定健康檢核間隔（整數天數）；`<= 0` 停用，trunk 綠且收件匣空時排一般車道回合，報告存於 `.scratch/session-workflow/audits/` | `7` |
-| `decider_agent_weights` | `decider_select.py` | 裁決端 agent 權重，格式與驗證同 `push_agent_weights`；依最近 20 次 decider-turn 的赤字 × 剩餘額度選派，額度未知者排除；未設定或空物件沿用 `decider_agents` 順序 | `{}` |
+| `decider_agent_weights` | `decider_select.py` | 裁決端 agent 權重，格式與驗證同 `implement_agent_weights`；依最近 20 次 decider-turn 的赤字 × 剩餘額度選派，額度未知者排除；未設定或空物件沿用 `decider_agents` 順序 | `{}` |
 | `decider_agents` | `decider_select.py` | 裁決端的候選順序（支援 codex、claude、agy）。查不到額度的會被排除；找到第一個符合條件的就不再往下查 | `["codex", "claude"]` |
 | `decider_min_quota_percent` | `decider_select.py`、`agent_pick.py`、`push_driver.py` | 裁決端與 PUSH agent 的 5h 與週額度，剩餘百分比至少要有多少 | `1` |
 | `protected_paths` | `kill_guard.py` | 在 Bash 層絕對不能被寫入或移除的檔名。**比對的是 basename，不是路徑**：`["saves"]` 擋得住 `rm -rf saves`，**卻擋不住 `rm -f saves/world.dat`**。想保護某個目錄底下的個別檔案，這個鍵做不到 | `["app.db"]` |
@@ -60,6 +61,12 @@
 | `queue_stall_seconds` | `push_driver.py` | 整條 queue 有 `ready-for-agent`（`Owner: push`）待派票且無在飛棒時，連續零進展超過幾秒後透過 `notify.sh` 主動告警（`issues/609`）；設 `<= 0` 停用 | `1800` |
 | `queue_stall_cooldown_seconds` | `push_driver.py` | `push_driver` 全域 queue 停滯通知的冷卻秒數，避免連續洗版（`issues/609`） | `3600` |
 | `touches_mode` | `push_driver.py`、`push_one.sh` | `Touches:` 重疊派工模式；合法值為 `"soft"`（優先錯開不重疊票，有空槽時每條重疊路徑在飛＋本輪已選合計最多 2 棒）或 `"strict"`（任一重疊即擋，最多 1 棒）；非法值退回預設。`After:` 與空 `Touches:` 在兩種模式皆維持硬擋 | `"soft"` |
+
+三組角色權重由 `protocol_config.resolve_role_policies()` 從同一份設定快照解析。缺省實作使用 Codex8/Claude2（可能用到 Claude）；review 缺省／空物件沿用實作；decider 缺省／空物件使用 `decider_agents` 順序，順序候選不等於權重分配。實作新舊鍵的空物件屬非法值，不能冒充缺省。
+
+`{"codex":0,"claude":0,"agy":8}` 保留三欄且只允許該角色自動選 AGY，AGY 不可用就等待。三欄全 0 是合法的「角色已停用自動派工」，將所需欄位改回正整數即可恢復。負數、浮點數、布林值、未知 agent、非物件與 null 均拒絕該角色；不會偷偷退回預設。review 沿用非法實作政策時也拒絕，獨立合法角色不受影響。整份 JSON 損壞或不可讀則所有角色政策拒絕派工；修好後下次解析自動恢復。其他一般設定維持既有相容讀法。
+
+權重是相對分配，不是額度保留上限；啟動服務前應確認角色候選及來源。`agent_pick.py --json` 的 `policy` 欄包含角色、來源、原權重、正權重候選、錯誤或等待原因；選派前先排除 0，review 軟排除不會擴大候選池。implement 保留未知 quota 與 AGY 第三方池備援，review 不套用這兩項備援。
 
 `touches_mode` 同時控制 `push_driver.py` 的候選選擇與啟動器 `push_one.sh` 的首棒檢查：`soft` 模式放行第 2 棒重疊、第 3 棒起回傳 exit 6；`strict` 模式任一重疊即回傳 exit 6（明示 `--override-touches` 可覆寫）。看板的重疊提示也不代表 soft 模式下必定不能選派。
 
