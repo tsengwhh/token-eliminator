@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 CLAUDE_HOME = Path.home() / '.claude'
+_PROC_ROOT = Path('/proc')
 
 
 def _transcripts() -> dict[str, Path]:
@@ -33,6 +34,32 @@ def _custom_title(path: Path) -> str | None:
     return title
 
 
+def _is_claude_leader(pid: int) -> bool:
+    """Only a verified thread-group leader running a known Claude entrypoint is alive."""
+    directory = _PROC_ROOT / str(pid)
+    try:
+        identity = {}
+        for line in (directory / 'status').read_text(encoding='utf-8').splitlines():
+            key, separator, value = line.partition(':')
+            if key in ('Pid', 'Tgid'):
+                if not separator or key in identity:
+                    return False
+                identity[key] = int(value.strip())
+        if identity.get('Pid') != pid or identity.get('Tgid') != pid:
+            return False
+        raw = (directory / 'cmdline').read_bytes()
+        if not raw.endswith(b'\0'):
+            return False
+        argv = raw[:-1].decode('utf-8').split('\0')
+        executable = os.path.basename(argv[0])
+        return executable == 'claude' or (
+            executable in ('node', 'nodejs') and len(argv) > 1
+            and argv[1].endswith('/@anthropic-ai/claude-code/cli.js')
+        )
+    except (OSError, ValueError):
+        return False
+
+
 def sessions() -> list[dict]:
     transcripts = _transcripts()
     out = []
@@ -41,6 +68,17 @@ def sessions() -> list[dict]:
             entry = json.loads(path.read_text(encoding='utf-8'))
         except (OSError, ValueError):
             continue
+        if not isinstance(entry, dict):
+            continue
+        raw_pid = entry.get('pid')
+        if isinstance(raw_pid, bool) or not isinstance(raw_pid, (int, str)):
+            continue
+        try:
+            pid = int(raw_pid)
+        except ValueError:
+            continue
+        if pid <= 0:
+            continue
         session_id = str(entry.get('sessionId') or '')
         transcript = transcripts.get(session_id)
         title = _custom_title(transcript) if transcript else None
@@ -48,10 +86,10 @@ def sessions() -> list[dict]:
             {
                 'name': title or f"{entry.get('name')} (derived)",
                 'renamed': title is not None,
-                'pid': int(entry.get('pid') or 0),
+                'pid': pid,
                 'session_id': session_id,
                 'cwd': str(entry.get('cwd') or ''),
-                'alive': Path(f"/proc/{entry.get('pid')}").exists(),
+                'alive': _is_claude_leader(pid),
             }
         )
     return out
