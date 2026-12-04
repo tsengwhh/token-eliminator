@@ -16,10 +16,48 @@ description: 關票——裁決端收到 needs-close 的票時，確認可以關
 
 1. **有沒有待裁的東西**：讀最後一個 Review 的「只列不擋」與 Resolution。有「只列不裁」或沒人裁過的事 → 不關，拆成新票或整張留 `needs-triage`。
 2. **改動已經驗過**：含程式碼的 commit 要在 `verified` 之內——`git merge-base --is-ancestor <改動的 commit> verified`。trunk 紅的期間不關（先處理紅，skill `trunk-red`）。
-3. **關**，三條路擇一：
+3. **關**：拆分母票先走下節「母票證據承接」，其餘三條路擇一：
    - **審票棒貼了 `重現：` 行**（一般情況）：`./.protocol/tools/close_reproduced.py <票檔>`。它重跑每一發，全被殺才關，**自己寫 `## 關票` 段並 commit**——之後不要再追加關票段。
    - **快車道（subagent 做、沒有獨立審票棒）**：自己重跑一發突變（skill `reverse-mutation`），票頭改 `needs-close / decider / close`，追加 `## 關票` 段寫明「審的人不是獨立棒」與你重跑的那一發，然後 `./.protocol/tools/close_ticket.sh <票檔>`。
    - **使用者批准、純文件**：同上，關票段寫明是使用者批准、無行為變更所以沒有突變。
 4. **提交**：`close_ticket.sh` 不 commit；`git add <票檔> .scratch/QUEUE.md .scratch/QUEUE-archive.md && git commit ...`。前面接檢查時用 `&&`，不要用 `;`。
 5. **流程有沒有變**：票的 `Touches:` 含 `CLAUDE.md` 或 `.protocol/docs/agents/` 底下的檔案 → 關完照 skill `skill-upkeep` 維護一次。
 6. `close_ticket.sh` 回報 `check_queue.py` 不乾淨時，看是不是**別張票**的問題（例如別的棒還沒併回的 commit）；是的話照實寫進 commit 訊息，不要為了讓它綠而改別張票。
+
+
+## 母票證據承接
+
+**觸發**：子票全結，母票待收斂或最後恢復表已觸發。拆票時的前置資料與恢復表見 [issue-tracker 拆票契約](../../issue-tracker.md#拆票子票標題與母子關聯)。這是既有獨立總驗收的證據承接，不是純文件豁免，也不需再派一棒母票審查。
+
+1. **核對來源（判斷）**：裁決端重讀所有子票的最後 Review、突變與關票紀錄，逐項對照母票全部有效 Decision／驗收，核對 feature commits 的 verified 覆蓋與 trunk 無紅。總驗收必須來自獨立審核；指令在當前整合版本仍對應其宣稱的共同契約。只有子票 resolved、單次綠燈或未核對報告都不足。母票有自身產品 diff 就走原實作／審查流程；總驗收缺項保持停放並具名追蹤，未裁殘留或新設計分歧交 `needs-triage / decider / close`，不進入關票。
+2. **建立母票 Review（判斷與記錄）**：前置齊備才在母票追加 `## Review（日期，裁決端母票證據承接）`。寫出逐項核對結論、子票與其最後 Review 的具體位置／commit、驗證與改動的 commits、verified SHA；區分本回合獨立核對與引用的測試數字，明說哪些測試／突變未重跑。具名承接最後總驗收 Review 中全部適用的獨立突變重現指令，精確保留參數；這些指令不代替其他子票的覆蓋。`Rule:` 指向本節。把票路由 `needs-close / decider / close` 並 commit。
+3. **解析與隔離重現（機械）**：下列指令均從主樹執行，票檔用相對 repo 路徑，工作樹用絕對路徑。`decider_loop` 在跑時交給既有 close 流程，互動 session 到上一步即交棒；loop 會建隔離樹、執行 replay-only，成功才在主樹 close-only。無 loop 才由裁決端依序執行同一流程：
+
+   ```bash
+   ./.protocol/tools/close_reproduced.py --check <母票檔>
+   ./.protocol/tools/close_reproduced.py --preflight <母票檔>
+   ./.protocol/tools/new_worktree.sh <隔離樹名> --detach <包含母票Review的commit>
+   ./.protocol/tools/close_reproduced.py --replay-only --tree <隔離樹絕對路徑> <母票檔>
+   ./.protocol/tools/close_reproduced.py --close-only <母票檔>
+   ```
+
+   每步 exit 0 才往下；隔離重現要看到每發「突變被殺：紅 -> 綠」。關票前確認主樹母票指令與剛重現的版本相同；有新版本就重新核對、重現。`--close-only` 信任先前重現，不能單獨當作驗證。工具自動寫關票段並 commit 後，`git worktree remove <隔離樹絕對路徑>` 清樹（不加 force）。解析或重現失敗保留未關狀態、具名追蹤缺項，不以既有綠燈跳過。
+
+### 最後 Review 的解析邊界與示例
+
+現有 [close_reproduced.py](../../../../tools/close_reproduced.py) 的 `review_commands(text)` 要求 `Status: needs-close`，只讀**最後一個**完整行 `## Review（…）` 到下一個 `## ` 之前的行首 `重現：`，以 `shlex.split` 解析；指令以 `./.protocol/tools/mutate.sh` 開頭，不經 shell 展開。`--check` 讀的是已提交的 `master:<票檔>`，只證明可解析；`--replay-only --tree` 才在指定隔離樹實跑。其未裁標題檢查不能取代步驟 1 的語意核對。
+
+以下是格式示例，取自 #749 承接 #753 的三發中的安裝摘要一發；真實交接須填齊步驟 2 的對照與來源，並列出全部適用指令。這個示例未執行突變，不能當作母票驗收或關票紀錄：
+
+```text
+Status: needs-close
+Owner: decider
+Stage: close
+
+## Review（示例，裁決端母票證據承接）
+
+來源：#753 最後獨立 Review 的安裝摘要突變，#749 2026-12-04 母票收斂 Review 已具名引用；本段只示範解析格式。
+本回合僅核對來源，未重跑原測試或突變；實際重現發生在後續 close_reproduced --replay-only 的隔離樹，成功後才關票。
+Rule: close-ticket〈母票證據承接〉
+重現：./.protocol/tools/mutate.sh install.sh 'for role, policy in resolve_role_policies().items():' 'for role, policy in {}.items():' --expect-red test_role_summary_matches_parser_without_writing -- .venv/bin/python -m pytest -q -n 0 tests/test_install_prints_bootstrap_checklist.py -k role_summary_matches_parser_without_writing
+```

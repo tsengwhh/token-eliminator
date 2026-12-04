@@ -25,8 +25,9 @@ description: 成本分析——使用者詢問近期成本、收到 audit- 定�
    - **異常與口徑揭露**：若 `anomalies` 有負值列或未計費筆數，原樣說明列數、排除負值後的總額與各 agent 未計費次數，不靜默略過或自行修正。
 
 3. **產出 2–4 項具體、可執行的調整建議**：
-   - 例如調整 `push_agent_weights`、`review_agent_weights`、特定 `Level` 的派工策略、切票粒度或互動快車道使用時機。
-   - **實作權重與審核權重分開評估**：若某 agent 問題在於審核放水（退回／升級率極低且放行後弄紅率高），優先下調 `review_agent_weights`。具體門檻：任一審核 agent 連續兩期（或單期樣本 ≥ 15 棒且累計）`bounce + escalate = 0`（零攔截），且放行後弄紅率（漏網率）高於全體平均時，調整建議必須明寫「建議將該 agent 的 `review_agent_weights` 調降或歸 0」，交由使用者裁決。若問題在於實作本體（固定考官下仍高退回／高越界程式率或單位成本過高），才調整 `push_agent_weights` 或實作模型。
+   - 例如調整 `implement_agent_weights`、`review_agent_weights`、特定 `Level` 的派工策略、切票粒度或互動快車道使用時機。
+   - **實作權重與審核權重分開評估**：若某 agent 問題在於審核放水（退回／升級率極低且放行後弄紅率高），優先下調 `review_agent_weights`。具體門檻：任一審核 agent 連續兩期（或單期樣本 ≥ 15 棒且累計）`bounce + escalate = 0`（零攔截），且放行後弄紅率（漏網率）高於全體平均時，調整建議必須明寫「建議將該 agent 的 `review_agent_weights` 調降或歸 0」，交由使用者裁決。若問題在於實作本體（固定考官下仍高退回／高越界程式率或單位成本過高），才調整 `implement_agent_weights` 或實作模型。
+   - 建議使用正式鍵 `implement_agent_weights`；舊鍵相容、0／全 0、角色沿用與衝突修法見 [角色候選與權重](../../protocol-config.md#啟動前確認角色候選與權重)。權重是角色內相對分配，不能當作保留額度的硬上限。
    - **明示邊界：只列建議，不擅自修改設定檔或權重，由使用者裁決。**
 
 

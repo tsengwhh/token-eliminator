@@ -165,7 +165,7 @@ flowchart LR
 3. **先預覽再安裝**：在本發佈 repo 根目錄執行 `./install.sh <TARGET_REPO> --dry-run`，將預計異動的檔案與提醒回報給使用者；取得同意後再執行 `./install.sh <TARGET_REPO>`。
 4. **引導完成專案設定（不替使用者猜測）**：
    - 依 `install.sh` 印出的兩段內容，請使用者確認後補進 `<TARGET_REPO>/CLAUDE.md`；`~/.claude/CLAUDE.md` 屬使用者層級設定，**務必先取得明確同意**再寫入。
-   - 檢查 `<TARGET_REPO>/.protocol.json`：向使用者確認需要防誤刪的 `protected_paths`（例如正式資料庫）與派工權重等設定（完整鍵見 `.protocol/docs/agents/protocol-config.md`）。
+   - 檢查 `<TARGET_REPO>/.protocol.json`：向使用者確認需要防誤刪的 `protected_paths`（例如正式資料庫）與派工權重等設定（完整鍵見 `.protocol/docs/agents/protocol-config.md`）。啟動服務前，核對安裝輸出的三角色有效來源、候選與停用欄位；缺省可能使用 Claude，如需保留額度，依 [角色候選與權重](docs/agents/protocol-config.md#啟動前確認角色候選與權重) 明設各角色政策。
    - 檢查 `<TARGET_REPO>/Makefile` 是否已有 `verify` 目標；若沒有，詢問使用者完整測試指令並協助補上。
 5. **驗收與收尾**：
    - 在 `<TARGET_REPO>` 執行以下三個指令，確認全部回傳 `0`：

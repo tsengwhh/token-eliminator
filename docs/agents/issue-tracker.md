@@ -29,7 +29,24 @@
 `resolved`／`wontfix` 時只印警告，不影響 exit code；讀取時也接受 `Parent: #52`。
 
 拆出子票後，母票固定停放為 `Status: needs-info`、`Owner: decider`、`Stage: parked`。
-在母票 `## Decision` 寫明解除條件：最後一張子票帶總驗收落地後關母票。
+停放前在母票 `## Decision` 與票尾最後一份恢復條件表定好下列契約；完整才算拆票完成：
+
+| 必填項 | 完成判準 |
+|---|---|
+| 總驗收子票 | 指名最後總驗收票號，涵蓋全部子票整合後的共同契約 |
+| Decision 對照 | 母票每條有效 Decision／驗收各有對應子票、測試與證據位置；總驗收逐項核對，不能只列子票狀態 |
+| verified 覆蓋 | 列出全部子票程式改動的 feature commits，以 `git merge-base --is-ancestor <commit> verified` 逐筆確認 exit 0，並記錄當時 verified SHA；trunk 無紅 |
+| 殘留問題 | 每項具名列出已裁結論或承接票；未裁問題與未完成的母票驗收維持阻擋 |
+| 關票證據承接 | 指向 [close-ticket 的母票證據承接](skills/close-ticket/SKILL.md#母票證據承接)，指定總驗收最後 Review 的獨立突變指令與來源；有母票自身產品 diff 時走原審查流程 |
+
+恢復條件表至少有以下兩列，將票號、commit 清單與證據位置填實後保存：
+
+| 等待資料 | 觸發條件／重算 | 恢復動作 |
+|---|---|---|
+| 全部子票落地與總驗收 | 子票均 resolved，逐項對照完整、程式 commits 已入 verified、無 trunk 紅或未裁殘留，且母票無自身產品 diff | 恢復 `needs-triage / decider / close`；裁決端核對來源、建立母票自身 Review，轉 `needs-close / decider / close`，交 close_reproduced 隔離重現後關票，依上列承接程序執行 |
+| 任一前置缺項 | 重讀上列資料仍有缺項 | 保持 `needs-info / decider / parked` 並具名列出缺項及重查條件；新設計分歧轉 `needs-triage / decider / close`，母票自身產品變更照原審查流程 |
+
+查表只恢復路由，不是已重現突變的證據；已裁政策沿用既有 Decision，缺少資料就記缺項，不重新詢問相同政策。
 
 ## 開票用 `.protocol/tools/new_issue.sh`
 
