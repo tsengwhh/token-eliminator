@@ -185,121 +185,17 @@ BASE="$(git -C "$REPO" rev-parse master)"
 RUN_ID="${CLAUDE_PUSH_DETACHED_RUN_ID:-push-$(date +%Y%m%dT%H%M%S)-$$}"
 unset CLAUDE_PUSH_DETACHED_RUN_ID
 
-CLAUDE_PUSH_BRANCH="push/$SLUG/$RUN_ID"
-
-CLAUDE_PUSH_WORKTREE_DIR=".worktrees/${CLAUDE_PUSH_BRANCH##*/}"
-
-PREVIOUS_BRANCH_NOTE=''
-if [ -n "${CLAUDE_PUSH_PREVIOUS_BRANCH:-}" ]; then
-    PREVIOUS_BRANCH_NOTE="$(printf '\n**前一棒在「%s」上留了未完成的進度，讀它的 log 然後接著做，不要從頭開始。**\n' \
-        "$CLAUDE_PUSH_PREVIOUS_BRANCH")"
+LAUNCH_ENV="$(mktemp)"
+"$PY" -S "$PROTOCOL_CORE_ROOT/tools/lib/push_one_launch.py" \
+    --core "$PROTOCOL_CORE_ROOT" --repo "$REPO" --ticket "$TICKET" --stage "$STAGE" \
+    --run-id "$RUN_ID" --slug="$SLUG" > "$LAUNCH_ENV"
+LAUNCH_RC=$?
+if [ "$LAUNCH_RC" -ne 0 ]; then
+    rm -f "$LAUNCH_ENV"
+    exit "$LAUNCH_RC"
 fi
-
-ROLE_CONTRACT="$PROTOCOL_CORE_ROOT/docs/agents/roles/${STAGE}.md"
-STAGE_NOTE=''
-case "$STAGE" in
-    implement)
-        STAGE_NOTE='遇落差的通知指令：__REPO__/.protocol/tools/notify.sh "<票號> 需要裁決：<一句話>"' ;;
-    review)
-        STAGE_NOTE='交接用 `## Review（…）`，依 skill 的 `Bounces` 與 `needs-close` 入口路由。' ;;
-esac
-if [ ! -f "$ROLE_CONTRACT" ] || [ ! -r "$ROLE_CONTRACT" ]; then
-    printf '[push] 角色契約不存在或不可讀：%s\n' "$ROLE_CONTRACT" >&2
-    exit 2
-fi
-
-ROLE_CONTRACT_REF=".protocol/${ROLE_CONTRACT#"$PROTOCOL_CORE_ROOT/"}"
-
-if [ "$STAGE" = 'close' ]; then
-    CLOSE_AUTHORITY_NOTE='這一棒可以把這張票結案，但不可改產品碼；有只列不裁就路由 needs-triage / decider / close。'
-else
-    CLOSE_AUTHORITY_NOTE='你不可以把這張票結案；只走本階段契約的交接出口。'
-fi
-
-PUSH_PROMPT_MARKER="$(cat "$PROTOCOL_CORE_ROOT/tools/internal/push_prompt_marker.txt")"
-
-case "$STAGE" in
-    implement) READING_ITEMS=(
-        '### ① 路由'
-        '### 「驗證的 commit」與「改動的 commit」要分開寫'
-        '### Resolution 不可以承諾未來的驗證') ;;
-    review) READING_ITEMS=(
-        '### ① 路由'
-        '### ② 審票的最低動作'
-        '### 「驗證的 commit」與「改動的 commit」要分開寫'
-        '### 審票者可以改「純註解、零行為變更」的一行'
-        '### 審票通過 ≠ 可以關'
-        '### ③ 分流'
-        '## 審票者自己改了東西的時候') ;;
-    close) READING_ITEMS=(
-        '### 裁決端關票時要做的三件事'
-        '### 審票通過 ≠ 可以關'
-        '### ③ 分流') ;;
-    triage) READING_ITEMS=(
-        '### ① 路由'
-        '### ③ 分流') ;;
-esac
-READING=""
-for item in "${READING_ITEMS[@]}"; do
-    READING+="${READING:+$'\n'}  - $item"
-done
-
-PROMPT_TEMPLATE="$(cat <<'EOF'
-__MARKER__
-
-  票：__TICKET__
-  階段：__STAGE__
-
-先讀並遵守本階段角色契約（唯一真相來源）：`__ROLE_CONTRACT__`。
-__STAGE_NOTE__
-
-冷啟動入口照 .scratch/QUEUE.md 的「冷啟動接手」段走；票只讀 header、所有 `## Decision`、
-所有 `## 已否證`（如果有）、最後一次 `## Resolution`／`## Review`，以及驗收條件與「明確不要做的」。
-CLAUDE.md 照舊整份讀。`.protocol/docs/agents/cross-session-decisions.md` 只讀以下標題開頭的節：
-
-__READING__
-
-**沒有人會給你提示或答案。**
-
-開 worktree 時用指定 branch：
-
-    __BRANCH__
-
-worktree 目錄（平的，不要巢狀）：
-
-    __WORKTREE_DIR__
-__PREVIOUS_BRANCH_NOTE__
-不要等做完才 commit；一有最小成果就先在自己的 branch 上小步 commit（`session-workflow/issues/71`）。
-交棒時只整合一次：`.protocol/tools/integrate.sh --post-merge <你的 worktree> -- <覆蓋測試指令>`。
-不要跑 `make verify`、`make test` 或不帶測試路徑的 pytest；全套由背景驗證者跑。
-整合細節照 `.protocol/docs/agents/integration.md`。
-
-第一次 commit 時，在票檔 `Stage:` 行後新增：
-
-    Actor: __RUN__
-
-`Actor:` 是 append-only，既有行保留；沒有 commit 的 run 不留 Actor。
-
-__CLOSE_AUTHORITY_NOTE__
-EOF
-)"
-PROMPT="${PROMPT_TEMPLATE//__MARKER__/$PUSH_PROMPT_MARKER}"
-PROMPT="${PROMPT//__STAGE_NOTE__/$STAGE_NOTE}"
-PROMPT="${PROMPT//__TICKET__/$TICKET}"
-PROMPT="${PROMPT//__STAGE__/$STAGE}"
-PROMPT="${PROMPT//__RUN__/$RUN_ID}"
-PROMPT="${PROMPT//__ROLE_CONTRACT__/$ROLE_CONTRACT_REF}"
-PROMPT="${PROMPT//__READING__/$READING}"
-PROMPT="${PROMPT//__REPO__/$REPO}"
-PROMPT="${PROMPT//__BRANCH__/$CLAUDE_PUSH_BRANCH}"
-PROMPT="${PROMPT//__WORKTREE_DIR__/$CLAUDE_PUSH_WORKTREE_DIR}"
-PROMPT="${PROMPT//__PREVIOUS_BRANCH_NOTE__/$PREVIOUS_BRANCH_NOTE}"
-PROMPT="${PROMPT//__CLOSE_AUTHORITY_NOTE__/$CLOSE_AUTHORITY_NOTE}"
-
-SETTINGS="$(cat <<'EOF'
-{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"bash .protocol/tools/hooks/push_stop_gate.sh","timeout":15}]}]}}
-EOF
-)"
+source "$LAUNCH_ENV"
+rm -f "$LAUNCH_ENV"
 
 record_started() {
     mkdir -p "$STATE_DIR" 2>/dev/null || return 0
@@ -313,45 +209,30 @@ record_started() {
         >> "$(push_run_record_path "$STATE_DIR" "$RUN_ID")" 2>/dev/null || true
 }
 
-export CLAUDE_PUSH_RUN="$RUN_ID"
-export CLAUDE_PUSH_TICKET="$TICKET"
-export CLAUDE_PUSH_STAGE="$STAGE"
-export CLAUDE_PUSH_BASE="$BASE"
-export CLAUDE_PUSH_STATE_DIR="$STATE_DIR"
-export CLAUDE_PUSH_BRANCH
-export CLAUDE_PUSH_WORKTREE_DIR
-export SESSION_ROLE=implementer
-
+HAS_XDIST=0
 if [ -n "$PYTEST_PAR" ] && "$PY" -c 'import xdist' >/dev/null 2>&1; then
-    export PYTEST_ADDOPTS="${PYTEST_ADDOPTS:+$PYTEST_ADDOPTS }$PYTEST_PAR"
+    HAS_XDIST=1
 fi
-
-case "$AGENT" in
-    claude) AGENT_WALL_CLOCK_SECONDS="${CLAUDE_PUSH_CLAUDE_WALL_CLOCK_TIMEOUT_SECONDS:-1800}" ;;
-    codex)  AGENT_WALL_CLOCK_SECONDS="${CLAUDE_PUSH_CODEX_WALL_CLOCK_TIMEOUT_SECONDS:-1800}" ;;
-    *)      AGENT_WALL_CLOCK_SECONDS="$WALL_CLOCK_TIMEOUT_SECONDS" ;;
-esac
-
-RUNNER_ARGS=(
-    run
-    --agent "$AGENT"
-    --cwd "$REPO"
-    --wall "$AGENT_WALL_CLOCK_SECONDS"
-    --no-probe
-    --soft-hooks-write
-)
-[ -n "$RUNNER_MODEL" ] && RUNNER_ARGS+=(--model "$RUNNER_MODEL")
-[ -n "$EFFORT" ] && RUNNER_ARGS+=(--effort "$EFFORT")
-if [ "$AGENT" = 'claude' ]; then
-    RUNNER_ARGS+=(
-        --session-id "$CLAUDE_SESSION_ID"
-        --budget "$BUDGET"
-        --permission-mode bypassPermissions
-        --settings "$SETTINGS"
-        --output-format json
-        --tools "${CLAUDE_PUSH_TOOLS:-Bash,Read,Edit,Write,Grep,Glob}"
-    )
-fi
+LAUNCH_ENV="$(mktemp)"
+"$PY" -S - "$PROTOCOL_CORE_ROOT" "$REPO" "$TICKET" "$STAGE" "$RUN_ID" "$SLUG" "$BASE" "$STATE_DIR" "$PYTEST_PAR" "$HAS_XDIST" "$AGENT" "$RUNNER_MODEL" "$EFFORT" "${CLAUDE_SESSION_ID:-}" "$BUDGET" "$WALL_CLOCK_TIMEOUT_SECONDS" > "$LAUNCH_ENV" <<'LAUNCH'
+import os, shlex, sys
+sys.path.insert(0, sys.argv[1] + '/tools/lib')
+from push_one_launch import launch_environment, runner_args, wall_seconds
+_, core, repo, ticket, stage, run_id, slug, base, state_dir, pytest_par, has_xdist, agent, model, effort, session, budget, fallback = sys.argv
+values = launch_environment(env=os.environ, repo=repo, ticket=ticket, stage=stage,
+                            run_id=run_id, slug=slug, base=base, state_dir=state_dir,
+                            pytest_par=pytest_par, has_xdist=has_xdist == '1')
+for key, value in values.items():
+    print('export ' + key + '=' + shlex.quote(value))
+wall = wall_seconds(agent, fallback, os.environ)
+print('AGENT_WALL_CLOCK_SECONDS=' + shlex.quote(wall))
+args = runner_args(repo=repo, agent=agent, model=model, effort=effort, wall=wall,
+                   session=session, budget=budget,
+                   tools=os.environ.get('CLAUDE_PUSH_TOOLS') or 'Bash,Read,Edit,Write,Grep,Glob')
+print('RUNNER_ARGS=(' + shlex.join(args) + ')')
+LAUNCH
+source "$LAUNCH_ENV"
+rm -f "$LAUNCH_ENV"
 
 if [ "$DRY_RUN" = 1 ]; then
     printf '票：%s\n階段：%s\nagent：%s\n界線：%s 秒（wall clock）\n預算：%s\nbase：%s\n鎖：%s\n' \
