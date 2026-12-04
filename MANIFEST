@@ -85,6 +85,7 @@ tools/push_driver.py
 tools/lib/push_agent_policy.py
 tools/lib/push_launch_policy.sh
 tools/lib/push_one_ops.py
+tools/lib/push_one_models.py
 tools/push_one.sh
 tools/lib/push_state.py
 tools/lib/codex_hooks.sh

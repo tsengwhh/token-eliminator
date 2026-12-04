@@ -14,20 +14,31 @@ for _tool_slot in (_tools_dir, _tools_dir / "lib", _tools_dir / "internal"):
 
 import argparse, errno, fcntl, importlib, io, json, os, shlex, signal, subprocess, time, uuid
 from contextlib import redirect_stderr
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from datetime import datetime
 
 import legs_tsv
 import repo_scope
 import ticket_header
+from push_one_models import decide_level_choice, model_config_key, decide_models
 
-AGY_CLAUDE_MODELS = frozenset({
-    'claude-opus-5-5-low', 'claude-opus-5-5-medium', 'claude-opus-5-5-high',
-    'claude-sonnet-5-5-low', 'claude-sonnet-5-5-medium', 'claude-sonnet-5-5-high',
-})
-CLAUDE_ALIASES = frozenset({'sonnet', 'opus', 'haiku', 'fable'})
 RESERVED_EXITS = frozenset({2, 3, 4, 5, 6, 9, 10, 11})
 AGENT_FAILED_EXIT = 12
+
+
+@dataclass(frozen=True)
+class GateDecision:
+    code: int = 0
+    messages: tuple[str, ...] = ()
+    rule: str = ''
+
+
+def _emit_gate(decision: GateDecision) -> int:
+    _err(*decision.messages)
+    if decision.rule:
+        import rule_hit
+        rule_hit.record('push_one.sh', decision.rule)
+    return decision.code
 
 
 def _err(*lines: str) -> None:
@@ -89,23 +100,10 @@ def _read_level_choice(key: str, protocol_config, level: str) -> tuple[bool, str
     finally:
         sys.argv = old_argv
 
-    value = doc.get(key)
-    if isinstance(value, dict):
-        normalised: dict[str, str] = {}
-        for name, val in value.items():
-            if not isinstance(name, str) or not name.strip() or not isinstance(val, str):
-                _err(f'protocol_config.py: {key} 的 Level 物件每個鍵須為非空字串、每個值須為字串，收到：{name!r}: {val!r}')
-                return False, ''
-            normalised[name.strip().upper()] = val.strip()
-        wanted = level.strip().upper()
-        chosen = normalised.get(wanted, '') if wanted else ''
-        if wanted not in normalised:
-            chosen = normalised.get('DEFAULT', '')
-        return True, chosen
-    if value is not None and not isinstance(value, str):
-        _err(f'protocol_config.py: {key} 必須是字串或 Level 物件，收到：{type(value).__name__}')
-        return False, ''
-    return True, value or ''
+    ok, chosen, error = decide_level_choice(doc.get(key), key, level)
+    if error:
+        _err(error)
+    return ok, chosen
 
 
 def _check_max_concurrent(protocol_config, chain_leg: int) -> tuple[int | None, str | None]:
@@ -144,25 +142,38 @@ def _check_max_concurrent(protocol_config, chain_leg: int) -> tuple[int | None, 
     except protocol_config.ConfigError as exc:
         _err(f'protocol_config.py: {exc}')
         return None, 'protocol 設定檔無法讀取；不能安全決定並行上限。'
-    val = doc.get('max_concurrent')
-    if val is not None and not isinstance(val, bool) and str(val).strip():
-        return _parse_int(val, 3), None
-    return 3, None
+    return decide_max_concurrent(doc.get('max_concurrent')), None
 
 
-def _resolve_agent(protocol_config, args: argparse.Namespace, ticket_agent: str,
-                   working_model: str) -> tuple[int, str, str, bool, str]:
+def decide_max_concurrent(raw: object) -> int:
+    if raw is not None and not isinstance(raw, bool) and str(raw).strip():
+        return _parse_int(raw, 3)
+    return 3
+
+
+def decide_agent_request(args: argparse.Namespace, ticket_agent: str, source: str,
+                         driver_child: bool) -> tuple[int, str, bool, str, str, str]:
     agent = args.agent
     agent_given = bool(args.agent_given)
-    agent_source = os.environ.get('PROTOCOL_PUSH_AGENT_SOURCE', '') or ('manual' if agent_given else 'auto')
-    if (os.environ.get('CLAUDE_PUSH_DRIVER_CHILD', '0') == '1' or args.chain_leg > 1) and agent_source == 'manual':
+    agent_source = source or ('manual' if agent_given else 'auto')
+    if (driver_child or args.chain_leg > 1) and agent_source == 'manual':
         agent_source = 'auto'
     agent_reason = '票頭 Agent:' if agent_source == 'header' else 'push_agent_weights / role policy'
     if not agent_given and ticket_agent:
         agent, agent_given, agent_source, agent_reason = ticket_agent, True, 'header', '票頭 Agent:'
     elif agent_given and ticket_agent and agent != ticket_agent and not args.override_agent:
-        _err(f'refused: --agent {agent} 與票頭 Agent: {ticket_agent} 不符；明說要覆寫：--override-agent（退出碼 9）')
-        return 9, '', '', False, ''
+        return 9, '', False, '', '', f'refused: --agent {agent} 與票頭 Agent: {ticket_agent} 不符；明說要覆寫：--override-agent（退出碼 9）'
+    return 0, agent, agent_given, agent_source, agent_reason, ''
+
+
+def _resolve_agent(protocol_config, args: argparse.Namespace, ticket_agent: str,
+                   working_model: str) -> tuple[int, str, str, bool, str]:
+    rc, agent, agent_given, agent_source, agent_reason, error = decide_agent_request(
+        args, ticket_agent, os.environ.get('PROTOCOL_PUSH_AGENT_SOURCE', ''),
+        os.environ.get('CLAUDE_PUSH_DRIVER_CHILD', '0') == '1')
+    if rc:
+        _err(error)
+        return rc, '', '', False, ''
     launch_model = args.model or working_model
     manual = agent_source == 'manual'
     if manual:
@@ -194,17 +205,24 @@ def _check_premise(args: argparse.Namespace, repo: Path) -> tuple[int, int]:
         gate_rc = exc.code if isinstance(exc.code, int) else 1
     finally:
         sys.argv = old_argv
+    rc, record, messages = decide_premise(args.ticket, gate_rc, bool(args.premise_unchecked_given), bool(args.dry_run))
+    _err(*messages)
+    return rc, record
+
+
+def decide_premise(ticket: str, gate_rc: int, unchecked: bool,
+                   dry_run: bool) -> tuple[int, int, tuple[str, ...]]:
     if gate_rc == 0:
-        return 0, 0
-    if args.premise_unchecked_given:
-        return 0, 1
+        return 0, 0, ()
+    if unchecked:
+        return 0, 1, ()
     skip_note = (
         '  明說要跳過：--premise-unchecked <理由>（--dry-run 之下這個理由不會被寫入或 commit）'
-        if args.dry_run else
+        if dry_run else
         '  明說要跳過：--premise-unchecked <理由>（理由會逐字寫進票）'
     )
-    _err(
-        f'refused: {Path(args.ticket).name} 沒有 `## 前提查證` 那一節。',
+    messages = (
+        f'refused: {Path(ticket).name} 沒有 `## 前提查證` 那一節。',
         '  這張票主張「某個東西不存在／沒有人做這件事」時，那個主張要有人跟著呼叫鏈走過一遍。',
         '  `session-workflow/issues/188`：兩棒 $8.8 做了一個已經存在的東西，',
         '  而它的證據是一個 19 行 wrapper 的 grep。',
@@ -212,75 +230,27 @@ def _check_premise(args: argparse.Namespace, repo: Path) -> tuple[int, int]:
         skip_note,
         '  退出碼 5。4 是停損閘門、3 是併發上限、2 是同一票同一階段已經有人在跑，9 是 --agent 與票頭不符，五件事不一樣。',
     )
-    return 5, 0
+    return 5, 0, messages
 
 
 def _resolve_models(protocol_config, args: argparse.Namespace, agent: str,
                     committed_level: str, committed_model: str) -> tuple[int, dict[str, str]]:
-    stage, model, effort = args.stage, args.model, args.effort
-    default_model = 'sonnet' if stage == 'implement' else 'opus'
-    header_model = ''
-    level = committed_level if (agent == 'claude' and not model and stage in ('implement', 'review')) else ''
-
-    if stage == 'implement' and not model:
-        if agent == 'claude' and level.upper() in ('L0', 'L1'):
-            default_model = 'claude-haiku-5-5'
-        header_model = committed_model
-        if header_model and agent == 'agy':
-            if not (header_model.startswith(('gemini-', 'gpt-oss-')) or header_model in AGY_CLAUDE_MODELS):
-                return _die(f'票頭 Model: 不是 agy 的模型，收到：{header_model}（--agent agy 接受 gemini-*、gpt-oss-*、claude-opus-5-5-*、claude-sonnet-5-5-*）'), {}
-        elif header_model and not header_model.startswith('claude-'):
-            if header_model in CLAUDE_ALIASES:
-                return _die(f'票頭 Model: 只接受完整名稱，收到別名：{header_model}。別名會隨 CLI 版本漂移（haiku 目前是 4-5），請寫完整名稱，例如 claude-haiku-5-5（session-workflow/issues/238）'), {}
-            return _die(f'票頭 Model: 不認得，收到：{header_model}（票頭只接受 claude- 開頭的完整模型名稱，例如 claude-haiku-5-5）'), {}
-        if agent == 'claude' and not header_model:
-            ok, cfg = _read_level_choice('claude_implement_model', protocol_config, level)
-            if not ok:
-                return _die('protocol 設定檔無法讀取 claude_implement_model。'), {}
-            if cfg:
-                if not (cfg in CLAUDE_ALIASES or cfg.startswith('claude-')):
-                    return _die(f'不認得的 claude_implement_model 值，收到：{cfg}（認得的別名是 sonnet／opus／haiku／fable，或 claude- 開頭的完整模型名稱）'), {}
-                default_model = cfg
-
-    if stage == 'review' and not model and agent == 'claude':
-        ok, cfg = _read_level_choice('claude_review_model', protocol_config, level)
-        if not ok:
-            return _die('protocol 設定檔無法讀取 claude_review_model。'), {}
-        if cfg:
-            if not (cfg in CLAUDE_ALIASES or cfg.startswith('claude-')):
-                return _die(f'不認得的 claude_review_model 值，收到：{cfg}（認得的別名是 sonnet／opus／haiku／fable，或 claude- 開頭的完整模型名稱）'), {}
-            default_model = cfg
-
-    if effort and agent not in ('codex', 'agy'):
-        return _die(f'--effort 只給 codex 或 agy 用；claude 沒有這個旗標，收到：--effort {effort}'), {}
-
-    codex_model = agy_model = ''
-    if agent == 'agy':
-        if model and model not in AGY_CLAUDE_MODELS and (model in CLAUDE_ALIASES or model.startswith('claude-')):
-            return _die(f'--agent agy 不能用 claude 的模型：{model}（agy 請給 gemini-*／gpt-oss-*，或 claude-opus-5-5-*／claude-sonnet-5-5-*）'), {}
-        agy_model = model or header_model or 'gemini-4-neon-medium'
-        effective_model = agy_model
-    elif agent == 'codex':
-        if model and (model in CLAUDE_ALIASES or model.startswith('claude-')):
-            return _die(f'--agent codex 不能用 claude 的模型：{model}（這是 claude 的模型；codex 請給 codex 的模型名稱，或不給而交給 ~/.codex/config.toml）'), {}
-        if model or effort:
-            proc = subprocess.run([sys.executable, str(_tools_dir / 'internal' / 'codex_catalog.py'), model, effort], check=False)
-            if proc.returncode != 0:
-                return _die('codex 派工參數預檢未通過'), {}
-        codex_model, effective_model = model, default_model
-    elif model:
-        if not (model in CLAUDE_ALIASES or model.startswith('claude-')):
-            return _die(f'不認得的 --model 值，收到：{model}（認得的別名是 sonnet／opus／haiku／fable，或 claude- 開頭的完整模型名稱）'), {}
-        effective_model = model
-    else:
-        effective_model = header_model or default_model
-
-    runner_model = effective_model if agent == 'claude' else (agy_model if agent == 'agy' else codex_model)
-    return 0, {
-        'DEFAULT_MODEL': default_model, 'HEADER_MODEL': header_model,
-        'EFFECTIVE_MODEL': effective_model, 'AGY_MODEL': agy_model,
-        'CODEX_MODEL': codex_model, 'RUNNER_MODEL': runner_model,
-    }
+    choice = (True, '')
+    key = model_config_key(args.stage, agent, args.model, committed_model)
+    if key == 'claude_implement_model':
+        choice = _read_level_choice('claude_implement_model', protocol_config, committed_level)
+    elif key == 'claude_review_model':
+        choice = _read_level_choice('claude_review_model', protocol_config, committed_level)
+    rc, values, error = decide_models(args, agent, committed_level, committed_model, choice)
+    if error:
+        _err(error)
+    if rc:
+        return rc, values
+    if agent == 'codex' and (args.model or args.effort):
+        proc = subprocess.run([sys.executable, str(_tools_dir / 'internal' / 'codex_catalog.py'), args.model, args.effort], check=False)
+        if proc.returncode != 0:
+            return _die('codex 派工參數預檢未通過'), {}
+    return 0, values
 
 
 def _check_self_lock(lock_path: Path, ticket: str, stage: str) -> int:
@@ -312,6 +282,57 @@ def _check_self_lock(lock_path: Path, ticket: str, stage: str) -> int:
     return 0
 
 
+def decide_concurrency(known: bool, other_runs: tuple[tuple[str, str, int | None], ...],
+                       max_concurrent: int) -> GateDecision:
+    if max_concurrent > 0:
+        if not known:
+            return GateDecision(3, (
+                f'[push] 數不出在跑的棒數（狀態目錄讀不到）——保守視為已達併發上限（上限 {max_concurrent}），不派這一棒。',
+                '  退出碼 3。2 是「同一票同一階段已經有人在跑」，兩件事不一樣。',
+            ))
+        if len(other_runs) >= max_concurrent:
+            messages = [f'[push] 併發上限到了：已經有 {len(other_runs)} 棒在跑（上限 {max_concurrent}）——不派這一棒。', '  在跑的是：']
+            messages.extend(f'    {ticket} / {stage}（pid {pid}）'
+                            for ticket, stage, pid in other_runs if ticket)
+            messages.extend((
+                '  等一棒結束再跑，或 CLAUDE_PUSH_MAX_CONCURRENT=<N> 覆寫（0 = 不限）。',
+                '  退出碼 3。2 是「同一票同一階段已經有人在跑」，兩件事不一樣。',
+            ))
+            return GateDecision(3, tuple(messages))
+
+    return GateDecision()
+
+
+def decide_touches(ticket: str, stage: str, hit: tuple[str, str, str] | None,
+                   override: bool) -> GateDecision:
+    if hit is None:
+        return GateDecision()
+    other_t, a, b = hit
+    if override:
+        return GateDecision(0, (f'[push] --override-touches：與在飛的 {other_t} 有 Touches 重疊（{a} ~ {b}），仍強制派工：{ticket} / {stage}',))
+    else:
+        return GateDecision(6, (
+            f'[push] Touches 重疊：{ticket} 的 {a} 與在飛的 {other_t} 的 {b} 撞到——不派這一棒：{ticket} / {stage}',
+            '  等那一棒結束，或改票的 Touches:；要硬派：加 --override-touches。',
+            '  退出碼 6。5 是缺前提查證、4 是撞牆停損、3 是併發上限、2 是同一票同一階段已經有人在跑，五件事不一樣。',
+        ))
+
+
+def decide_hits(ticket: str, stage: str, reached: bool, hits: int,
+                max_hits: int, override: bool) -> GateDecision:
+    if reached:
+        if override:
+            return GateDecision(0, (f'[push] --override-hits：Hits: {hits}（上限 {max_hits}）已達停損，仍強制派工：{ticket} / {stage}',), 'leg-hit-cap:overridden')
+        else:
+            return GateDecision(4, (
+                f'[push] 停損：這張票這個階段已經連續撞牆 {hits} 次（上限 {max_hits}）——不派這一棒：{ticket} / {stage}',
+                '  要放行：先確認範圍已經改變，把票的 header 改成 Hits: 0 再派（同 issues/168 的 _REARM_NOTE）；',
+                '  或明說要硬派：加 --override-hits。',
+                '  退出碼 4。3 是併發上限、2 是同一票同一階段已經有人在跑，三件事不一樣。',
+            ), 'leg-hit-cap')
+    return GateDecision()
+
+
 def _check_concurrency_touches_hits(protocol_config, repo: Path, lock_path: Path,
                                     args: argparse.Namespace, max_concurrent: int,
                                     committed_text: str) -> int:
@@ -322,23 +343,9 @@ def _check_concurrency_touches_hits(protocol_config, repo: Path, lock_path: Path
     caller_lock = lock_path.resolve()
     other_runs = [run for run in state.runs if run.lock.resolve() != caller_lock] if state.known else []
 
-    if max_concurrent > 0:
-        if not state.known:
-            _err(
-                f'[push] 數不出在跑的棒數（狀態目錄讀不到）——保守視為已達併發上限（上限 {max_concurrent}），不派這一棒。',
-                '  退出碼 3。2 是「同一票同一階段已經有人在跑」，兩件事不一樣。',
-            )
-            return 3
-        if len(other_runs) >= max_concurrent:
-            _err(f'[push] 併發上限到了：已經有 {len(other_runs)} 棒在跑（上限 {max_concurrent}）——不派這一棒。', '  在跑的是：')
-            for run in other_runs:
-                if run.ticket:
-                    _err(f'    {run.ticket} / {run.stage}（pid {run.holder_pid}）')
-            _err(
-                '  等一棒結束再跑，或 CLAUDE_PUSH_MAX_CONCURRENT=<N> 覆寫（0 = 不限）。',
-                '  退出碼 3。2 是「同一票同一階段已經有人在跑」，兩件事不一樣。',
-            )
-            return 3
+    decision = decide_concurrency(state.known, tuple((r.ticket, r.stage, r.holder_pid) for r in other_runs), max_concurrent)
+    if _emit_gate(decision):
+        return decision.code
 
     if not state.known:
         _err('[push] 數不出在跑的棒（探針失敗）——這一棒不套用 Touches 比對。')
@@ -355,16 +362,9 @@ def _check_concurrency_touches_hits(protocol_config, repo: Path, lock_path: Path
                 ]
                 hit = touches.overlap_violation(mine, active, limit)
                 if hit is not None:
-                    other_t, a, b = hit
-                    if args.override_touches:
-                        _err(f'[push] --override-touches：與在飛的 {other_t} 有 Touches 重疊（{a} ~ {b}），仍強制派工：{args.ticket} / {args.stage}')
-                    else:
-                        _err(
-                            f'[push] Touches 重疊：{args.ticket} 的 {a} 與在飛的 {other_t} 的 {b} 撞到——不派這一棒：{args.ticket} / {args.stage}',
-                            '  等那一棒結束，或改票的 Touches:；要硬派：加 --override-touches。',
-                            '  退出碼 6。5 是缺前提查證、4 是撞牆停損、3 是併發上限、2 是同一票同一階段已經有人在跑，五件事不一樣。',
-                        )
-                        return 6
+                    decision = decide_touches(args.ticket, args.stage, hit, bool(args.override_touches))
+                    if _emit_gate(decision):
+                        return decision.code
         except Exception:
             _err('[push] Touches 比對失敗（探針失敗）——這一棒不套用 Touches 比對。')
 
@@ -378,21 +378,7 @@ def _check_concurrency_touches_hits(protocol_config, repo: Path, lock_path: Path
         _err('[push] 判斷不出撞牆次數（探針失敗）——這一棒不套用停損閘門。')
         return 0
 
-    if reached:
-        import rule_hit
-        if args.override_hits:
-            _err(f'[push] --override-hits：Hits: {hits}（上限 {max_hits}）已達停損，仍強制派工：{args.ticket} / {args.stage}')
-            rule_hit.record('push_one.sh', 'leg-hit-cap:overridden')
-        else:
-            _err(
-                f'[push] 停損：這張票這個階段已經連續撞牆 {hits} 次（上限 {max_hits}）——不派這一棒：{args.ticket} / {args.stage}',
-                '  要放行：先確認範圍已經改變，把票的 header 改成 Hits: 0 再派（同 issues/168 的 _REARM_NOTE）；',
-                '  或明說要硬派：加 --override-hits。',
-                '  退出碼 4。3 是併發上限、2 是同一票同一階段已經有人在跑，三件事不一樣。',
-            )
-            rule_hit.record('push_one.sh', 'leg-hit-cap')
-            return 4
-    return 0
+    return _emit_gate(decide_hits(args.ticket, args.stage, reached, hits, max_hits, bool(args.override_hits)))
 
 
 def _compute_pytest_par(protocol_config) -> tuple[bool, str]:
@@ -401,13 +387,19 @@ def _compute_pytest_par(protocol_config) -> tuple[bool, str]:
     except protocol_config.ConfigError:
         return False, ''
     raw = doc.get('push_pytest_addopts')
-    if isinstance(raw, str):
-        return True, raw
-    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-        return True, str(raw)
+    if isinstance(raw, (str, int, float)) and not isinstance(raw, bool):
+        return True, decide_pytest_par(raw, 1)
     cores_env = os.environ.get('PROTOCOL_CPU_COUNT', '')
     cores = _parse_int(cores_env, 1) if cores_env else (os.cpu_count() or 1)
-    return True, f'-n {max(1, cores // 3)}'
+    return True, decide_pytest_par(doc.get('push_pytest_addopts'), cores)
+
+
+def decide_pytest_par(raw: object, cores: int) -> str:
+    if isinstance(raw, str):
+        return raw
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        return str(raw)
+    return f'-n {max(1, cores // 3)}'
 
 
 def cmd_preflight(args: argparse.Namespace) -> int:
