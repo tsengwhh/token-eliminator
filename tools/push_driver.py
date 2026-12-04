@@ -37,6 +37,7 @@ import legs_tsv  # noqa: E402
 import board_model  # noqa: E402
 from run_state import push_records as read_push_records, in_flight_ticket_paths  # noqa: E402
 import agent_pick  # noqa: E402
+import push_agent_policy  # noqa: E402
 import codex_quota  # noqa: E402
 import decider_select  # noqa: E402
 import protocol_config  # noqa: E402
@@ -140,9 +141,12 @@ def render_unclaimed(items: list[tuple[str, str]]) -> str:
     return '\n'.join(f'{ticket} {stage}' for ticket, stage in items)
 
 
-def _driver_env(*, repo: Path, previous_branch: str = '') -> dict[str, str]:
+def _driver_env(*, repo: Path, previous_branch: str = '', stage: str = 'implement',
+                source: str = 'auto') -> dict[str, str]:
     env = dict(__import__('os').environ)
     env['CLAUDE_PUSH_DRIVER_CHILD'] = '1'
+    env['PROTOCOL_PUSH_AGENT_SOURCE'] = source
+    env['PROTOCOL_PUSH_AGENT_STAGE'] = stage
     env['PROTOCOL_REPO_ROOT'] = str(repo)
     env.pop('CLAUDE_PUSH_CHAIN_LEG', None)
     env.pop('CLAUDE_PUSH_PREVIOUS_BRANCH', None)
@@ -212,83 +216,16 @@ def fast_fail_agent(ticket: str, records, history=None) -> str | None:
     return None
 
 
-def _agent_for(ticket: str, records: dict[str, board_model.PushRecord],
-               header: dict[str, str], *, stage: str = 'implement',
-               quotas: dict | None = None) -> str | None:
-    """Prefer the ticket header, then its latest leg (or soft-exclude the
-    implement agent for review), then weighted quota."""
-    if header.get('Agent'):
-        return header['Agent']
-    matches = [record for record in records.values() if record.ticket == ticket]
-    if stage == 'review':
-        impl_matches = [record for record in matches if record.stage == 'implement']
-        source = impl_matches or matches
-        exclude: tuple[str, ...] = ()
-        if source:
-            latest = max(source, key=lambda record: record.started_at or 0)
-            if latest.agent:
-                exclude = (latest.agent,)
-        agent, reasons = agent_pick.choose(
-            stage='review', exclude=exclude,
-            records=list(records.values()), quotas=quotas,
-        )
-        if agent is None:
-            print(f"push_driver: {ticket} 沒有可用的 agent：{'；'.join(reasons)}")
-        return agent
-    failing = fast_fail_agent(ticket, records)
-    if failing:
-        agent, reasons = agent_pick.choose(exclude=(failing,), records=list(records.values()),
-                                           quotas=quotas)
-        if agent == failing:
-            agent = None
-            reasons = [*reasons, f'{failing}：連續 {board_model.MAX_LEG_HITS} 棒 0 token 速敗']
-        if agent is None:
-            print(f"push_driver: {ticket} 沒有可用的 agent：{'；'.join(reasons)}")
-        else:
-            print(f'push_driver: {ticket} {failing} 連續速敗，不再繼承 → 改派 {agent}')
-        return agent
-    if matches:
-        latest = max(matches, key=lambda record: record.started_at or 0)
-        if latest.agent:
-            return latest.agent
-    if records or quotas is not None:
-        agent, reasons = agent_pick.choose(records=list(records.values()), quotas=quotas)
-    else:
-        agent, reasons = agent_pick.choose()
-    if agent is None:
-        print(f"push_driver: {ticket} 沒有可用的 agent：{'；'.join(reasons)}")
-    return agent
+def _agent_for(ticket, records, header, *, stage='implement', quotas=None):
+    return push_agent_policy.agent_for(
+        ticket, records, header, stage=stage, quotas=quotas, fast_fail=fast_fail_agent)
 
 
-def _usable_agent(repo: Path, rel: str, agent: str, records, quotas: dict,
-                  paused=lambda agent: False, *, stage='implement', header_model='') -> tuple[str | None, str]:
-    """`issues/379`: `agent` as chosen (header, inheritance or weights) unless"""
-    import protocol_config
-    from decider_select import quota_reason
-    supported = agent_pick.PUSH_SUPPORTED
-    min_quota = protocol_config.configured('decider_min_quota_percent', protocol_config.DEFAULT_MIN_QUOTA_PERCENT)
-    fallback_name = (protocol_config.configured('agy_fallback_model', 'claude-sonnet-5-5-medium')
-                     if stage == 'implement' and not header_model else '')
-    why = None
-    if paused(agent):
-        why = '停派中'
-    elif agent in supported and agent in quotas:
-        why = quota_reason(agent, quotas[agent], min_quota, unknown_allowed=True)
-        if agent == 'agy' and agent_pick.agy_fallback_model(
-                quotas[agent], min_quota=min_quota, stage=stage,
-                header_model=header_model, fallback_model=fallback_name):
-            why = None
-    if why is None:
-        return agent, ''
-    weights = protocol_config.configured('push_agent_weights', {'codex': 8, 'claude': 2})
-    others = {name: weight for name, weight in weights.items()
-              if name != agent and name in supported and name in quotas and not paused(name)}
-    chosen, reasons = agent_pick.pick(list(records.values()), quotas, others, min_quota=min_quota,
-                                       agy_fallback_model_name=fallback_name)
-    if chosen is None:
-        return None, '；'.join([f'{agent}：{why}', *reasons])
-    print(f'push_driver: {rel} {agent} 不可用（{why}）→ 改派 {chosen}')
-    return chosen, ''
+def _usable_agent(repo, rel, agent, records, quotas, paused=lambda agent: False, *,
+                  stage='implement', header_model='', fixed=False):
+    return push_agent_policy.usable_agent(
+        repo, rel, agent, records, quotas, paused, stage=stage,
+        header_model=header_model, fixed=fixed, fast_fail=fast_fail_agent)
 
 
 def _set_header(text: str, updates: dict[str, str]) -> str:
@@ -502,6 +439,27 @@ def _dispatchable_unclaimed(items: list[tuple[str, str]], header_reader,
     return dispatchable
 
 
+def _run_one_usable(ticket, stage, agent, records, header):
+    if agent is None:
+        return None, None
+    import protocol_config
+    policy = protocol_config.resolve_role_policies()[stage]
+    quotas = agent_pick.fetch_quotas(policy.candidates)
+    chosen, why = _usable_agent(
+        REPO, ticket, agent, records, quotas,
+        lambda name: _active_pause(REPO, time.time(), name) is not None,
+        stage=stage, header_model=header.get('Model', ''), fixed=bool(header.get('Agent')))
+    if chosen is None:
+        print(f'push_driver: {ticket} 沒有可用的 agent：{why}')
+    model = None
+    if chosen == 'agy':
+        model = agent_pick.agy_fallback_model(
+            quotas.get('agy'), stage=stage, header_model=header.get('Model', ''),
+            min_quota=protocol_config.configured(
+                'decider_min_quota_percent', protocol_config.DEFAULT_MIN_QUOTA_PERCENT))
+    return chosen, model
+
+
 def run_one(records: list[board_model.PushRecord],
             unclaimed_items: list[tuple[str, str]] | None = None,
             *, header_reader=_header,
@@ -514,15 +472,19 @@ def run_one(records: list[board_model.PushRecord],
             return 0
         if _waiting_on_after(record.ticket, header):
             continue
-        agent = _agent_for(record.ticket, {**push_records(), record.run_id: record},
-                           header, stage=record.stage)
+        current_records = {**push_records(), record.run_id: record}
+        agent = _agent_for(record.ticket, current_records, header, stage=record.stage)
+        agent, model = _run_one_usable(record.ticket, record.stage, agent, current_records, header)
         if agent is None:
             continue
         command = [
             'bash', str(CORE / 'tools' / 'push_one.sh'),
             record.ticket, record.stage, '--agent', agent,
         ]
-        env = _driver_env(repo=REPO, previous_branch=record.branch)
+        if model:
+            command.extend(['--model', model])
+        env = _driver_env(repo=REPO, previous_branch=record.branch, stage=record.stage,
+                          source='header' if header.get('Agent') else 'auto')
         completed = subprocess.run(command, cwd=REPO, env=env)
         return completed.returncode
     if not unclaimed_items:
@@ -532,11 +494,17 @@ def run_one(records: list[board_model.PushRecord],
         return 0
     ticket, stage = dispatchable[0]
     records = push_records()
-    agent = _agent_for(ticket, records, header_reader(ticket), stage=stage)
+    header = header_reader(ticket)
+    previous_branch = _dead_leg_branch(REPO, ticket, records, stage=stage)
+    agent = _agent_for(ticket, records, header, stage=stage)
+    agent, model = _run_one_usable(ticket, stage, agent, records, header)
     if agent is None:
         return 0
     command = ['bash', str(CORE / 'tools' / 'push_one.sh'), ticket, stage, '--agent', agent]
-    env = _driver_env(repo=REPO, previous_branch=_dead_leg_branch(REPO, ticket, records, stage=stage))
+    if model:
+        command.extend(['--model', model])
+    env = _driver_env(repo=REPO, previous_branch=previous_branch,
+                      stage=stage, source='header' if header.get('Agent') else 'auto')
     completed = subprocess.run(command, cwd=REPO, env=env)
     return completed.returncode
 
@@ -756,7 +724,8 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
         if not quotas:
             quotas.update(agent_pick.fetch_quotas(agent_pick.PUSH_SUPPORTED))
         chosen, why = _usable_agent(repo, rel, agent, push_records, quotas, paused,
-                                   stage=stage, header_model=header_of(rel).get('Model', ''))
+                                   stage=stage, header_model=header_of(rel).get('Model', ''),
+                                   fixed=bool(header_of(rel).get('Agent')))
         if chosen is None:
             print(f'push_driver: {rel} 沒有可用的 agent：{why}')
         return chosen
@@ -814,14 +783,6 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
                 return True
         elif not _within_overlap_cap(mine, active_legs, SOFT_OVERLAP_CAP, touches):
             return False
-        chosen = _agent_for(rel, push_records, header, stage=stage)
-        agent = None if chosen is None else usable(rel, chosen, stage)
-        if agent is None:
-            return False
-        command = ['bash', str(script), rel, stage, '--agent', agent]
-        add_fallback_model(command, rel, agent, stage)
-        if agent != chosen:
-            command.append('--override-agent')
         previous_branch = ''
         if record.branch:
             try:
@@ -833,9 +794,18 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
             except (OSError, subprocess.SubprocessError):
                 exists = False
             previous_branch = record.branch if exists else ''
+        chosen = _agent_for(rel, push_records, header, stage=stage)
+        agent = None if chosen is None else usable(rel, chosen, stage)
+        if agent is None:
+            return False
+        command = ['bash', str(script), rel, stage, '--agent', agent]
+        add_fallback_model(command, rel, agent, stage)
+        if agent != chosen:
+            command.append('--override-agent')
         began = time.time()
         try:
-            proc = subprocess.Popen(command, cwd=repo, env=_driver_env(repo=repo, previous_branch=previous_branch),
+            proc = subprocess.Popen(command, cwd=repo, env=_driver_env(repo=repo, previous_branch=previous_branch,
+                                                    stage=stage, source='header' if header.get('Agent') else 'auto'),
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except (OSError, subprocess.SubprocessError) as exc:
             print(f'push_driver: {rel} 起不來：{exc}')
@@ -880,6 +850,7 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
                 return True
         elif not _within_overlap_cap(declared_touches, active_legs, SOFT_OVERLAP_CAP, touches):
             return False
+        previous_branch = _dead_leg_branch(repo, rel, push_records, stage=stage)
         if stage == 'implement':
             agent = _agent(repo, rel, texts.get(rel, ''), records=push_records)
         else:
@@ -897,7 +868,8 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
         began = time.time()
         try:
             proc = subprocess.Popen(command, cwd=repo, env=_driver_env(
-                repo=repo, previous_branch=_dead_leg_branch(repo, rel, push_records, stage=stage)),
+                repo=repo, previous_branch=previous_branch,
+                stage=stage, source='header' if ticket_header.get('Agent') else 'auto'),
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except (OSError, subprocess.SubprocessError) as exc:
             print(f'push_driver: {rel} 起不來：{exc}')
@@ -1017,19 +989,33 @@ def _queue_stall_state(repo: Path) -> tuple[int, str]:
     ]
     if any(r.kind == 'ok' for r in ready_rows):
         paused_map = board_model.read_paused_agents(repo, now=time.time())
-        weights = protocol_config.configured('push_agent_weights', {'claude': 1, 'codex': 1, 'agy': 1})
-        supported = tuple(weights) or agent_pick.PUSH_SUPPORTED
-        if board_model.LEGACY_PAUSE_KEY in paused_map or all(a in paused_map for a in supported):
+        if board_model.LEGACY_PAUSE_KEY in paused_map:
             return waiting_count, 'agent 暫停或額度不足'
         try:
-            quotas = agent_pick.fetch_quotas(supported)
-            chosen, _reasons = agent_pick.pick(
-                [], quotas, weights, exclude=tuple(paused_map),
-                min_quota=protocol_config.configured(
-                    'decider_min_quota_percent', protocol_config.DEFAULT_MIN_QUOTA_PERCENT),
-            )
-            if chosen is None:
-                return waiting_count, 'agent 暫停或額度不足'
+            quotas = agent_pick.fetch_quotas(agent_pick.PUSH_SUPPORTED)
+            records = read_push_records(board_model.push_state_dir())
+            available = False
+            reasons = []
+            for row in ready_rows:
+                if row.kind != 'ok':
+                    continue
+                rel = row.ticket.full_path
+                header = _parse_header(row.ticket.text)
+                agent = _agent_for(rel, records, header, quotas=quotas)
+                if agent is None:
+                    policy = protocol_config.resolve_role_policies()['implement']
+                    reasons.append(policy.error or policy.wait_reason or (
+                        '票頭 Agent 不在角色池' if header.get('Agent') else '角色池內無可用 agent'))
+                    continue
+                agent, why = _usable_agent(
+                    repo, rel, agent, records, quotas, lambda name: name in paused_map,
+                    header_model=header.get('Model', ''), fixed=bool(header.get('Agent')))
+                if agent is not None:
+                    available = True
+                    break
+                reasons.append(why)
+            if not available:
+                return waiting_count, 'agent 暫停或額度不足：' + '；'.join(dict.fromkeys(reasons))
         except Exception:
             pass
     blocker_labels = (

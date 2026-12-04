@@ -94,19 +94,26 @@ def _history():
     return records
 
 
-def choose() -> tuple[str | None, list[str]]:
-    weights = protocol_config.configured('decider_agent_weights', {})
+def choose(*, preferred: str | None = None) -> tuple[str | None, list[str]]:
+    """Select within current decider policy; a fixed preference waits on exclusion."""
+    policy = protocol_config.resolve_role_policies()['decider']
+    if policy.error or policy.wait_reason:
+        return None, [policy.error or policy.wait_reason]
+    allowed = policy.candidates
+    if preferred is not None:
+        if preferred not in allowed:
+            return None, [f'{preferred}：不在 decider 正權重池（來源：{policy.source}），等待']
+        allowed = (preferred,)
     min_quota = protocol_config.configured('decider_min_quota_percent', protocol_config.DEFAULT_MIN_QUOTA_PERCENT)
     reasons = []
-    if weights:
+    if policy.mode == 'weighted' and preferred is None:
         from agent_pick import pick
-        weights = {a: w for a, w in weights.items() if a in SUPPORTED}
-        quotas = {agent: _quota(agent, reasons) for agent in weights}
+        weights = {agent: policy.weights[agent] for agent in allowed}
+        quotas = {agent: _quota(agent, reasons) for agent in allowed}
         selected, excluded = pick(_history(), quotas, weights, min_quota=min_quota, unknown_allowed=False)
         return selected, reasons + excluded
-    allowed = protocol_config.configured('decider_agents', ('codex', 'claude'))
     for agent in allowed:
-        quotas = {agent: _quota(agent, reasons)} if agent in SUPPORTED else {}
+        quotas = {agent: _quota(agent, reasons)}
         selected, excluded = select(quotas, (agent,), min_quota)
         reasons.extend(excluded)
         if selected is not None:

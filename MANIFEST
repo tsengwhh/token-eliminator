@@ -40,6 +40,7 @@ tools/dead_tool_scan.py
 tools/deadref.py
 tools/decider_loop.py
 tools/decider_select.py
+tools/lib/decider_messages.py
 tools/lib/quota_cache.py
 tools/decider_turn.sh
 tools/remote_chat.py
@@ -79,6 +80,7 @@ tools/lib/pytest_par.sh
 tools/internal/prune_push_sessions.py
 tools/prune_push_sessions.sh
 tools/push_driver.py
+tools/lib/push_agent_policy.py
 tools/push_one.sh
 tools/lib/push_state.py
 tools/lib/codex_hooks.sh
