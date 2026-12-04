@@ -33,7 +33,7 @@
 維護 `roles/` 時，角色契約只收權限、引用與路由出口，操作步驟指向對應 skill；
 保留「權限與邊界、引用 Skills、引用腳本與規格、路由出口」四段骨架，單檔不超過 50 行，
 skill 與工具引用使用 `.protocol/` 路徑。修改後在協定 repo 跑
-`.venv/bin/python -m pytest -q tests/test_role_contracts.py`，核對結構與引用存在性。
+`static_scan.py`（協定 repo 的 internal 工具），核對引用存在性。
 
 ## 這套東西解決的問題（一句話）
 

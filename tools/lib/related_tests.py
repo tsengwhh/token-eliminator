@@ -35,25 +35,23 @@ TESTS_DIR = 'tests'
 ADDED_FILE_TESTS: dict[str, tuple[str, ...]] = {
     'tools/': (
         'test_dead_tool_scan.py',
-        'test_documented_tools_can_actually_be_run.py',
-        'test_every_tool_declares_its_role.py',
         'test_manifest_scan.py',
         'test_rulebook_drift.py',
         'test_unshippable_literal_scan.py',
         'test_protocol_keys_are_documented.py',
         'test_session_brief_flags_rulebook_drift.py',
+        'test_static_scan.py',
         'test_venv_python_fallback.py',
     ),
-    'docs/agents/': ('test_docs_agents_heading_counts.py',),  # mount-literal
+    'docs/agents/': ('test_static_scan.py',),  # mount-literal
 }
 
 CHANGED_FILE_TESTS: dict[str, tuple[str, ...]] = {
     'docs/agents/': ('test_protocol_mount_paths.py',),
     'tools/': (
         'test_protocol_mount_paths.py',
-        'test_every_tool_declares_its_role.py',
         'test_protocol_keys_are_documented.py',
-        'test_tools_bootstrap.py',
+        'test_static_scan.py',
     ),
 }
 

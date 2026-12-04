@@ -81,7 +81,7 @@
 `repo_root()` 以非空的 `PROTOCOL_REPO_ROOT` 經 `Path.resolve()` 後為準；未設或空字串時，core root 有 `.protocol-core` 標記（掛載的版本目錄）
 就取 cwd 的 `git rev-parse --show-toplevel`，不在 git repo 裡 exit 2；沒有標記（協定 repo 本身）回傳 `core_root()`。
 所以在消費者執行協定工具時，cwd 要在那個 repo 裡；shell 端 `protocol_roots.sh` 的 `PROTOCOL_REPO_ROOT` 預設值同一條規則。
-需要 tools 內 import 的 Python 入口，在第一個 tools 內 import 前放置 `Tool import bootstrap` 區塊，由 `Path(__file__).resolve()` 向上找最近的 tools 目錄，將 `.protocol/tools/`、`.protocol/tools/lib/`、`.protocol/tools/internal/` 加入 `sys.path`；不依賴 cwd 或 PYTHONPATH。`tests/test_tools_bootstrap.py` 檢查入口在四種目錄、外部 cwd 與 Python `-I` 下的搜尋路徑。
+需要 tools 內 import 的 Python 入口，在第一個 tools 內 import 前放置 `Tool import bootstrap` 區塊，由 `Path(__file__).resolve()` 向上找最近的 tools 目錄，將 `.protocol/tools/`、`.protocol/tools/lib/`、`.protocol/tools/internal/` 加入 `sys.path`；不依賴 cwd 或 PYTHONPATH。`static_scan.py` 的 layout 類檢查每個入口的區塊是已知的兩種之一、且在第一個 tools 內 import 之前；`tests/test_static_scan.py` 在四種目錄、外部 cwd 與 Python `-I` 下執行這兩種區塊。
 
 ### 工具的 fixture 與隔離入口檢查
 
@@ -208,17 +208,17 @@ SESSION_ROLE=implementer claude
 ## 依角色
 
 每支工具的檔頭都有一行 `#: role: <角色>[, <角色>]`（`issues/244`），一支工具可以有兩個角色。
-**角色只是註解，執行時沒有任何東西會讀它**；`tests/test_every_tool_declares_its_role.py` 負責檢查它跟實際的掛載、import 以及下面這份清單一致。
+**角色只是註解，執行時沒有任何東西會讀它**；`static_scan.py` 的 layout 類檢查它跟實際的掛載、import 以及下面這份清單一致。
 
 新增或搬動工具時，依第一個 `#: role:` 行定位：`cli`／`cli, lib` 留在 `.protocol/tools/`，
-`hook`／`hook, lib` 放在 `.protocol/tools/hooks/`，`lib`／`lib, internal` 放在 `.protocol/tools/lib/`，`internal`／`internal, lib` 與 marker 資料檔放在 `.protocol/tools/internal/`。第一個角色決定目錄；`tests/test_tools_layout_follows_role.py` 檢查目錄與角色一致。
+`hook`／`hook, lib` 放在 `.protocol/tools/hooks/`，`lib`／`lib, internal` 放在 `.protocol/tools/lib/`，`internal`／`internal, lib` 與 marker 資料檔放在 `.protocol/tools/internal/`。第一個角色決定目錄；同一類檢查目錄與角色一致。
 搬動 hook 時，更新所有現行引用，包含 `.claude/settings.json` 與 `.protocol/docs/agents/settings-hooks.json`；
-`tests/test_settings_tool_paths_exist.py` 檢查兩份設定的 `command` 內每個 `.protocol/tools/...` 引用存在。
+`static_scan.py` 的 tool_refs 類檢查兩份設定的 `command` 內每個 `.protocol/tools/...` 引用存在。
 這條守衛只量檔案存在性；確認 hook 實際執行仍須觸發對應事件。
 
 - **hook：由 Claude Code／Codex／Agy 的 hook 直接呼叫，或本身就是 hook 的主體**（15）：`agy_hook_adapter.py`、`codex_stop_dispatch.sh`、`kill_guard.py`、`kill_guard.sh`、`pipeline_guard.py`、`pipeline_guard.sh`、`push_stop_gate.sh`、`push_suite_guard.py`、`push_suite_guard.sh`、`push_write_guard.sh`、`remote_guard.py`、`remote_guard.sh`、`session_start_brief.sh`、`statusline.py`、`stop_gate.sh`
 - **cli：人或 session 手動執行的指令**（56）：`agent_pick.py`、`agent_scorecard.py`、`agy_quota.py`、`auto_reinstall.sh`、`board.py`、`board_hub.py`、`board_serve.py`、`check_queue.py`、`claim_ticket.sh`、`claude_quota.py`、`close_reproduced.py`、`close_ticket.sh`、`codex_quota.py`、`context_profile.py`、`cost_report.py`、`cut_release.py`、`dead_tool_scan.py`、`deadref.py`、`decider_loop.py`、`decider_select.py`、`decider_turn.sh`、`fastlane_session.py`、`import_issues.py`、`inbox_wait.py`、`integrate.sh`、`land.sh`、`link_skills.sh`、`mutate.sh`、`needs_reinstall.sh`、`needs_reverify.sh`、`new_issue.sh`、`new_worktree.sh`、`notify.sh`、`premise_backfill.sh`、`premise_gate.py`、`prune_push_sessions.sh`、`publish_release.sh`、`push_driver.py`、`push_one.sh`、`record_fastlane.py`、`record_kill.py`、`remote_chat.py`、`remote_chat_turn.sh`、`remote_revert.sh`、`report_upstream.sh`、`roster.py`、`rule_anchor_scan.py`、`rulebook_churn.py`、`seize.sh`、`services.sh`、`subagent_brief.sh`、`take_ticket.sh`、`telegram_watch.sh`、`ticket_preflight.py`、`trunk_red_report.py`、`trunk_verify.sh`
 - **lib：被其他工具 import 或 source，也可保留供其他工具呼叫的直接執行入口**（54）：`agent_pick.py`、`agent_runner.py`、`agy_quota.py`、`board.py`、`board_model.py`、`board_registry.py`、`check_queue.py`、`claude_quota.py`、`close_ticket.py`、`codex_hooks.sh`、`codex_quota.py`、`codex_session.py`、`cost_report.py`、`decider_loop.py`、`decider_select.py`、`fastlane_session.py`、`inbox_scan.py`、`inbox_wait.py`、`legs_tsv.py`、`list_claude_sessions.py`、`loop_lock.py`、`main_tree_guard.sh`、`pipeline_guard.py`、`premise_gate.py`、`protocol_config.py`、`protocol_core.py`、`protocol_ref.py`、`protocol_roots.py`、`protocol_roots.sh`、`push_driver.py`、`push_state.py`、`push_suite_guard.py`、`pytest_par.sh`、`quota_cache.py`、`quota_state.py`、`record_decider.py`、`record_fastlane.py`、`related_tests.py`、`remote_guard.py`、`repo_lock_scope.sh`、`repo_scope.py`、`roster.py`、`rule_anchor_scan.py`、`rule_hit.py`、`run_state.py`、`services_registry.py`、`session_role.py`、`ticket_header.py`、`ticket_level.py`、`ticket_markdown.py`、`token_prices.py`、`touches.py`、`trunk_state.py`、`unmerged_work.py`
-- **internal：掃描用、一次性，或只被測試及其他工具以子行程呼叫**（16）：`codex_catalog.py`、`inbox_scan.py`、`manifest_scan.py`、`protocol_core.py`、`prune_push_sessions.py`、`queue_merge.py`、`quota_state.py`、`related_tests.py`、`rulebook_drift.py`、`stop_gate_turn.py`、`sweep_worktrees.sh`、`telegram_parse.py`、`unshippable_literal_scan.py`、`verify_head_guard.sh`、`verify_lock.sh`、`watcher_standdown.py`。`manifest_scan.py` 另檢查投放的檔有沒有引用不投放的文件（issues/427）
+- **internal：掃描用、一次性，或只被測試及其他工具以子行程呼叫**（17）：`codex_catalog.py`、`inbox_scan.py`、`manifest_scan.py`、`protocol_core.py`、`prune_push_sessions.py`、`queue_merge.py`、`quota_state.py`、`related_tests.py`、`rulebook_drift.py`、`static_scan.py`、`stop_gate_turn.py`、`sweep_worktrees.sh`、`telegram_parse.py`、`unshippable_literal_scan.py`、`verify_head_guard.sh`、`verify_lock.sh`、`watcher_standdown.py`。`manifest_scan.py` 另檢查投放的檔有沒有引用不投放的文件（issues/427）。`static_scan.py [根目錄]` 一次檢查連結、MANIFEST、文件指名的工具與設定引用、工具角色與佈局（四類 `links`／`manifest`／`tool_refs`／`layout`），有違規就非零 exit（issues/779）
 
 `lib/legs_tsv.py` 提供 `legs_path(repo)`、`rows(path)` 與 frozen `Row`，供 Python 工具共用持久 leg log 的路徑與解析；`rows(path, first=True)` 保留舊讀取端遇到重複 key 時取第一個值的行為。

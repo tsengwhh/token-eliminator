@@ -28,5 +28,5 @@ description: 架構圖同步——當架構拓樸（角色分層、背景服務�
      `style X fill:#e0e7ff,stroke:#4338ca,color:#1f2328,stroke-width:2px`。
    - 控制單圖節點密度：圖只呈現「層級、流向與責任邊界」，細部參數與 CLI 選項留在對應表格。
 5. **驗收並提交**：
-   - 跑 `.venv/bin/pytest -q tests/test_docs_agents_heading_counts.py tests/test_protocol_mount_paths.py tests/test_repo_relative_markdown_links.py tests/test_cut_release.py` 確認全過。
+   - 跑 `.venv/bin/pytest -q tests/test_static_scan.py tests/test_protocol_mount_paths.py tests/test_cut_release.py` 確認全過。
    - 以明確路徑 `git add` 並提交，commit 訊息寫明更新了哪張圖與對應的拓樸變化。
