@@ -52,6 +52,7 @@ tools/claim_ticket.sh
 tools/internal/inbox_scan.py
 tools/inbox_wait.py
 tools/integrate.sh
+tools/lib/integrate_ops.py
 tools/internal/queue_merge.py
 tools/internal/quota_state.py
 tools/lib/related_tests.py

@@ -179,60 +179,18 @@ integrate_one() {
         "$(git -C "$REPO" rev-parse master)" "$WT" "$BRANCH"
 }
 
-POST_MERGE_RETRIES=3
-
-resolve_queue_only_conflict() {  # resolve_queue_only_conflict <worktree>
-    local WT="$1" UNMERGED
-    local WT_CORE="$(protocol_companion_root "$WT")"
-    UNMERGED="$(git -C "$WT" diff --name-only --diff-filter=U)"
-    [ "$UNMERGED" = '.scratch/QUEUE.md' ] || return 1
-    python3 -S "$TOOLS_DIR/internal/queue_merge.py" "$WT/.scratch/QUEUE.md" "$WT" || return 1
-    [ -f "$WT_CORE/tools/check_queue.py" ] || return 1
-    PROTOCOL_REPO_ROOT="$WT" python3 -S "$WT_CORE/tools/check_queue.py" --rows-only || return 1
-    git -C "$WT" add .scratch/QUEUE.md || return 1
-    git -C "$WT" commit --no-edit || return 1
-    printf 'QUEUE.md 列衝突已自動解\n'
-}
-
-related_flake_confirmed() {
-    local out="$1" node attempt scope state stamp
-    local -a nodes
-    mapfile -t nodes < <(awk '/^FAILED / { name = substr($0, 8); sub(/ - .*/, "", name); print name }' "$out")
-    [ "${#nodes[@]}" -ge 1 ] && [ "${#nodes[@]}" -le 20 ] || return 1
-    for attempt in 1 2 3; do
-        printf '\n== 相關測試單跑確認 %s/3（%s 條）==\n' "$attempt" "${#nodes[@]}"
-        ( cd "$WT" && timeout 600 env -u PYTEST_ADDOPTS "$RPY" -m pytest -q -p no:xdist "${nodes[@]}" ) 7>&- 9>&- || return 1
-    done
-    printf '相關測試 flake：%s 條，單跑 3 次皆綠，照常整合\n' "${#nodes[@]}"
-    printf '  %s\n' "${nodes[@]}"
-    scope="$(bash -c 'source "$1/lib/repo_lock_scope.sh"; repo_scope_id "$2"' _ "$TOOLS_DIR" "$REPO")"
-    state="${XDG_STATE_HOME:-$HOME/.local/state}/claude-trunk-verify-$scope"
-    mkdir -p "$state"
-    stamp="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    for node in "${nodes[@]}"; do
-        printf '%s\t%s\t%s\n' "$stamp" "$(git -C "$WT" rev-parse HEAD)" "$node" >> "$state/integrate-flakes.tsv"
-    done
-}
-
 post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
     local arg="$1"; shift
     local -a TEST_CMD=()
     if [ "${1:-}" = '--' ]; then shift; TEST_CMD=("$@"); fi
-    local WT COMMON REPO BRANCH DIRTY WT_CORE
+    local WT COMMON REPO BRANCH WT_CORE
     WT="$(resolve_worktree "$arg")"
     WT_CORE="$(protocol_companion_root "$WT")"
     COMMON="$(git -C "$WT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" \
         || die "問不出主樹的位置：$WT"
     REPO="$(dirname "$COMMON")"
     BRANCH="$(git -C "$WT" rev-parse --abbrev-ref HEAD 2>/dev/null)"
-    [ -n "$BRANCH" ] && [ "$BRANCH" != HEAD ] \
-        || die "這棵樹是 detached HEAD，沒有具名 branch 可以 --ff-only：$WT"
-
-    DIRTY="$(git -C "$WT" status --porcelain)"
-    if [ -n "$DIRTY" ]; then
-        printf '工作區沒 commit 乾淨，先處理再跑這支工具：\n%s\n' "$DIRTY" >&2
-        exit 10
-    fi
+    python3 -S "$TOOLS_DIR/lib/integrate_ops.py" --preflight "$WT" "$BRANCH" || exit $?
 
     local QLOCK QWAIT="${INTEGRATE_QUEUE_WAIT:-1800}" QSTART=$SECONDS QPID
     QLOCK="$(bash -c 'source "$1/lib/repo_lock_scope.sh"; integration_queue_lock "$2"' _ "$TOOLS_DIR" "$REPO")"
@@ -260,201 +218,8 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
         fi
     fi
 
-    local attempt=0 MASTER_SHA BEFORE AFTER TESTED_MASTER='' SKIP_TESTS=0
-    while true; do
-        MASTER_SHA="$(git -C "$REPO" rev-parse --verify master 2>/dev/null)" \
-            || die "問不出 master：$REPO"
-        printf '\n== git -C %s merge %s ==\n' "$WT" "${MASTER_SHA:0:7}"
-        if ! git -C "$WT" merge "$MASTER_SHA" -m "Merge master (${MASTER_SHA:0:7}) into $BRANCH"; then
-            if ! resolve_queue_only_conflict "$WT"; then
-                report_merge_conflict "$WT"
-                exit 11
-            fi
-        fi
-        SKIP_TESTS=0
-        if [ -n "$TESTED_MASTER" ] && [ "$TESTED_MASTER" != "$MASTER_SHA" ]; then
-            local EXEMPT_RE CHANGED
-            if EXEMPT_RE="$(bash "$TOOLS_DIR/needs_reverify.sh" --exempt-regex)" && [ -n "$EXEMPT_RE" ] \
-                    && CHANGED="$(git -c core.quotepath=off -C "$REPO" diff --name-only "$TESTED_MASTER" "$MASTER_SHA")" \
-                    && [ -n "$CHANGED" ] \
-                    && ! grep -qvE "$EXEMPT_RE" <<< "$CHANGED"; then
-                SKIP_TESTS=1
-                printf '\nmaster 只多了文件類改動（%s 個檔），沿用上一輪的測試結果（%s）\n' \
-                    "$(grep -c '' <<< "$CHANGED")" "${TESTED_MASTER:0:7}"
-            fi
-        fi
-        if git -c core.quotepath=off -C "$WT" diff --name-only "$MASTER_SHA...HEAD" | grep -q '^\.scratch/'; then
-            if [ -f "$WT_CORE/tools/check_queue.py" ]; then
-                printf '\n== check_queue.py --rows-only（在 %s）==\n' "$WT"
-                if ! PROTOCOL_REPO_ROOT="$WT" python3 -S "$WT_CORE/tools/check_queue.py" --rows-only; then
-                    printf '\n票頭與 QUEUE.md 不一致：merge commit 留著，master 沒動，不自動 --fix。\n' >&2
-                    exit 16
-                fi
-            else
-                printf '\n（%s 沒有 .protocol/tools/check_queue.py，略過票頭與 QUEUE.md 的一致性檢查）\n' "$WT"
-            fi
-        fi
-        local FAST_CHECKS='' CHECK
-        if [ -f "$WT_CORE/tools/lib/protocol_config.py" ]; then
-            FAST_CHECKS="$(PROTOCOL_REPO_ROOT="$WT" python3 -S "$WT_CORE/tools/lib/protocol_config.py" get premerge_fast_checks)" \
-                || die "protocol 設定檔無法讀取（premerge_fast_checks）。"
-        fi
-        while IFS= read -r CHECK; do
-            [ -n "$CHECK" ] || continue
-            printf '\n== premerge_fast_checks：%s（在 %s）==\n' "$CHECK" "$WT"
-            if ! ( cd "$WT" && bash -c "$CHECK" ); then
-                printf '\npremerge_fast_checks 紅：%s\nmerge commit 留著，master 沒動。\n' "$CHECK" >&2
-                exit 12
-            fi
-        done <<< "$FAST_CHECKS"
-        if [ "$SKIP_TESTS" -eq 0 ] && [ -f "$WT/tests/run_static_guards.py" ]; then
-            printf '\n== tests/run_static_guards.py（在 %s）==\n' "$WT"
-            if ! ( cd "$WT" && python3 tests/run_static_guards.py ) 7>&- 9>&-; then
-                printf '\n靜態守衛紅：tests/run_static_guards.py\nmerge commit 留著，master 沒動。\n' >&2
-                exit 12
-            fi
-        fi
-        if [ "$SKIP_TESTS" -eq 0 ] && [ "${#TEST_CMD[@]}" -gt 0 ]; then
-            printf '\n== %s（在 %s）==\n' "${TEST_CMD[*]}" "$WT"
-            if ! ( cd "$WT" && "${TEST_CMD[@]}" ) 7>&- 9>&-; then
-                printf '\n測試指令紅：merge commit 留著，master 沒動。\n' >&2
-                exit 12
-            fi
-        fi
-        local RPY=python3 CAND
-        for CAND in "$WT/.venv/bin/python" "$REPO/.venv/bin/python" python3; do
-            [ -x "$CAND" ] && { RPY="$CAND"; break; }
-        done
-        if [ "$SKIP_TESTS" -eq 1 ]; then
-            :
-        elif [ -f "$WT_CORE/tools/lib/related_tests.py" ] && [ -d "$WT/tests" ] \
-                && "$RPY" -c 'import pytest' >/dev/null 2>&1; then
-            local RELATED REL_FILES=() REL T
-            if ! ( cd "$WT" && PROTOCOL_REPO_ROOT="$WT" python3 -S "$WT_CORE/tools/lib/related_tests.py" --enabled ); then  # mount-literal
-                printf '\n（premerge_related_tests 設為 false，略過相關測試）\n'
-            else
-                if ! RELATED="$(PROTOCOL_REPO_ROOT="$WT" python3 -S "$WT_CORE/tools/lib/related_tests.py" --ranked "$MASTER_SHA" HEAD 2>/dev/null)"; then
-                    RELATED="$(PROTOCOL_REPO_ROOT="$WT" python3 -S "$WT_CORE/tools/lib/related_tests.py" "$MASTER_SHA" HEAD)" \
-                        || die "related_tests.py 失敗：$WT"
-                fi
-                while IFS= read -r REL; do
-                    [ -n "$REL" ] || continue
-                    for T in "${TEST_CMD[@]}"; do
-                        case "$T" in "$REL"|*/"${REL##*/}"|"${REL##*/}") continue 2 ;; esac
-                    done
-                    REL_FILES+=("$REL")
-                done <<< "$RELATED"
-                if [ "${#REL_FILES[@]}" -gt 0 ]; then
-                    local REL_LIMIT
-                    REL_LIMIT="$(python3 -S - "$TOOLS_DIR" "${REL_FILES[@]}" <<'PYEOF'
-import os
-import sys
-sys.path.insert(0, sys.argv[1] + '/hooks')
-try:
-    import push_suite_guard
-except ModuleNotFoundError as exc:
-    if exc.name != 'push_suite_guard':
-        raise
-    push_suite_guard = None
-suite_too_large = getattr(push_suite_guard, 'suite_too_large', None)
-if suite_too_large is None:
-    print('舊協定沒有 suite_too_large，未套用自動相關測試上限，沿用原行為。', file=sys.stderr)
-else:
-    reason = suite_too_large(sys.argv[2:], os.environ)
-    if reason:
-        print(getattr(push_suite_guard, 'PUSH_TEST_FILE_LIMIT', 30))
-PYEOF
-)" || die '自動相關測試上限判斷失敗，停止整合。'
-                    local RUN_FILES=("${REL_FILES[@]}")
-                    local DEFERRED_FILES=()
-                    if [ -n "$REL_LIMIT" ]; then
-                        RUN_FILES=("${REL_FILES[@]:0:$REL_LIMIT}")
-                        DEFERRED_FILES=("${REL_FILES[@]:$REL_LIMIT}")
-                        printf '\n自動相關測試超過上限（共 %s 個檔，上限 %s）：先跑前 %s 個高優先檔，其餘 %s 個延後交給 trunk_verify.sh\n' \
-                            "${#REL_FILES[@]}" "$REL_LIMIT" "${#RUN_FILES[@]}" "${#DEFERRED_FILES[@]}"
-                        printf '延後：%s\n' "${DEFERRED_FILES[@]}"
-                    fi
-                    if [ "${#RUN_FILES[@]}" -gt 0 ]; then
-                        printf '\n== 相關測試（%s 個檔，issues/278）（在 %s）==\n' "${#RUN_FILES[@]}" "$WT"
-                        local T0=$SECONDS
-                        local -a XDIST=()
-                        local PAR_RAW
-                        if "$RPY" -c 'import xdist' >/dev/null 2>&1; then
-                            PAR_RAW="$(PROTOCOL_REPO_ROOT="$WT" pytest_par "$RPY" "$WT_CORE")" \
-                                || die 'protocol 設定檔無法讀取（push_pytest_addopts）。'
-                            read -r -a XDIST <<< "$PAR_RAW"
-                        fi
-                        local REL_OUT REL_RC
-                        REL_OUT="$(mktemp)"
-                        ( cd "$WT" && "$RPY" -m pytest -q "${XDIST[@]}" "${RUN_FILES[@]}" ) 7>&- 9>&- 2>&1 | tee "$REL_OUT"
-                        REL_RC="${PIPESTATUS[0]}"
-                        if [ "$REL_RC" -ne 0 ]; then
-                            if ! related_flake_confirmed "$REL_OUT"; then
-                                rm -f "$REL_OUT"
-                                printf '\n相關測試紅：merge commit 留著，master 沒動。\n' >&2
-                                exit 12
-                            fi
-                        fi
-                        rm -f "$REL_OUT"
-                        printf '相關測試：%s 個檔，%s 秒\n' "${#RUN_FILES[@]}" "$(( SECONDS - T0 ))"
-                    fi
-                else
-                    printf '\n（沒有需要加跑的相關測試）\n'
-                fi
-            fi
-        else
-            printf '\n（%s 沒有 .protocol/tools/lib/related_tests.py、tests/ 或 .venv，略過相關測試）\n' "$WT"
-        fi
-        [ "$SKIP_TESTS" -eq 1 ] || TESTED_MASTER="$MASTER_SHA"
-        BEFORE="$(git -C "$REPO" rev-parse master)"
-        printf '\n== git -C %s merge --ff-only %s ==\n' "$REPO" "$BRANCH"
-        if git -C "$REPO" merge --ff-only "$BRANCH"; then
-            AFTER="$(git -C "$REPO" rev-parse master)"
-            if [ "$AFTER" = "$BEFORE" ]; then
-                printf '\n什麼都沒有合併進去（Already up to date）——不清理，十之八九是忘了 commit：%s\n' \
-                    "$WT" >&2
-                exit 15
-            fi
-            break
-        fi
-        if [ "$BEFORE" = "$MASTER_SHA" ]; then
-            printf '\n--ff-only 失敗，但 master 沒有動過——不是 race，人工核對（主樹是否有未提交的改動？）。\n' >&2
-            exit 13
-        fi
-        attempt=$(( attempt + 1 ))
-        if [ "$attempt" -gt "$POST_MERGE_RETRIES" ]; then
-            printf '\n--ff-only 連輸 %s 次 race，放棄。\n' "$attempt" >&2
-            exit 13
-        fi
-        printf '\nmaster 在期間前進了，重試（第 %s 次）。\n' "$attempt"
-    done
-
-    printf '\n== git -C %s worktree remove %s ==\n' "$REPO" "$WT"
-    if ! git -C "$REPO" worktree remove "$WT"; then
-        printf '\nworktree remove 被 git 拒絕——它自己的檢查就是安全網，這支工具不加旗標繞過。\n' >&2
-        exit 14
-    fi
-    printf '\n== git -C %s branch -d %s ==\n' "$REPO" "$BRANCH"
-    if ! git -C "$REPO" branch -d "$BRANCH"; then
-        printf '\nbranch -d 被 git 拒絕——worktree 已經清掉，只剩這條 branch，手動核對：%s\n' \
-            "$BRANCH" >&2
-        exit 14
-    fi
-    printf '\n完成：master = %s，%s 與 branch %s 都清掉了。\n' \
-        "$(git -C "$REPO" rev-parse master)" "$WT" "$BRANCH"
-
-    local line lock alive
-    line="$("$PY" -S "$TOOLS_DIR/lib/services_registry.py" --repo "$REPO" --tsv \
-        | awk -F'\t' '$1 == "trunk_verify" {print $2 "\t" $4}')"
-    lock="${line%%	*}"
-    alive="${line#*	}"
-    if [ "$alive" != 1 ]; then
-        if [ ! -e "$lock" ]; then
-            printf '沒有驗證者在跑（%s 不存在）：./.protocol/tools/trunk_verify.sh --watch\n' "$lock"
-        else
-            printf '沒有驗證者在跑（%s 沒有人持有）：./.protocol/tools/trunk_verify.sh --watch\n' "$lock"
-        fi
-    fi
+    python3 -S "$TOOLS_DIR/lib/integrate_ops.py" "$PROTOCOL_CORE_ROOT" "$WT_CORE" "$WT" "$REPO" "$BRANCH" "${TEST_CMD[@]}"
+    return $?
 }
 
 
