@@ -34,7 +34,7 @@ for cmd in python3 git flock timeout rsync; do
     command -v "$cmd" >/dev/null 2>&1 || MISSING_DEPS+=("$cmd")
 done
 if command -v python3 >/dev/null 2>&1 \
-    && ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null; then
+    && ! python3 -S -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null; then
     MISSING_DEPS+=("python3>=3.9（zoneinfo；現在是 $(python3 -V 2>&1)）")
 fi
 if [ "${#MISSING_DEPS[@]}" -gt 0 ]; then
@@ -113,11 +113,11 @@ if [ "$DRY_RUN" -eq 1 ]; then
     printf '[dry-run] git rm --cached .protocol；加上 /.protocol；原子替換絕對連結\n'
     printf '[dry-run] lock-write %s %s %s；建立 skill 與 agent 連結\n' "$TARGET" "$UPSTREAM_SHA" "$HERE"
 else
-    VERSION_DIR="$(python3 "$CORE_TOOL" materialize "$HERE" "$UPSTREAM_SHA")" || die '無法建立協定版本目錄'
+    VERSION_DIR="$(python3 -S "$CORE_TOOL" materialize "$HERE" "$UPSTREAM_SHA")" || die '無法建立協定版本目錄'
 fi
-OLD_LOCK="$(python3 "$CORE_TOOL" lock-read "$TARGET" 2>&1)"; LOCK_RC=$?
+OLD_LOCK="$(python3 -S "$CORE_TOOL" lock-read "$TARGET" 2>&1)"; LOCK_RC=$?
 [ "$LOCK_RC" -eq 0 ] || [ "$LOCK_RC" -eq 3 ] || die "$OLD_LOCK"
-python3 - "$HERE" "$TARGET" "$DRY_RUN" "$LOCK_RC" "$OLD_LOCK" "$UPSTREAM_SHA" <<'PYCLEAN'
+python3 -S - "$HERE" "$TARGET" "$DRY_RUN" "$LOCK_RC" "$OLD_LOCK" "$UPSTREAM_SHA" <<'PYCLEAN'
 import subprocess
 import sys
 from pathlib import Path
@@ -194,7 +194,7 @@ if files is not None:
                 pass
 PYCLEAN
 [ $? -eq 0 ] || die '無法清理舊投放'
-python3 - "$TARGET" "$DRY_RUN" <<'PYIGNORE'
+python3 -S - "$TARGET" "$DRY_RUN" <<'PYIGNORE'
 import shlex
 import subprocess
 import sys
@@ -232,7 +232,7 @@ if [ "$DRY_RUN" -eq 0 ]; then
         die '無法原子替換 .protocol'
     fi
     rmdir "$MOUNT_TMP"
-    python3 "$CORE_TOOL" lock-write "$TARGET" "$UPSTREAM_SHA" "$HERE" "${PROTOCOL_INSTALL_TRIGGER:-install.sh}" || die '無法寫入版本鎖'
+    python3 -S "$CORE_TOOL" lock-write "$TARGET" "$UPSTREAM_SHA" "$HERE" "${PROTOCOL_INSTALL_TRIGGER:-install.sh}" || die '無法寫入版本鎖'
     if [ -f "$TARGET/tools/.protocol-version" ]; then
         rm "$TARGET/tools/.protocol-version" || die '無法移除舊版本鎖'
         rmdir "$TARGET/tools" 2>/dev/null || :
@@ -287,7 +287,7 @@ fi
 SETTINGS_HOOKS_REL='docs/agents/settings-hooks.json'; SKELETON_REL='docs/agents/protocol-config.skeleton.json'  # mount-literal
 
 merge_settings() {
-    "$1" - "$TARGET" "$HERE" "$DRY_RUN" "$UPSTREAM_SHA" "$SETTINGS_HOOKS_REL" <<'PYEOF'
+    "$1" -S - "$TARGET" "$HERE" "$DRY_RUN" "$UPSTREAM_SHA" "$SETTINGS_HOOKS_REL" <<'PYEOF'
 import json, pathlib, re, subprocess, sys
 
 target, here, dry = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3] == '1'
@@ -510,7 +510,7 @@ else
 fi
 BOOTSTRAP_CONFIG="$TARGET/.protocol/tools/lib/protocol_config.py"
 [ "$DRY_RUN" -eq 1 ] && BOOTSTRAP_CONFIG="$HERE/tools/lib/protocol_config.py"
-if [ -f "$BOOTSTRAP_CONFIG" ] && BOOTSTRAP_LINKS="$(PROTOCOL_REPO_ROOT="$TARGET" python3 "$BOOTSTRAP_CONFIG" get worktree_links 2>/dev/null)"; then
+if [ -f "$BOOTSTRAP_CONFIG" ] && BOOTSTRAP_LINKS="$(PROTOCOL_REPO_ROOT="$TARGET" python3 -S "$BOOTSTRAP_CONFIG" get worktree_links 2>/dev/null)"; then
     if [ -z "$BOOTSTRAP_LINKS" ]; then
         BOOTSTRAP_LINKS=$'.venv\tmake verify 第一步就會死在 `.venv/bin/python: not found`（Makefile 用相對路徑）\nfrontend/node_modules\t前端那一半跑不起來，於是 make verify 只有後端有效'
     fi
@@ -526,7 +526,7 @@ else
     printf '  · 目標端設定讀不到，略過 worktree_links 檢查。\n'
 fi
 
-PROTOCOL_REPO_ROOT="$TARGET" PYTHONDONTWRITEBYTECODE=1 python3 - "$BOOTSTRAP_CONFIG" <<'PYROLES'
+PROTOCOL_REPO_ROOT="$TARGET" PYTHONDONTWRITEBYTECODE=1 python3 -S - "$BOOTSTRAP_CONFIG" <<'PYROLES'
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(sys.argv[1]).parent))

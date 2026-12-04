@@ -186,9 +186,9 @@ resolve_queue_only_conflict() {  # resolve_queue_only_conflict <worktree>
     local WT_CORE="$(protocol_companion_root "$WT")"
     UNMERGED="$(git -C "$WT" diff --name-only --diff-filter=U)"
     [ "$UNMERGED" = '.scratch/QUEUE.md' ] || return 1
-    python3 "$TOOLS_DIR/internal/queue_merge.py" "$WT/.scratch/QUEUE.md" "$WT" || return 1
+    python3 -S "$TOOLS_DIR/internal/queue_merge.py" "$WT/.scratch/QUEUE.md" "$WT" || return 1
     [ -f "$WT_CORE/tools/check_queue.py" ] || return 1
-    PROTOCOL_REPO_ROOT="$WT" python3 "$WT_CORE/tools/check_queue.py" --rows-only || return 1
+    PROTOCOL_REPO_ROOT="$WT" python3 -S "$WT_CORE/tools/check_queue.py" --rows-only || return 1
     git -C "$WT" add .scratch/QUEUE.md || return 1
     git -C "$WT" commit --no-edit || return 1
     printf 'QUEUE.md 列衝突已自動解\n'
@@ -286,7 +286,7 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
         if git -c core.quotepath=off -C "$WT" diff --name-only "$MASTER_SHA...HEAD" | grep -q '^\.scratch/'; then
             if [ -f "$WT_CORE/tools/check_queue.py" ]; then
                 printf '\n== check_queue.py --rows-only（在 %s）==\n' "$WT"
-                if ! PROTOCOL_REPO_ROOT="$WT" python3 "$WT_CORE/tools/check_queue.py" --rows-only; then
+                if ! PROTOCOL_REPO_ROOT="$WT" python3 -S "$WT_CORE/tools/check_queue.py" --rows-only; then
                     printf '\n票頭與 QUEUE.md 不一致：merge commit 留著，master 沒動，不自動 --fix。\n' >&2
                     exit 16
                 fi
@@ -296,7 +296,7 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
         fi
         local FAST_CHECKS='' CHECK
         if [ -f "$WT_CORE/tools/lib/protocol_config.py" ]; then
-            FAST_CHECKS="$(PROTOCOL_REPO_ROOT="$WT" python3 "$WT_CORE/tools/lib/protocol_config.py" get premerge_fast_checks)" \
+            FAST_CHECKS="$(PROTOCOL_REPO_ROOT="$WT" python3 -S "$WT_CORE/tools/lib/protocol_config.py" get premerge_fast_checks)" \
                 || die "protocol 設定檔無法讀取（premerge_fast_checks）。"
         fi
         while IFS= read -r CHECK; do
@@ -330,11 +330,11 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
         elif [ -f "$WT_CORE/tools/lib/related_tests.py" ] && [ -d "$WT/tests" ] \
                 && "$RPY" -c 'import pytest' >/dev/null 2>&1; then
             local RELATED REL_FILES=() REL T
-            if ! ( cd "$WT" && PROTOCOL_REPO_ROOT="$WT" python3 "$WT_CORE/tools/lib/related_tests.py" --enabled ); then  # mount-literal
+            if ! ( cd "$WT" && PROTOCOL_REPO_ROOT="$WT" python3 -S "$WT_CORE/tools/lib/related_tests.py" --enabled ); then  # mount-literal
                 printf '\n（premerge_related_tests 設為 false，略過相關測試）\n'
             else
-                if ! RELATED="$(PROTOCOL_REPO_ROOT="$WT" python3 "$WT_CORE/tools/lib/related_tests.py" --ranked "$MASTER_SHA" HEAD 2>/dev/null)"; then
-                    RELATED="$(PROTOCOL_REPO_ROOT="$WT" python3 "$WT_CORE/tools/lib/related_tests.py" "$MASTER_SHA" HEAD)" \
+                if ! RELATED="$(PROTOCOL_REPO_ROOT="$WT" python3 -S "$WT_CORE/tools/lib/related_tests.py" --ranked "$MASTER_SHA" HEAD 2>/dev/null)"; then
+                    RELATED="$(PROTOCOL_REPO_ROOT="$WT" python3 -S "$WT_CORE/tools/lib/related_tests.py" "$MASTER_SHA" HEAD)" \
                         || die "related_tests.py 失敗：$WT"
                 fi
                 while IFS= read -r REL; do
@@ -346,7 +346,7 @@ post_merge_one() {  # post_merge_one <worktree> [-- <test command...>]
                 done <<< "$RELATED"
                 if [ "${#REL_FILES[@]}" -gt 0 ]; then
                     local REL_LIMIT
-                    REL_LIMIT="$(python3 - "$TOOLS_DIR" "${REL_FILES[@]}" <<'PYEOF'
+                    REL_LIMIT="$(python3 -S - "$TOOLS_DIR" "${REL_FILES[@]}" <<'PYEOF'
 import os
 import sys
 sys.path.insert(0, sys.argv[1] + '/hooks')
@@ -444,7 +444,7 @@ PYEOF
         "$(git -C "$REPO" rev-parse master)" "$WT" "$BRANCH"
 
     local line lock alive
-    line="$("$PY" "$TOOLS_DIR/lib/services_registry.py" --repo "$REPO" --tsv \
+    line="$("$PY" -S "$TOOLS_DIR/lib/services_registry.py" --repo "$REPO" --tsv \
         | awk -F'\t' '$1 == "trunk_verify" {print $2 "\t" $4}')"
     lock="${line%%	*}"
     alive="${line#*	}"
@@ -459,7 +459,7 @@ PYEOF
 
 
 locked_run_ids() {
-    "$PY" - "$TOOLS_DIR" <<'PYEOF'
+    "$PY" -S - "$TOOLS_DIR" <<'PYEOF'
 import sys
 sys.path.insert(0, sys.argv[1] + '/lib')
 import run_state

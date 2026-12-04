@@ -41,6 +41,7 @@ tools/deadref.py
 tools/decider_loop.py
 tools/decider_select.py
 tools/lib/decider_messages.py
+tools/lib/decider_delivery.py
 tools/lib/quota_cache.py
 tools/decider_turn.sh
 tools/remote_chat.py
@@ -82,6 +83,7 @@ tools/prune_push_sessions.sh
 tools/push_driver.py
 tools/lib/push_agent_policy.py
 tools/lib/push_launch_policy.sh
+tools/lib/push_one_ops.py
 tools/push_one.sh
 tools/lib/push_state.py
 tools/lib/codex_hooks.sh
@@ -126,6 +128,7 @@ tools/lib/touches.py
 tools/trunk_red_report.py
 tools/trunk_verify.sh
 tools/lib/unmerged_work.py
+tools/lib/verification_benchmark.py
 tools/internal/verify_head_guard.sh
 tools/internal/verify_lock.sh
 tools/internal/watcher_standdown.py

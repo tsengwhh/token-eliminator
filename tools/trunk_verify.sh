@@ -32,7 +32,7 @@ REPO="$(dirname "$COMMON")"
 SCOPE="$(repo_scope_id "$REPO")"
 PY="$REPO/.venv/bin/python"
 [ -x "$PY" ] || PY=python3
-LOCK_FILE="$("$PY" "$TOOLS_DIR/lib/services_registry.py" --repo "$REPO" --lock trunk_verify)" \
+LOCK_FILE="$("$PY" -S "$TOOLS_DIR/lib/services_registry.py" --repo "$REPO" --lock trunk_verify)" \
     || die "取得鎖檔路徑失敗"
 LOCK_DIR="$(dirname "$LOCK_FILE")"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/claude-trunk-verify-$SCOPE"
@@ -79,7 +79,7 @@ trap interrupt_verification TERM INT HUP
 link_list() {
     local configured=''
     if [ -f "$PROTOCOL_CORE_ROOT/tools/lib/protocol_config.py" ]; then
-        configured="$(PROTOCOL_REPO_ROOT="$REPO" python3 "$PROTOCOL_CORE_ROOT/tools/lib/protocol_config.py" get worktree_links)" || return 1
+        configured="$(PROTOCOL_REPO_ROOT="$REPO" python3 -S "$PROTOCOL_CORE_ROOT/tools/lib/protocol_config.py" get worktree_links)" || return 1
     fi
     if [ -n "$configured" ]; then
         printf '%s\n' "$configured" | cut -f1
@@ -216,7 +216,7 @@ green_at() {
 node_prefix() {
     local prefix='' py
     if [ -f "$PROTOCOL_CORE_ROOT/tools/lib/protocol_config.py" ]; then
-        prefix="$(PROTOCOL_REPO_ROOT="$REPO" python3 "$PROTOCOL_CORE_ROOT/tools/lib/protocol_config.py" get trunk_flake_rerun)" || return 1
+        prefix="$(PROTOCOL_REPO_ROOT="$REPO" python3 -S "$PROTOCOL_CORE_ROOT/tools/lib/protocol_config.py" get trunk_flake_rerun)" || return 1
     fi
     [ "$prefix" != off ] || return 1
     py="$TREE/.venv/bin/python"

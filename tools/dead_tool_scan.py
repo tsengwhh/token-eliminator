@@ -90,14 +90,17 @@ def _all_tools(repo_root: Path) -> list[Path]:
 
 
 def _is_called_by(text: str, name: str) -> bool:
+    is_py = name.endswith('.py')
+    stem = name[:-3] if is_py else name
+    if name not in text and (not is_py or stem not in text):
+        return False
     escaped = re.escape(name)
     if re.search(_TOOL_TOKEN_TEMPLATE.format(name=escaped), text):
         return True
     if re.search(_PATH_DIVISION_TEMPLATE.format(name=escaped), text):
         return True
-    if name.endswith('.py'):
-        stem = re.escape(name[:-3])
-        if re.search(rf'^\s*(?:import {stem}\b|from {stem} import\b)', text, re.MULTILINE):
+    if is_py:
+        if re.search(rf'^\s*(?:import {re.escape(stem)}\b|from {re.escape(stem)} import\b)', text, re.MULTILINE):
             return True
     return False
 

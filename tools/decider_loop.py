@@ -20,15 +20,15 @@ from datetime import datetime
 import fcntl
 import hashlib
 import os
-from pathlib import Path
 import subprocess
-import sys
 import tempfile
 import time
 from typing import IO
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import decider_select
+import decider_delivery
+from decider_delivery import Turn
 from decider_messages import MESSAGE_STYLE, HANDBACK_BOUNDARY
 from board_model import header_value, legs_tsv_path, trunk_state_dir
 from trunk_state import trunk_facts as _trunk_facts
@@ -50,6 +50,8 @@ CLOSE_RETRY_SECONDS = 600
 DIRTY_TREE_NOTIFY_AFTER = 3
 DIRTY_TREE_BACKOFF_SECONDS = 300
 INFO_RECHECK_SECONDS = 1800
+EVENT_RETRY_SECONDS = 60
+EVENT_MAX_FAILURES = 3
 DRAIN_SECONDS = 1800
 
 
@@ -203,15 +205,6 @@ def _unlanded_files(tree: Path) -> str:
     return result.stdout.strip() if result.returncode == 0 else ''
 
 
-class Turn:
-    def __init__(self, proc, lane, subject, tree, claims, snapshot, owner, on_success, undo, on_failure=None,
-                 record: Path | None = None):
-        self.proc, self.lane, self.subject, self.tree = proc, lane, subject, tree
-        self.claims, self.snapshot, self.owner = claims, snapshot, owner
-        self.on_success, self.undo, self.on_failure = on_success, undo, on_failure
-        self.record = record
-
-
 class Replay:
     """A close's mutation replay running in a detached worktree (issues/495); holds one general slot."""
 
@@ -228,6 +221,7 @@ class Scheduler:
         self.turns: list[Turn] = []
         self.replays: list[Replay] = []
         self.backlog: list[tuple] = []
+        self.deliveries: dict[str, dict] = {}
         self.slots = {URGENT: int(os.environ.get('DECIDER_LOOP_URGENT_SLOTS', '1')),
                       GENERAL: int(os.environ.get('DECIDER_LOOP_GENERAL_SLOTS', '2'))}
         self.claims_dir = runtime_dir() / 'claims'
@@ -333,6 +327,10 @@ class Scheduler:
                 self._remove_replay_files(job.claims)
 
     def submit(self, prefix, content, subject, lane, on_success=None, undo=None, on_failure=None) -> str:
+        return decider_delivery.submit(self, prefix, content, subject, lane, on_success, undo, on_failure,
+                                       DEFERRED, EVENT_RETRY_SECONDS, EVENT_MAX_FAILURES)
+
+    def _submit(self, prefix, content, subject, lane, on_success=None, undo=None, on_failure=None) -> str:
         if self.running_in(lane) >= self.slots[lane]:
             return self._defer(prefix, content, subject, lane, on_success, undo, on_failure)
         name = f'dl-{prefix}{time.time_ns()}'
@@ -349,28 +347,34 @@ class Scheduler:
                                   capture_output=True, text=True)
             if held.returncode == 1:
                 print(f'票 {subject} 已有 turn 在處理，跳過：{held.stdout.strip()}', flush=True)
+                self._release(owner, claims)
                 return self._defer(prefix, content, subject, lane, on_success, undo, on_failure)
             if held.returncode != 0:
                 print(f'認領 {subject} 失敗（exit {held.returncode}），不認領照跑：{held.stderr.strip()}', flush=True)
         event_path = _write_event(prefix, content + '\n' + ORIGIN_NOTE.format(event=Path(name).name + '.txt'))
+        print(f'事件待送：{event_path} {prefix} subject={subject}', flush=True)
         agent = _pick_agent(event_path)
         if agent is None:
             self._release(owner, claims)
             self._defer(prefix, content, subject, lane, on_success, undo, on_failure)
             return FAILED
         wt_bin = os.environ.get('DECIDER_LOOP_WORKTREE_BIN') or str(CORE / 'tools/new_worktree.sh')  # mount-literal
-        made = subprocess.run([wt_bin, name, '--branch'], cwd=REPO, capture_output=True, text=True,
-                              env={**os.environ, 'CLAUDE_PUSH_TICKET': subject or name})
+        try:
+            made = subprocess.run([wt_bin, name, '--branch'], cwd=REPO, capture_output=True, text=True,
+                                  env={**os.environ, 'CLAUDE_PUSH_TICKET': subject or name})
+        except OSError as error:
+            made = subprocess.CompletedProcess([wt_bin], 127, '', str(error))
         if made.returncode != 0:
-            print(f'turn 的 worktree 開不起來：{made.stderr.strip()}', flush=True)
+            print(f'turn 的 worktree 開不起來：exit {made.returncode} stderr={made.stderr}', flush=True)
             self._release(owner, claims)
+            on_failure()
             return FAILED
         tree = REPO / '.worktrees' / name
         turn_bin = os.environ.get('DECIDER_LOOP_TURN_BIN') or str(CORE / 'tools/decider_turn.sh')  # mount-literal
         record = self.claims_dir / f'{name}.record'
         turn_env = {**env, 'DECIDER_TURN_DEFER_OUTCOME': '1', 'DECIDER_TURN_RECORD_FILE': str(record)}
-        current_agent = _pick_agent(event_path)
-        if current_agent is None:
+        agent = _pick_agent(event_path)
+        if agent is None:
             self._release(owner, claims)
             removed = subprocess.run(['git', 'worktree', 'remove', str(tree)], cwd=REPO,
                                      capture_output=True)
@@ -378,13 +382,15 @@ class Scheduler:
                 subprocess.run(['git', 'branch', '-d', name], cwd=REPO, capture_output=True)
             self._defer(prefix, content, subject, lane, on_success, undo, on_failure)
             return FAILED
-        agent = current_agent
         print(f'起 turn（{agent}，{lane}）：事件 {event_path}，樹 {tree}', flush=True)
         try:
-            proc = subprocess.Popen([turn_bin, '--tree', str(tree), agent, event_path], cwd=REPO, env=turn_env)
+            with record.with_suffix('.stderr').open('w') as errors:
+                proc = subprocess.Popen([turn_bin, '--tree', str(tree), agent, event_path],
+                                        cwd=REPO, env=turn_env, stderr=errors)
         except OSError as error:
             print(f'turn 無法啟動：{error}', flush=True)
             self._release(owner, claims)
+            on_failure()
             return FAILED
         if subject is not None and held.returncode == 0:
             bound = subprocess.run([self._claim_bin(), '--rebind', subject, str(proc.pid)], cwd=REPO, env=env,
@@ -394,17 +400,15 @@ class Scheduler:
                 proc.terminate()
                 proc.wait()
                 self._release(owner, claims)
+                on_failure()
                 return FAILED
         self.turns.append(Turn(proc, lane, subject, tree, claims, snapshot, owner, on_success, undo, on_failure,
                                record=record))
         return STARTED
 
     def _defer(self, prefix, content, subject, lane, on_success, undo, on_failure=None) -> str:
-        """Events that can be re-derived from state undo themselves; the rest wait in the backlog."""
-        if undo is not None:
-            undo()
-        else:
-            self.backlog.append((prefix, content, subject, lane, on_success, None, on_failure))
+        """Return a rejected attempt to its delivery's pending state."""
+        undo()
         return DEFERRED
 
     def _release(self, owner: str, claims: Path) -> None:
@@ -424,11 +428,17 @@ class Scheduler:
                 turn.proc = None
                 ended = True
                 print(f'turn 結束：樹 {turn.tree}，exit {rc}', flush=True)
+                if turn.record is not None:
+                    errors = turn.record.with_suffix('.stderr')
+                    if errors.exists():
+                        print(errors.read_text(errors='replace'), file=sys.stderr, flush=True)
                 if rc != 0:
                     print(f'turn 失敗，不落地；樹與分支保留：{turn.tree}', flush=True)
                     self._flush_record(turn, '')
                     if turn.on_failure is not None:
                         turn.on_failure()
+                    elif turn.undo is not None:
+                        turn.undo()
                     self._finish(turn)
                     continue
             self._land(turn)
@@ -527,13 +537,14 @@ class Scheduler:
 
     def _land(self, turn: Turn) -> None:
         land_bin = os.environ.get('DECIDER_LOOP_LAND_BIN') or str(CORE / 'tools/land.sh')  # mount-literal
-        result = subprocess.run([land_bin, str(turn.tree), '--claims', str(turn.claims),
-                                 '--snapshot', str(turn.snapshot)], cwd=REPO, capture_output=True, text=True)
+        try:
+            result = subprocess.run([land_bin, str(turn.tree), '--claims', str(turn.claims),
+                                     '--snapshot', str(turn.snapshot)], cwd=REPO, capture_output=True, text=True)
+        except OSError as error:
+            result = subprocess.CompletedProcess([land_bin], 127, '', str(error))
         rc = result.returncode
-        if rc == 3:
-            print(f'落地 {turn.tree.name}：exit 3，下一輪重試', flush=True)
-            return
-        if rc in (0, 2):
+        print(f'land {turn.tree} exit={rc} stderr={result.stderr}', flush=True)
+        if rc == 0 or (rc == 2 and decider_delivery.unchanged(turn.tree)):
             print(f'落地 {turn.tree.name}：exit {rc}', flush=True)
             if rc == 2:
                 subprocess.run(['git', 'worktree', 'remove', str(turn.tree)], cwd=REPO, capture_output=True)
@@ -545,10 +556,11 @@ class Scheduler:
                 turn.on_success()
         else:
             outcome = 'land-failed'
+            callback = turn.on_failure if turn.on_failure is not None else turn.undo
+            if callback is not None:
+                callback()
             if rc in (4, 6, 7, 8):
                 print(f'落地 {turn.tree.name}：exit {rc}，結果丟棄（分支保留），事件重新判斷', flush=True)
-                if turn.undo is not None:
-                    turn.undo()
                 removed = subprocess.run(['git', 'worktree', 'remove', str(turn.tree)], cwd=REPO, capture_output=True, text=True)
                 if removed.returncode != 0:
                     print(f'worktree remove 被拒絕：{turn.tree} -- {removed.stderr.strip()}', flush=True)
@@ -589,6 +601,9 @@ def start_event(prefix: str, content: str, *, subject: str | None = None, lane: 
         if on_success is not None:
             on_success()
         return STARTED
+    callback = on_failure if on_failure is not None else undo
+    if callback is not None:
+        callback()
     return FAILED
 
 
@@ -677,10 +692,8 @@ def handle_flake_alerts() -> None:
             handled.add(key)
             print(f'trunk flake {node} ×{count}：已排一個回合', flush=True)
         _flake_inflight.add(key)
-        if start_event('flake-', content, lane=URGENT, on_success=mark,
-                       undo=lambda key=key: _flake_inflight.discard(key),
-                       on_failure=lambda key=key: _flake_inflight.discard(key)) == FAILED:
-            _flake_inflight.discard(key)
+        start_event('flake-', content, lane=URGENT, on_success=mark,
+                    undo=lambda key=key: _flake_inflight.discard(key))
 
 
 def recheck_info(info_checks: dict[str, tuple[str, float]], verified: str | None) -> None:
@@ -698,19 +711,19 @@ def recheck_info(info_checks: dict[str, tuple[str, float]], verified: str | None
             del info_checks[ticket]
     for ticket, path in waiting.items():
         fingerprint = hashlib.sha256(
-            ((verified or '') + '\n' + '\n'.join(sorted(closed.get(path.parent, [])))).encode()
+            ((verified or '') + '\n' + '\n'.join(sorted(closed.get(path.parent, [])))
+             + '\n' + path.read_text(encoding='utf-8')).encode()
         ).hexdigest()
-        now = time.monotonic()
         previous = info_checks.get(ticket)
-        if previous is not None and (fingerprint == previous[0]
-                                     or now - previous[1] < INFO_RECHECK_SECONDS):
+        if previous is not None and fingerprint == previous[0]:
             continue
-        info_checks[ticket] = (fingerprint, now)
         start_event('info-', f'事件：needs-info 恢復條件重查\n票：{ticket}\n'
                    '只照票尾最後一個恢復條件表查表；條件成立就照表上寫的路由並 commit；'
                    '不成立就什麼都不寫、不 commit、不 notify；需要新判斷就照以下邊界處理。\n'
-                   f'{HANDBACK_BOUNDARY}\n', subject=ticket,
-                   undo=lambda ticket=ticket: info_checks.pop(ticket, None))
+                   f'{HANDBACK_BOUNDARY}\n來源版本：{fingerprint}\n', subject=ticket,
+                   on_success=lambda ticket=ticket, fingerprint=fingerprint: info_checks.__setitem__(
+                       ticket, (fingerprint, time.monotonic())),
+                   undo=lambda: None)
 
 
 InboxKey = str | tuple[str, str, str]
@@ -784,8 +797,7 @@ def maybe_start_periodic_audit(*, trunk_red: bool, inbox_nonempty: bool) -> None
             audit_started_date = None
 
     audit_started_date = today
-    if start_event('audit-', prompt, lane=GENERAL, undo=undo) in (FAILED, DEFERRED):
-        undo()
+    start_event('audit-', prompt, lane=GENERAL, undo=undo)
 
 
 def run_round(processed: set[InboxKey], red_processed: set[str],
@@ -905,11 +917,11 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
                 if rc != 0:
                     start_event('close-', f'票：{ticket}\nclose_reproduced.py exit: {rc}\n'
                                 f'{CLOSE_TURN_BOUNDARY}\n'
-                                f'stdout:\n{stdout}\nstderr:\n{stderr}\n', subject=ticket)
+                                f'stdout:\n{stdout}\nstderr:\n{stderr}\n來源版本：{fingerprint}\n', subject=ticket)
                 elif process_change:
                     start_event('skills-', f'事件：流程變更的票已關，做一次技能維護\n票：{ticket}\n'
-                                '照 skill `skill-upkeep`（.protocol/docs/agents/skills/skill-upkeep/SKILL.md）。\n',
-                                subject=ticket)
+                                '照 skill `skill-upkeep`（.protocol/docs/agents/skills/skill-upkeep/SKILL.md）。\n'
+                                f'來源版本：{fingerprint}\n', subject=ticket)
                     print(f'技能維護 {ticket}：已排一個回合', flush=True)
 
             if _scheduler is not None:
@@ -951,7 +963,7 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
         else:
             continue
         processed.add(key)
-        start_event(prefix, f'事件：{status} 交回\n票：{ticket}\n{HANDBACK_BOUNDARY}\n', subject=ticket,
+        start_event(prefix, f'事件：{status} 交回\n票：{ticket}\n{HANDBACK_BOUNDARY}\n來源版本：{key!r}\n', subject=ticket,
                     undo=lambda key=key: processed.discard(key))
 
     maybe_start_periodic_audit(trunk_red=trunk_red, inbox_nonempty=bool(current))

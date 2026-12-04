@@ -5,7 +5,7 @@ repo_scope_id() {
     dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
     py="$dir/../../.venv/bin/python"
     [ -x "$py" ] || py=python3
-    "$py" "$dir/repo_scope.py" "$1"
+    "$py" -S "$dir/repo_scope.py" "$1"
 }
 
 integration_yield_lock() {

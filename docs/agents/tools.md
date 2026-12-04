@@ -195,7 +195,7 @@ SESSION_ROLE=implementer claude
 
 ## 通知
 
-使用者不在電腦前時，`telegram_watch.sh` 是唯一的聯絡管道，`notify.sh` 則是負責送出的那一端。
+使用者不在電腦前時，`telegram_watch.sh` 是唯一的聯絡管道，`notify.sh` 則是負責送出的那一端。`notify.sh` 會在搜尋 `.env.notify` 與呼叫 `curl` 之前驗證訊息內容：缺參數、空字串或僅含 POSIX 空白（空格、tab、CR、LF 等）時，stderr 印出不含憑證的輸入診斷並 `exit 2`，不發送；有效訊息（含前後空白）原樣傳送。
 
 額度用完時（`quota_state.py`，`issues/246`），`telegram_watch.sh` 收到訊息會先回一則「額度不足」並附上重置時間，等重置之後才叫醒 session（最多延 6 小時）。如果 `quota_state.py` 壞了，就照舊立刻叫醒。
 

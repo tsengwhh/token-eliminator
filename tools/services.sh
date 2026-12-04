@@ -32,7 +32,7 @@ if [ "$ACTION" != status ] && [ -n "${CLAUDE_PUSH_TICKET:-}" ]; then
 fi
 TOOLS="$PROTOCOL_CORE_ROOT/tools"
 if [ "$MANAGE_ALL" = 1 ]; then
-    TARGETS="$(python3 "$TOOLS/internal/protocol_core.py" consumers --include "$REPO")"
+    TARGETS="$(python3 -S "$TOOLS/internal/protocol_core.py" consumers --include "$REPO")"
     RESULT=0
     FIRST=1
     while IFS= read -r TARGET; do
@@ -139,7 +139,7 @@ prints_url() {
     case "$1" in board_serve|board_hub) return 0 ;; *) return 1 ;; esac
 }
 if [ "$ACTION" = start ]; then
-    if ! "$PY" -c '
+    if ! "$PY" -S -c '
 import sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[1] + "/lib")
@@ -260,7 +260,7 @@ if [ "$ACTION" = start ] && [ -f "$TOOLS/lib/session_role.py" ] && { [ "$#" -eq 
         [ -e "$LOOP_LOCK" ] && ! flock -n "$LOOP_LOCK" true 2>/dev/null && break
         sleep .02
     done
-    "$PY" "$TOOLS/lib/session_role.py" --claim-decider 9>&- || true
+    "$PY" -S "$TOOLS/lib/session_role.py" --claim-decider 9>&- || true
 fi
 [ "$ACTION" != stop ] || [ "$#" -gt 0 ] || date -Is > "$STATE/stopped"
 exit "$RESULT"

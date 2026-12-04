@@ -1,0 +1,74 @@
+#: role: lib
+import hashlib
+from pathlib import Path
+import subprocess
+import time
+
+
+class Turn:
+    def __init__(self, proc, lane, subject, tree, claims, snapshot, owner, on_success, undo, on_failure=None,
+                 record: Path | None = None):
+        self.proc, self.lane, self.subject, self.tree = proc, lane, subject, tree
+        self.claims, self.snapshot, self.owner = claims, snapshot, owner
+        self.on_success, self.undo, self.on_failure = on_success, undo, on_failure
+        self.record = record
+
+
+def submit(scheduler, prefix, content, subject, lane, on_success, undo, on_failure,
+           deferred, retry_seconds, max_failures):
+    item = (prefix, content, subject, lane, on_success, undo, on_failure)
+    key = hashlib.sha256(repr(item[:4]).encode()).hexdigest()
+    state = scheduler.deliveries.setdefault(key, dict(status='pending', failures=0, retry_at=0))
+
+    def retain():
+        if undo is None and not any(entry[:4] == item[:4] for entry in scheduler.backlog):
+            scheduler.backlog.append(item)
+
+    def pending():
+        state['status'] = 'pending'
+        print(f'event {key} pending {prefix} subject={subject}', flush=True)
+        if undo is not None:
+            undo()
+        retain()
+
+    if state['status'] in ('running', 'confirmed'):
+        return deferred
+    if state['status'] == 'failed' or time.monotonic() < state['retry_at']:
+        if undo is not None:
+            undo()
+        retain()
+        return deferred
+    if subject is not None and any(t.subject == subject for t in scheduler.turns):
+        pending()
+        return deferred
+
+    def succeeded():
+        state['status'] = 'confirmed'
+        print(f'event {key} confirmed {prefix} subject={subject}', flush=True)
+        if on_success is not None:
+            on_success()
+
+    def failed():
+        state['failures'] += 1
+        state['retry_at'] = time.monotonic() + retry_seconds
+        state['status'] = 'failed' if state['failures'] >= max_failures else 'pending'
+        print(f'event {key} {state["status"]} {prefix} subject={subject} '
+              f'failures={state["failures"]} retry_at={state["retry_at"]}'
+              + (' 人工處理；事件與工作樹保留' if state['status'] == 'failed' else ''), flush=True)
+        callback = on_failure if on_failure is not None else undo
+        if callback is not None:
+            callback()
+        retain()
+
+    state['status'] = 'running'
+    print(f'event {key} starting {prefix} subject={subject}', flush=True)
+    return scheduler._submit(prefix, content, subject, lane, succeeded, pending, failed)
+
+
+def unchanged(tree):
+    for args in (['status', '--porcelain'], ['diff', '--name-only', 'master...HEAD']):
+        check = subprocess.run(['git', '-C', str(tree), *args],
+                               capture_output=True, text=True)
+        if check.returncode != 0 or check.stdout.strip():
+            return False
+    return True

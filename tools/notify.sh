@@ -2,6 +2,13 @@
 source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
 #: role: cli
 set -uo pipefail
+
+TEXT="${1:-}"
+if ! [ -n "${TEXT//[[:space:]]/}" ]; then
+    echo "notify.sh: empty or whitespace-only message" >&2
+    exit 2
+fi
+
 cd "$PROTOCOL_REPO_ROOT" || exit 0
 
 NOTIFY_DIR="$PROTOCOL_REPO_ROOT"
@@ -14,9 +21,6 @@ if [ ! -f .env.notify ]; then
     fi
 fi
 cd "$NOTIFY_DIR" || exit 0
-
-TEXT="${1:-}"
-[ -n "$TEXT" ] || exit 0
 
 # shellcheck disable=SC2046
 TOKEN="$(grep -m1 "^TELEGRAM_BOT_TOKEN=" .env.notify 2>/dev/null | cut -d= -f2-)"
