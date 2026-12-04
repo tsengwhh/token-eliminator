@@ -31,7 +31,7 @@ description: 關票——裁決端收到 needs-close 的票時，確認可以關
 
 1. **核對來源（判斷）**：裁決端重讀所有子票的最後 Review、突變與關票紀錄，逐項對照母票全部有效 Decision／驗收，核對 feature commits 的 verified 覆蓋與 trunk 無紅。總驗收必須來自獨立審核；指令在當前整合版本仍對應其宣稱的共同契約。只有子票 resolved、單次綠燈或未核對報告都不足。母票有自身產品 diff 就走原實作／審查流程；總驗收缺項保持停放並具名追蹤，未裁殘留或新設計分歧交 `needs-triage / decider / close`，不進入關票。
 2. **建立母票 Review（判斷與記錄）**：前置齊備才在母票追加 `## Review（日期，裁決端母票證據承接）`。寫出逐項核對結論、子票與其最後 Review 的具體位置／commit、驗證與改動的 commits、verified SHA；區分本回合獨立核對與引用的測試數字，明說哪些測試／突變未重跑。具名承接最後總驗收 Review 中全部適用的獨立突變重現指令，精確保留參數；這些指令不代替其他子票的覆蓋。`Rule:` 指向本節。把票路由 `needs-close / decider / close` 並 commit。
-3. **解析與隔離重現（機械）**：下列指令均從主樹執行，票檔用相對 repo 路徑，工作樹用絕對路徑。`decider_loop` 在跑時交給既有 close 流程，互動 session 到上一步即交棒；loop 會建隔離樹、執行 replay-only，成功才在主樹 close-only。無 loop 才由裁決端依序執行同一流程：
+3. **解析與隔離重現（機械）**：下列指令均從主樹執行，票檔用相對 repo 路徑，工作樹用絕對路徑。`decider_loop` 在跑時交給既有 close 流程，互動 session 到上一步即交棒；loop 在主樹跑 `--check`（不建隔離樹、不佔車道、不重跑突變），成功才在主樹 close-only。無 loop 才由裁決端依序執行同一流程：
 
    ```bash
    ./.protocol/tools/close_reproduced.py --check <母票檔>

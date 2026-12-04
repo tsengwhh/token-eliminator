@@ -10,8 +10,8 @@
 - `.protocol/docs/agents/skills/close-ticket/SKILL.md`（主樹關票判準與步驟）
 - `.protocol/docs/agents/skills/reverse-mutation/SKILL.md`（無 `重現：` 行時自行下發突變的格式）
 - **linked worktree 覆寫步驟**（PUSH `close` 棒專用，覆寫 skill 主樹步驟）：
-  1. 票上有審票棒的 `重現：` 行時，跑 `.protocol/tools/close_reproduced.py --replay-only --tree <worktree> <票檔>` 重現全部突變（不直接跑不帶旗標的 `close_reproduced.py <票檔>`）；無 `重現：` 行時，自行下一發 `.protocol/tools/mutate.sh` 突變。
-  2. 將重現輸出寫入 `## 關票` 段落。
+  1. 票上有審票棒的 `重現：` 行時，跑 `.protocol/tools/close_reproduced.py --replay-only --tree <worktree> <票檔>`，檢查審票棒貼的 `重現：` 行與紅綠輸出（不重跑突變；不直接跑不帶旗標的 `close_reproduced.py <票檔>`）；無 `重現：` 行時，自行下一發 `.protocol/tools/mutate.sh` 突變。
+  2. 將檢查結果寫入 `## 關票` 段落。
   3. 跑 `.protocol/tools/close_ticket.sh <票檔>`，補 `Actor:` 並 commit。
   4. 走 `.protocol/tools/integrate.sh --post-merge` 併回 master。
 
@@ -19,7 +19,7 @@
 
 - `.protocol/docs/agents/cross-session-decisions.md`（裁決端關票三件事、審票通過 ≠ 可以關、分流）
 - `.protocol/docs/agents/integration.md`（worktree 合併後整合順序）
-- `.protocol/tools/close_reproduced.py`（`--replay-only --tree <worktree>` 重現審票突變）
+- `.protocol/tools/close_reproduced.py`（`--replay-only --tree <worktree>` 檢查審票棒的 `重現：` 行與紅綠輸出，不重跑突變）
 - `.protocol/tools/close_ticket.sh`（同步更新票檔、`QUEUE.md`、`QUEUE-archive.md`）
 - `.protocol/tools/mutate.sh`（票上無 `重現：` 行時自行下發突變）
 - `.protocol/tools/integrate.sh`（關票 commit 併回 master）

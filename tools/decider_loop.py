@@ -205,21 +205,11 @@ def _unlanded_files(tree: Path) -> str:
     return result.stdout.strip() if result.returncode == 0 else ''
 
 
-class Replay:
-    """A close's mutation replay running in a detached worktree (issues/495); holds one general slot."""
-
-    def __init__(self, proc, tree, out, started, done, owner, claims, marker: tuple[Path, IO] | None = None):
-        self.proc, self.tree, self.out, self.started, self.done = proc, tree, out, started, done
-        self.owner, self.claims = owner, claims
-        self.marker = marker
-
-
 class Scheduler:
     """Non-blocking lanes (issues/494): each turn runs in its own worktree and lands through land.sh."""
 
     def __init__(self) -> None:
         self.turns: list[Turn] = []
-        self.replays: list[Replay] = []
         self.backlog: list[tuple] = []
         self.deliveries: dict[str, dict] = {}
         self.slots = {URGENT: int(os.environ.get('DECIDER_LOOP_URGENT_SLOTS', '1')),
@@ -227,7 +217,7 @@ class Scheduler:
         self.claims_dir = runtime_dir() / 'claims'
 
     def is_idle(self) -> bool:
-        return not self.turns and not self.replays and not self.backlog
+        return not self.turns and not self.backlog
 
     def _env(self, owner: str, claims: Path, snapshot: Path) -> dict[str, str]:
         return {**os.environ, 'DECIDER_TURN_OWNER': owner, 'DECIDER_CLAIMS_FILE': str(claims),
@@ -237,8 +227,7 @@ class Scheduler:
         return os.environ.get('DECIDER_LOOP_CLAIM_BIN') or str(CORE / 'tools/claim_ticket.sh')  # mount-literal
 
     def running_in(self, lane: str) -> int:
-        return (sum(1 for t in self.turns if t.proc is not None and t.lane == lane)
-                + (len(self.replays) if lane == GENERAL else 0))
+        return sum(1 for t in self.turns if t.proc is not None and t.lane == lane)
 
     def is_claimed(self, ticket: str) -> bool:
         num = Path(ticket).name.split('-', 1)[0]
@@ -252,79 +241,6 @@ class Scheduler:
                 return False
         except OSError:
             return True
-
-    def submit_replay(self, ticket: str, close_bin: str, done) -> str:
-        """Replay a close's mutations off the loop; `done(rc, stdout, stderr, wall)` runs from reap()."""
-        if self.running_in(GENERAL) >= self.slots[GENERAL]:
-            return DEFERRED
-        commit = _last_commit(ticket)
-        if commit is None:
-            return FAILED
-        name = f'close-{Path(ticket).name.split("-", 1)[0]}-{time.time_ns()}'
-        owner = name
-        self.claims_dir.mkdir(parents=True, exist_ok=True)
-        claims = self.claims_dir / f'{name}.claims'
-        snapshot = self.claims_dir / f'{name}.snapshot'
-        claims.touch()
-        snapshot.touch()
-        env = self._env(owner, claims, snapshot)
-        held = subprocess.run([self._claim_bin(), ticket], cwd=REPO,
-                              env={**env, 'DECIDER_TURN_PID': str(os.getpid())},
-                              capture_output=True, text=True)
-        if held.returncode == 1:
-            print(f'關票 {ticket}：已有 turn 認領，下一輪再試：{held.stdout.strip()}', flush=True)
-            self._remove_replay_files(claims)
-            return DEFERRED
-        if held.returncode != 0:
-            print(f'認領 {ticket} 失敗（exit {held.returncode}），不認領照跑：{held.stderr.strip()}', flush=True)
-        wt_bin = os.environ.get('DECIDER_LOOP_WORKTREE_BIN') or str(CORE / 'tools/new_worktree.sh')  # mount-literal
-        made = subprocess.run([wt_bin, name, '--detach', commit], cwd=REPO, capture_output=True, text=True,
-                              env={**os.environ, 'CLAUDE_PUSH_TICKET': ticket})
-        if made.returncode != 0:
-            print(f'重現的 worktree 開不起來：{made.stderr.strip()}', flush=True)
-            self._release(owner, claims)
-            self._remove_replay_files(claims)
-            return FAILED
-        tree = REPO / '.worktrees' / name
-        out = self.claims_dir / f'{name}.out'
-        try:
-            with out.open('wb') as sink:
-                proc = subprocess.Popen([close_bin, '--replay-only', '--tree', str(tree), ticket],
-                                        cwd=REPO, stdout=sink, stderr=subprocess.STDOUT)
-        except OSError as error:
-            print(f'重現無法啟動：{error}', flush=True)
-            self._remove_tree(tree)
-            self._release(owner, claims)
-            self._remove_replay_files(claims)
-            return FAILED
-        marker = _open_running_marker('replay', agent='script', action='重現突變', ticket=ticket)
-        print(f'關票 {ticket}：突變重現在 {tree} 背景進行', flush=True)
-        self.replays.append(Replay(proc, tree, out, time.monotonic(), done, owner, claims, marker=marker))
-        return STARTED
-
-    @staticmethod
-    def _remove_replay_files(claims: Path) -> None:
-        for suffix in ('.claims', '.snapshot', '.out'):
-            claims.with_suffix(suffix).unlink(missing_ok=True)
-
-    @staticmethod
-    def _remove_tree(tree: Path) -> None:
-        subprocess.run(['git', 'worktree', 'remove', str(tree)], cwd=REPO, capture_output=True)
-
-    def _reap_replays(self) -> None:
-        for job in list(self.replays):
-            rc = job.proc.poll()
-            if rc is None:
-                continue
-            self.replays.remove(job)
-            output = job.out.read_text(encoding='utf-8', errors='replace') if job.out.exists() else ''
-            self._remove_tree(job.tree)
-            try:
-                job.done(rc, output, '', time.monotonic() - job.started)
-            finally:
-                _close_running_marker(job.marker)
-                self._release(job.owner, job.claims)
-                self._remove_replay_files(job.claims)
 
     def submit(self, prefix, content, subject, lane, on_success=None, undo=None, on_failure=None) -> str:
         return decider_delivery.submit(self, prefix, content, subject, lane, on_success, undo, on_failure,
@@ -418,7 +334,6 @@ class Scheduler:
 
     def reap(self, retry_backlog: bool = True) -> bool:
         """Collect finished turns; returns whether any turn ended (drain retries the backlog only then)."""
-        self._reap_replays()
         ended = False
         for turn in list(self.turns):
             if turn.proc is not None:
@@ -581,7 +496,7 @@ class Scheduler:
             if retry or ended:
                 self._retry_backlog()
             retry = False
-            if not self.turns and not self.replays:
+            if not self.turns:
                 if self.backlog:
                     print(f'drain 結束，backlog 還有 {len(self.backlog)} 個事件，主體被別人持有', flush=True)
                 return
@@ -629,12 +544,6 @@ TELEGRAM_BOUNDARY = (
     '並把訊息原文 append 到 .scratch/QUEUE.md 的「冷啟動接手」段下面一行再 commit。'
     + MESSAGE_STYLE
 )
-
-
-def _last_commit(ticket: str) -> str | None:
-    result = subprocess.run(['git', 'log', '-1', '--format=%H', '--', ticket],
-                            cwd=REPO, capture_output=True, text=True)
-    return result.stdout.strip() or None if result.returncode == 0 else None
 
 
 def record_close(ticket: str, rc: int, wall: float = 0) -> None:
@@ -941,19 +850,19 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
                     finish(preflight.returncode, preflight.stdout, preflight.stderr, time.monotonic() - started)
                     continue
                 _dirty_closes.pop(ticket, None)
-                def replayed(rc, output, _err, wall, finish=finish, ticket=ticket, close_bin=close_bin):
-                    if rc != 0:
-                        finish(rc, output, '', wall)
-                        return
-                    began = time.monotonic()
-                    with in_flight_marker(ticket):
-                        closed = subprocess.run([close_bin, '--close-only', ticket], cwd=REPO,
-                                                capture_output=True, text=True)
-                    finish(closed.returncode, closed.stdout, closed.stderr, wall + time.monotonic() - began)
-                outcome = _scheduler.submit_replay(ticket, close_bin, replayed)
-                if outcome != STARTED:
-                    print(f'關票 {ticket}：{"沒有空的車道" if outcome == DEFERRED else "重現起不來"}，下一輪再試', flush=True)
-                    processed.discard(line)
+                began = time.monotonic()
+                with in_flight_marker(ticket):
+                    try:
+                        checked = subprocess.run([close_bin, '--check', ticket], cwd=REPO,
+                                                 capture_output=True, text=True)
+                    except OSError as error:
+                        print(f'關票 {ticket}：檢查無法啟動：{error}', flush=True)
+                        processed.discard(line)
+                        continue
+                    if checked.returncode == 0:
+                        checked = subprocess.run([close_bin, '--close-only', ticket], cwd=REPO,
+                                                 capture_output=True, text=True)
+                finish(checked.returncode, checked.stdout, checked.stderr, time.monotonic() - began)
                 continue
             started = time.monotonic()
             with in_flight_marker(ticket):
