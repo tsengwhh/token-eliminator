@@ -47,8 +47,10 @@ header 各欄位的說明在 [`issue-tracker.md`](issue-tracker.md)。
 | `ready-for-human` | **要人親自動手。** 這也是收尾閘門的正式出口 |
 | `resolved` / `wontfix` | **已經關了。** 一個是做了，一個是不做 |
 
-`draft`、`needs-info`、`ready-for-human` 這三個**不會叫醒任何人**
+`draft`、`needs-info`、`ready-for-human` 這三個**不由收件匣叫醒**
 （`inbox_scan.NEVER_WAKES`），但它們仍然是**未結**的票，QUEUE.md 裡照樣要有一列。
+`needs-info` 另由 `decider_loop.py` 重查，具名前置機制見
+[等待票的具名前置重查](issue-tracker.md#等待票的具名前置重查)。
 
 ## `Stage:` 你不用選，它是 `Status:` 的函數
 

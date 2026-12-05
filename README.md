@@ -25,6 +25,10 @@
 
 自動派工的 `Touches:` 重疊模式預設為 `soft`，可設為 `strict`；候選選擇上限與啟動器限制見 [設定表](docs/agents/protocol-config.md) 的 `touches_mode`。
 
+等待具名票結案的 `needs-info` 票可在 header 填 `Recheck-After:`；拆票母票列齊全部等待子票，
+前置全部 `resolved` 後才啟動模型核對恢復證據。欄位格式、阻擋條件與 `After:` 的差異見
+[等待票的具名前置重查](../../.protocol/docs/agents/issue-tracker.md#等待票的具名前置重查)。
+
 ### 1. 一張票的完整生命週期
 
 ```mermaid

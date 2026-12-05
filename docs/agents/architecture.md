@@ -172,7 +172,8 @@ stateDiagram-v2
 
     note right of draft
         draft / needs-info / ready-for-human
-        皆不叫醒任何人（NEVER_WAKES）
+        不由收件匣叫醒（NEVER_WAKES）
+        needs-info 另由 decider_loop 重查
     end note
     note right of needs_close
         關票的是第三個 context
@@ -184,7 +185,7 @@ stateDiagram-v2
 
 1. **做完最後一筆改動的人不可以寫 `resolved`。** 只能寫 `needs-review`。
 2. **審過通過的人也不能關。** 只能寫 `needs-close`。
-3. **`draft`、`needs-info`、`ready-for-human` 不會叫醒任何人**——避免還沒寫完、正在等外部條件、或要等人的票一直觸發無效回合。
+3. **`draft`、`needs-info`、`ready-for-human` 不由收件匣叫醒**（`inbox_scan.NEVER_WAKES`）。`needs-info` 另由 `decider_loop.py` 重查；具名前置未全部結案時不啟動模型，契約見 [等待票的具名前置重查](issue-tracker.md#等待票的具名前置重查)。
 
 ---
 
