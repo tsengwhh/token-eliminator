@@ -305,7 +305,7 @@ def main(args=None, root=None):
                     return 127 if isinstance(error, FileNotFoundError) else 126
             return run_all(targets, action, names, invoke)
         os.chdir(repo)
-        duration = os.environ.get('SERVICES_FOR', '86400')
+        duration = os.environ.get('SERVICES_FOR') or '86400'
         duration_seconds(duration)
         registry = os.environ.get('SERVICES_REGISTRY_BIN', str(core / 'tools/lib/services_registry.py'))
         try:
