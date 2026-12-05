@@ -90,7 +90,7 @@ tools/lib/push_one_models.py
 tools/lib/push_one_launch.py
 tools/push_one.sh
 tools/lib/push_state.py
-tools/lib/codex_hooks.sh
+tools/lib/codex_hooks.py
 tools/internal/push_prompt_marker.txt
 tools/internal/decider_prompt_marker.txt
 tools/hooks/push_stop_gate.sh

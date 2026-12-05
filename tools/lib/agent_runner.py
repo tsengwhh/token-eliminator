@@ -467,13 +467,9 @@ class CodexAdapter:
             repo = Path(git_res.stdout.strip()).parent.resolve()
         else:
             repo = work_dir
-        hooks_script = _tools_dir / 'lib' / 'codex_hooks.sh'
-        hook_env = dict(os.environ, REPO=str(repo))
-        res = subprocess.run(
-            ['bash', '-c', 'source "$1" && write_codex_hooks_json', '_', str(hooks_script)],
-            env=hook_env,
-        )
-        if res.returncode == 2 or (res.returncode != 0 and not soft_write):
+        from codex_hooks import write_codex_hooks_json
+        code = write_codex_hooks_json(repo, push=bool(os.environ.get('CLAUDE_PUSH_TICKET')))
+        if code == 2 or (code != 0 and not soft_write):
             raise HooksError('')
         if work_dir != repo:
             codex_dir = work_dir / '.codex'
