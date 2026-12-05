@@ -20,6 +20,7 @@ from datetime import datetime
 import fcntl
 import hashlib
 import os
+import re
 import subprocess
 import tempfile
 import time
@@ -608,9 +609,13 @@ def handle_flake_alerts() -> None:
 def recheck_info(info_checks: dict[str, tuple[str, float]], verified: str | None) -> None:
     waiting: dict[str, Path] = {}
     closed: dict[Path, list[str]] = {}
+    by_number: dict[tuple[Path, int], list[str]] = {}
     for path in sorted(REPO.glob('.scratch/*/issues/*.md')):
-        with path.open(encoding='utf-8') as source:
-            status, owner = header(source.readline() + source.readline())
+        text = path.read_text(encoding='utf-8')
+        status, owner = header(text)
+        number = path.name.split('-', 1)[0]
+        if re.fullmatch(r'[0-9]+', number):
+            by_number.setdefault((path.parent, int(number)), []).append(text)
         if status == 'needs-info' and owner == 'decider':
             waiting[str(path.relative_to(REPO))] = path
         if status in ('resolved', 'wontfix'):
@@ -619,9 +624,29 @@ def recheck_info(info_checks: dict[str, tuple[str, float]], verified: str | None
         if ticket not in waiting:
             del info_checks[ticket]
     for ticket, path in waiting.items():
+        text = path.read_text(encoding='utf-8')
+        declared = ticket_header.field(text, 'Recheck-After')
+        sources = sorted(closed.get(path.parent, []))
+        if declared is not None:
+            if not re.fullmatch(r'[0-9]+(?:\s*,\s*[0-9]+)*', declared):
+                print(f'{ticket}: Recheck-After blocked: invalid or empty ticket list', flush=True)
+                continue
+            sources = []
+            blocked = None
+            for number in dict.fromkeys(int(n.strip()) for n in declared.split(',')):
+                matches = by_number.get((path.parent, number), [])
+                if len(matches) != 1:
+                    blocked = f'#{number} has {len(matches)} matching tickets (expected 1)'
+                    break
+                if ticket_header.status(matches[0]) != 'resolved':
+                    blocked = f'#{number} is {ticket_header.status(matches[0])}, expected resolved'
+                    break
+                sources.append(matches[0])
+            if blocked is not None:
+                print(f'{ticket}: Recheck-After blocked: {blocked}', flush=True)
+                continue
         fingerprint = hashlib.sha256(
-            ((verified or '') + '\n' + '\n'.join(sorted(closed.get(path.parent, [])))
-             + '\n' + path.read_text(encoding='utf-8')).encode()
+            ((verified or '') + '\n' + '\n'.join(sources) + '\n' + text).encode()
         ).hexdigest()
         previous = info_checks.get(ticket)
         if previous is not None and fingerprint == previous[0]:
