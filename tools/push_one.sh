@@ -417,6 +417,8 @@ POSTFLIGHT_ENV_FILE="$(mktemp)"
     --terminal-reason "$TERMINAL_REASON" \
     --runner-model "$RUNNER_MODEL" \
     --effective-model "$EFFECTIVE_MODEL" \
+    --chain-model "$MODEL" \
+    --chain-effort "$EFFORT" \
     --branch "$CLAUDE_PUSH_BRANCH" \
     --chain-leg "$CHAIN_LEG" \
     --max-chain-legs "$MAX_CHAIN_LEGS" \
@@ -444,10 +446,8 @@ if [ "${SHOULD_CHAIN:-0}" -ne 1 ]; then
     exit "$RC"
 fi
 
-if [ "$NEXT_AGENT" != "$AGENT" ]; then
-    MODEL=''
-    EFFORT=''
-fi
+MODEL="$NEXT_MODEL"
+EFFORT="$NEXT_EFFORT"
 AGENT_OVERRIDE_ARGS=()
 : # Manual override authority ends with the current stage.
 exec 9>&-

@@ -22,8 +22,9 @@ import repo_scope
 import ticket_header
 from push_one_models import decide_level_choice, model_config_key, decide_models
 
-RESERVED_EXITS = frozenset({2, 3, 4, 5, 6, 9, 10, 11})
-AGENT_FAILED_EXIT = 12
+from push_one_postflight import (parse_runner_output, finished_record, decide_chain_gate,
+                                decide_after, decide_chain_agent, decide_fast_fail,
+                                decide_exit, chain_overrides)
 
 
 @dataclass(frozen=True)
@@ -561,25 +562,9 @@ def _parse_and_emit_runner_out(runner_out: Path, rc: int) -> tuple[bool, dict]:
         raw = runner_out.read_bytes() if runner_out.exists() else b''
     except OSError:
         raw = b''
-    last_line = raw.rstrip(b'\n').rsplit(b'\n', 1)[-1] if raw else b''
-    if rc == 5 and not last_line.startswith(b'RESULT '):
-        _emit_stdout(raw)
-        return True, {}
-    payload: dict = {}
-    if last_line.startswith(b'RESULT '):
-        body, result_bytes = (b'', raw) if raw.startswith(b'RESULT ') else (raw[:(idx := raw.rfind(b'\nRESULT ')) + 1], raw[idx + 1:])
-        try:
-            loaded = json.loads(result_bytes[len(b'RESULT '):].decode('utf-8'))
-            if isinstance(loaded, dict):
-                payload = loaded
-            if payload.get('stdout_padded_newline') and body.endswith(b'\n'):
-                body = body[:-1]
-        except Exception:
-            payload = {}
-        _emit_stdout(body)
-    else:
-        _emit_stdout(raw)
-    return False, payload
+    early, payload, stdout = parse_runner_output(raw, rc)
+    _emit_stdout(stdout)
+    return early, payload
 
 
 def _record_finished(args: argparse.Namespace, payload: dict, committed_status: str) -> None:
@@ -588,38 +573,6 @@ def _record_finished(args: argparse.Namespace, payload: dict, committed_status: 
         state_dir.mkdir(parents=True, exist_ok=True)
     except OSError:
         return
-    usage = payload.get('usage') if isinstance(payload.get('usage'), dict) else {}
-    cost_usd = payload.get('cost_usd')
-    cost_value = '?' if cost_usd is None else cost_usd
-    cost_source = usage.get('cost_source') or ('cli' if args.agent == 'claude' else 'estimate')
-    model = usage.get('model') or args.runner_model or 'cli-default'
-    model_actual = usage.get('model_actual', '')
-    fields = '\t'.join((
-        f'model={model}', f"num_turns={usage.get('num_turns', '?')}",
-        f'total_cost_usd={cost_value}', f"input_tokens={usage.get('input_tokens', '?')}",
-        f"cached_input_tokens={usage.get('cached_input_tokens', '?')}",
-        f"cache_write_input_tokens={usage.get('cache_write_input_tokens', '?')}",
-        f"output_tokens={usage.get('output_tokens', '?')}",
-        f"reasoning_output_tokens={usage.get('reasoning_output_tokens', '?')}",
-        f"reason={usage.get('reason', 'unknown')}", f'model_actual={model_actual}',
-        f"model_usage={usage.get('model_usage', '')}", f"resets_at={usage.get('resets_at', '')}",
-    ))
-    ctx_keys = ('prefix_first_turn', 'ctx_last_turn', 'cache_read_per_turn', 'tool_result_tokens_est', 'prefix_x_turns')
-    ctx_fields = '\t'.join(f'{k}={usage.get(k, "?")}' for k in ctx_keys)
-    ctx_reason = usage.get('ctx_reason')
-    if ctx_reason is None:
-        ctx_reason = 'agent 不是 claude' if args.agent != 'claude' else 'payload 沒有 session_id'
-    if ctx_reason:
-        _err(f'[push] 這一棒沒有 context profile：{ctx_reason}')
-    if args.agent == 'claude' and model_actual:
-        eff = args.effective_model
-        if not (eff.startswith('claude-') and str(model_actual).startswith(eff)):
-            _err(f'[push] 要求 model={eff}，實際跑的是 {model_actual}')
-
-    terminal_field = f'terminal_reason={args.terminal_reason}' if args.terminal_reason else ''
-    verdict_map = {'needs-close': 'verdict=pass', 'ready-for-agent': 'verdict=bounce', 'needs-triage': 'verdict=escalate'}
-    verdict_field = verdict_map.get(committed_status, 'verdict=unknown') if args.stage == 'review' else ''
-
     run_key = args.run_id.replace('/', '-').replace('.', '-')
     waitfile = state_dir / f'{run_key}.verifywait'
     verify_wait = 0
@@ -629,12 +582,9 @@ def _record_finished(args: argparse.Namespace, payload: dict, committed_status: 
         except ValueError:
             verify_wait = 0
 
-    stamp = datetime.now().astimezone().isoformat(timespec='seconds')
-    line = (
-        f'{stamp}\t{args.ticket}\t{args.stage}\tfinished\trun={args.run_id}\t'
-        f'exit={args.rc}\twall={args.wall}\tverify_wait={verify_wait}\tagent={args.agent}\t'
-        f'{terminal_field}\t{fields}\t{verdict_field}\t{ctx_fields}\tcost_source={cost_source}\n'
-    )
+    line, messages = finished_record(args, payload, committed_status, verify_wait,
+                                     datetime.now().astimezone().isoformat(timespec='seconds'))
+    _err(*messages)
     _append_text(state_dir / f'{run_key}.record', line)
     legs_file = legs_tsv.legs_path(Path(args.repo).resolve())
     try:
@@ -668,9 +618,8 @@ def cmd_postflight(args: argparse.Namespace) -> int:
 
     rc = args.rc
     _err(f'[push] 結束，exit={rc}，牆鐘 {args.wall} 秒')
-    if rc in RESERVED_EXITS:
-        _err(f'[push] agent 子行程 exit {rc} 與 push_one 保留碼撞號，改以 exit {AGENT_FAILED_EXIT} 回報')
-        rc = AGENT_FAILED_EXIT
+    rc, messages = decide_exit(rc)
+    _err(*messages)
 
     next_owner = (ticket_header.field(committed_text, 'Owner') or '').lower()
     next_stage = (ticket_header.field(committed_text, 'Stage') or '').lower()
@@ -688,62 +637,42 @@ def cmd_postflight(args: argparse.Namespace) -> int:
         _write_env(result)
         return 0
 
+    unmerged = 0
     if next_owner == 'push' and next_stage == args.stage:
         try:
             proc = subprocess.run(['git', '-C', str(repo), 'rev-list', '--count', f'master..{args.branch}'], capture_output=True, text=True, check=False, timeout=10)
             raw_cnt = proc.stdout.strip() if proc.returncode == 0 else ''
             unmerged = int(raw_cnt) if raw_cnt.isdigit() else 0
         except (OSError, subprocess.SubprocessError):
-            unmerged = 0
-        if unmerged > 0:
-            _err(f'[push] 這一棒的改動沒有併回 master（{args.branch} 領先 {unmerged} 個 commit）——不從頭再跑，交給派工器帶著這個 branch 接續。')
-            return _finish(SHOULD_RUN_DRIVER='1')
+            pass
 
-    if next_owner != 'push':
-        if next_owner:
-            _err(f'[push] 鏈到此為止：下一棒是 {next_owner}（不是 push），不接。')
-        return _finish(SHOULD_RUN_DRIVER='1')
-
-    if next_stage == 'implement':
-        if bounces >= 2:
-            _err(f'[push] 鏈到此為止：這個階段已經退回 {bounces} 次（上限 1）——這代表票問錯了問題，不接下一棒，需要裁決。')
-            return _finish(SHOULD_RUN_DRIVER='1')
-    elif next_stage != 'review':
-        _err(f'[push] 鏈到此為止：Stage 現在是 {next_stage or "（讀不到）"}，沒有對應的下一棒。')
-        return _finish(SHOULD_RUN_DRIVER='1')
-
-    if args.chain_leg >= args.max_chain_legs:
-        _err(
-            f'[push] 鏈的上限到了（{args.chain_leg} 棒，MAX_CHAIN_LEGS={args.max_chain_legs}）——停在這裡，不接下一棒。',
-            f'  票現在是 Owner: {next_owner} / Stage: {next_stage}，要接就手動跑：',
-            f'  {args.self_script} {args.ticket} {next_stage}',
-        )
-        return _finish(SHOULD_RUN_DRIVER='1', RELEASE_LOCK_FOR_DRIVER='0')
+    decision = decide_chain_gate(args, next_owner, next_stage, bounces, unmerged)
+    if decision is not None:
+        _err(*decision.messages)
+        return _finish(SHOULD_RUN_DRIVER=str(int(decision.driver)),
+                       RELEASE_LOCK_FOR_DRIVER=str(int(decision.release_lock)))
 
     if ticket_header.field(committed_text, 'After'):
         import push_driver
         waiting = push_driver._waiting_on_after(args.ticket, push_driver._parse_header(committed_text))
-        if waiting:
-            _err(f'push_driver: {args.ticket} 等 {Path(waiting).name.split("-", 1)[0]} 落地')
+        decision = decide_after(args.ticket, waiting)
+        if decision is not None:
+            _err(*decision.messages)
             return _finish()
 
     _err(f'[push] 交棒：{next_stage} → 第 {args.chain_leg + 1} 棒')
     next_ticket_agent = ticket_header.field(_read_text(repo / args.ticket), 'Agent') or ''
-    next_agent_source = 'auto'
-    if next_ticket_agent:
-        next_agent, next_agent_source = next_ticket_agent, 'header'
-    elif next_stage == 'review':
+    picked = ''
+    if not next_ticket_agent and next_stage == 'review':
         import agent_pick
         try:
             picked, _ = agent_pick.choose(stage='review', exclude=(args.agent,))
-            next_agent = picked or ''
         except Exception:
-            next_agent = ''
-        if not next_agent:
-            _err('[push] review 沒有可用的 agent，停止交棒、保留票等待。')
-            return _finish()
-    else:
-        next_agent = args.agent
+            pass
+    decision = decide_chain_agent(next_stage, args.agent, next_ticket_agent, picked or '')
+    if not decision.chain:
+        _err(*decision.messages)
+        return _finish()
 
     if next_stage == 'implement':
         try:
@@ -751,11 +680,14 @@ def cmd_postflight(args: argparse.Namespace) -> int:
             failing = push_driver.fast_fail_agent(args.ticket, push_driver.read_push_records(Path(args.state_dir))) or ''
         except Exception:
             failing = ''
-        if failing and failing == next_agent:
-            _err(f'[push] 鏈到此為止：{failing} 在這張票連續速敗（0 token），不再沿用，交給派工器重選。')
+        stopped = decide_fast_fail(failing, decision.agent)
+        if stopped is not None:
+            _err(*stopped.messages)
             return _finish(SHOULD_RUN_DRIVER='1')
 
-    return _finish(SHOULD_CHAIN='1', NEXT_AGENT=next_agent, NEXT_AGENT_SOURCE=next_agent_source)
+    model, effort = chain_overrides(args.agent, decision.agent, args.chain_model, args.chain_effort)
+    return _finish(SHOULD_CHAIN='1', NEXT_AGENT=decision.agent, NEXT_AGENT_SOURCE=decision.source,
+                   NEXT_MODEL=model, NEXT_EFFORT=effort)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -775,7 +707,7 @@ def build_parser() -> argparse.ArgumentParser:
         post.add_argument(name, required=True)
     for name in ('--rc', '--wall', '--chain-leg', '--max-chain-legs', '--parent-pid'):
         post.add_argument(name, type=int, required=True)
-    for name in ('--terminal-reason', '--runner-model', '--effective-model'):
+    for name in ('--terminal-reason', '--runner-model', '--effective-model', '--chain-model', '--chain-effort'):
         post.add_argument(name, default='')
     return parser
 
