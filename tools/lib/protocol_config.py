@@ -181,7 +181,11 @@ def configured(key: str, default: Any) -> Any:
     """Return the configured value for `key`, or `default` if there is none."""
     global _error
     try:
-        value = _document().get(key)
+        document = _document()
+        if key == 'agent_min_quota_percent' and key not in document:
+            value = document.get('decider_min_quota_percent')
+        else:
+            value = document.get(key)
     except ConfigError as exc:
         _error = str(exc)
         return default

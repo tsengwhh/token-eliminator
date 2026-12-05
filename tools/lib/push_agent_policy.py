@@ -81,7 +81,7 @@ def usable_agent(repo: Path, rel: str, agent: str, records, quotas: dict,
     if policy.error or policy.wait_reason:
         return None, policy.error or policy.wait_reason
     supported = policy.candidates
-    min_quota = protocol_config.configured('decider_min_quota_percent', protocol_config.DEFAULT_MIN_QUOTA_PERCENT)
+    min_quota = protocol_config.configured('agent_min_quota_percent', protocol_config.DEFAULT_MIN_QUOTA_PERCENT)
     fallback_name = (protocol_config.configured('agy_fallback_model', 'claude-sonnet-5-5-medium')
                      if stage == 'implement' and not header_model else '')
     if agent in supported and agent not in quotas:

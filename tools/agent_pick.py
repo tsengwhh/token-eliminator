@@ -162,7 +162,7 @@ def _choose_resolved(policy, *, exclude=(), records=None, quotas=None):
         quotas = fetch_quotas(weights)
     hist = history() if records is None else list(records)
     return pick(hist, quotas, weights,
-                min_quota=protocol_config.configured('decider_min_quota_percent', protocol_config.DEFAULT_MIN_QUOTA_PERCENT),
+                min_quota=protocol_config.configured('agent_min_quota_percent', protocol_config.DEFAULT_MIN_QUOTA_PERCENT),
                 exclude=exclude, unknown_allowed=(stage == 'implement'),
                 agy_fallback_model_name=(protocol_config.configured(
                     'agy_fallback_model', 'claude-sonnet-5-5-medium') if stage == 'implement' else ''))
@@ -199,7 +199,7 @@ def launch_choice(stage, preferred=None, *, manual=False, model=""):
             quota = decider_select._quota(preferred, [])
         else:
             quota = fetch_quotas((preferred,))[preferred]
-        minimum = protocol_config.configured('decider_min_quota_percent', protocol_config.DEFAULT_MIN_QUOTA_PERCENT)
+        minimum = protocol_config.configured('agent_min_quota_percent', protocol_config.DEFAULT_MIN_QUOTA_PERCENT)
         reason = quota_reason(preferred, quota, minimum, unknown_allowed=(role == 'implement'))
         if (preferred == 'agy' and stage == 'implement' and
                 model.startswith(('claude-', 'gpt-oss-')) and not isinstance(quota, Exception)):

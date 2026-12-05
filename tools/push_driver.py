@@ -456,7 +456,7 @@ def _run_one_usable(ticket, stage, agent, records, header):
         model = agent_pick.agy_fallback_model(
             quotas.get('agy'), stage=stage, header_model=header.get('Model', ''),
             min_quota=protocol_config.configured(
-                'decider_min_quota_percent', protocol_config.DEFAULT_MIN_QUOTA_PERCENT))
+                'agent_min_quota_percent', protocol_config.DEFAULT_MIN_QUOTA_PERCENT))
     return chosen, model
 
 
@@ -737,7 +737,7 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
         model = agent_pick.agy_fallback_model(
             quotas.get('agy'), stage=stage, header_model=header_of(rel).get('Model', ''),
             min_quota=protocol_config.configured(
-                'decider_min_quota_percent', protocol_config.DEFAULT_MIN_QUOTA_PERCENT))
+                'agent_min_quota_percent', protocol_config.DEFAULT_MIN_QUOTA_PERCENT))
         if model:
             command.extend(['--model', model])
             print(f'push_driver: {rel} agy Gemini 額度不足 → 改用 --model {model}')
