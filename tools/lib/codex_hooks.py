@@ -50,7 +50,7 @@ def _read(path: Path) -> str | None:
 
 
 def write_codex_hooks_json(repo: Path, *, push: bool) -> int:
-    """Apply the plan using direct git, atomic replacement, and inherited stderr fd."""
+    """Apply the plan using direct git, mv directory semantics, and inherited stderr fd."""
     file = repo / '.codex/hooks.json'
     tracked = subprocess.run(['git', '-C', str(repo), 'ls-files', '--error-unmatch',
                               '.codex/hooks.json'], stdout=subprocess.DEVNULL,
@@ -71,7 +71,7 @@ def write_codex_hooks_json(repo: Path, *, push: bool) -> int:
         try:
             file.parent.mkdir(parents=True, exist_ok=True)
             tmp.write_bytes((CODEX_HOOKS_JSON + '\n').encode())
-            tmp.replace(file)
+            tmp.replace(file / tmp.name if file.is_dir() else file)
         except OSError:
             try:
                 tmp.unlink(missing_ok=True)
