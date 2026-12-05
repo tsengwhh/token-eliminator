@@ -139,17 +139,9 @@ PREFLIGHT_ENV="$("$PY" -S "$PROTOCOL_CORE_ROOT/tools/lib/push_one_ops.py" prefli
 eval "$PREFLIGHT_ENV"
 
 if [ "$PREMISE_NEEDS_RECORD" -eq 1 ]; then
-    if [ "$DRY_RUN" -eq 1 ]; then
-        printf '[push] --dry-run：--premise-unchecked 的理由不會被寫入或 commit：%s\n' "$TICKET" >&2
-    else
-        printf '\n## 前提查證（%s，--premise-unchecked）\n\n%s\n' \
-            "$(date -Is)" "$PREMISE_UNCHECKED_REASON" >> "$REPO/$TICKET"
-        git -C "$REPO" add -- "$TICKET" ||
-            die "寫不進 --premise-unchecked 的理由：git add 失敗"
-        git -C "$REPO" commit -q -m "docs($TICKET): record --premise-unchecked reason" -- "$TICKET" ||
-            die "寫不進 --premise-unchecked 的理由：git commit 失敗"
-        printf '[push] --premise-unchecked：理由已寫入並 commit：%s\n' "$TICKET" >&2
-    fi
+    "$PY" -S "$PROTOCOL_CORE_ROOT/tools/lib/push_one_ops.py" record-premise \
+        --repo "$REPO" --ticket "$TICKET" --reason="$PREMISE_UNCHECKED_REASON" \
+        --dry-run "$DRY_RUN" --timestamp "$(date -Is)" || exit $?
 fi
 
 refuse_if_self_locked() {

@@ -234,6 +234,23 @@ def decide_premise(ticket: str, gate_rc: int, unchecked: bool,
     return 5, 0, messages
 
 
+def record_premise_unchecked(repo: Path, ticket: str, reason: str,
+                             dry_run: bool, timestamp: str) -> int:
+    if dry_run:
+        _err(f'[push] --dry-run：--premise-unchecked 的理由不會被寫入或 commit：{ticket}')
+        return 0
+    with (repo / ticket).open('a') as handle:
+        handle.write(f'\n## 前提查證（{timestamp}，--premise-unchecked）\n\n{reason}\n')
+    for action, command in (
+        ('add', ['add', '--', ticket]),
+        ('commit', ['commit', '-q', '-m', f'docs({ticket}): record --premise-unchecked reason', '--', ticket]),
+    ):
+        if subprocess.run(['git', '-C', str(repo), *command], check=False).returncode:
+            return _die(f'寫不進 --premise-unchecked 的理由：git {action} 失敗')
+    _err(f'[push] --premise-unchecked：理由已寫入並 commit：{ticket}')
+    return 0
+
+
 def _resolve_models(protocol_config, args: argparse.Namespace, agent: str,
                     committed_level: str, committed_model: str) -> tuple[int, dict[str, str]]:
     choice = (True, '')
@@ -693,6 +710,10 @@ def cmd_postflight(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='cmd', required=True)
+    record = sub.add_parser('record-premise')
+    for name in ('--repo', '--ticket', '--reason', '--timestamp'):
+        record.add_argument(name, required=True)
+    record.add_argument('--dry-run', type=int, required=True)
     pre = sub.add_parser('preflight')
     for name in ('--repo', '--ticket', '--stage', '--agent'):
         pre.add_argument(name, required=True)
@@ -714,6 +735,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.cmd == 'record-premise':
+        return record_premise_unchecked(Path(args.repo), args.ticket, args.reason, bool(args.dry_run), args.timestamp)
     return cmd_preflight(args) if args.cmd == 'preflight' else cmd_postflight(args)
 
 
