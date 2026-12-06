@@ -43,7 +43,7 @@ header 各欄位的說明在 [`issue-tracker.md`](issue-tracker.md)。
 | `needs-info` | **等一個還不存在的事實。** 說不出「該由誰回答」：等的是資料或另一張票，不是人 |
 | `ready-for-agent` | **寫清楚了，可以派實作。** 驗收條件寫在票上 |
 | `needs-review` | **有人改完了，請審這份改動。** 只有這一個意思 |
-| `needs-close` | **審過了，等關票。** 只有裁決端能關 |
+| `needs-close` | **審過了（或 L1 實作棒直送），等關票。** 只有裁決端能關 |
 | `ready-for-human` | **要人親自動手。** 這也是收尾閘門的正式出口 |
 | `resolved` / `wontfix` | **已經關了。** 一個是做了，一個是不做 |
 
@@ -92,6 +92,7 @@ resolved/wontfix → closed
 | 我剛做的事 | 寫 |
 |---|---|
 | 實作完成 | `needs-review` / `push`（在鏈上時）或 `decider` |
+| 實作完成（L1 且不在 `.protocol/tools/lib/review_policy.py` 例外清單） | `needs-close` / `decider`（Resolution 附 `重現：` 行與紅綠輸出） |
 | 審過、沒問題 | `needs-close` / `decider` |
 | 審完要退回 | `ready-for-agent` / `push`，`Bounces` +1 |
 | 審完發現票上有沒裁的事 | `needs-triage` / `decider` |

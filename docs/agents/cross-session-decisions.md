@@ -57,7 +57,7 @@
 ### 裁決端關票時要做的三件事
 
 1. **讀那份 Review**，確認規則②的三件事有實際輸出（不是結論），且含程式碼的改動已在 `verified` 內。不足就打回 `needs-review` 或 `needs-triage`。
-2. 透過 `./.protocol/tools/close_reproduced.py <票檔>`（檢查審票棒貼的重現指令與紅綠輸出（不重跑突變），自動寫 `## 關票`、呼叫 `close_ticket.sh` 與 commit）或 `./.protocol/tools/close_ticket.sh <票檔>` 關票（不可手改三個檔案）。
+2. 透過 `./.protocol/tools/close_reproduced.py <票檔>`（檢查審票棒貼的重現指令與紅綠輸出（不重跑突變），無 Review 段時則先驗 `review_policy.review_required`，僅放行 L1 且不在例外清單的票並於隔離樹重跑 Resolution 突變；通過後自動寫 `## 關票`、呼叫 `close_ticket.sh` 與 commit）或 `./.protocol/tools/close_ticket.sh <票檔>` 關票（不可手改三個檔案）。
 3. **回報**：這是這條規則存在的理由。回報要含**完成度與時程**，不只「做完了」——
    哪些開著、哪些在審、哪些關了、各花多久、有什麼被擋住。
 
@@ -72,6 +72,8 @@
 `needs-review / push / review`，同一個行程 `exec` 接第二棒；
 `review` 棒審完改成 `needs-close / decider / close`，**鏈到此為止**
 （`push_one.sh` 讀 committed header，發現 `Owner` 不再是 `push` 就停）。
+L1 且 `Touches:` 不在 `.protocol/tools/lib/review_policy.py` 例外清單的實作棒，可直接改為
+`needs-close / decider / close`（Resolution 附 `重現：` 行與紅綠輸出），由關票端驗規則並重跑突變，鏈到此為止。
 
 理由見稽核：[第二輪拆分 04：① 路由](../refs/cross-session-decisions-audit.md#second-split-04)。
 

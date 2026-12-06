@@ -81,7 +81,8 @@ flowchart TD
     D -- "快車道（當場做完）<br/>take_ticket.sh + subagent_brief.sh" --> FT["build-to-spec subagent<br/>worktree 實作 + 呼叫者整合"]
 
     E -- "遇規格落差" --> C
-    E -- "實作完成" --> G["needs-review / push / review"]
+    E -- "實作完成（L2+ 或例外清單）" --> G["needs-review / push / review"]
+    E -- "實作完成（L1 且不在例外清單）" --> I
     FT --> G
 
     G -- "獨立第二雙眼睛<br/>push_one.sh review" --> R["一次性 review 棒<br/>重跑覆蓋測試 + 重跑突變寫 重現：行<br/>盲點檢查 + Rule: 行"]
@@ -92,7 +93,7 @@ flowchart TD
     E -. "合併後背景全套驗證" .-> TV["trunk_verify.sh --watch<br/>綠燈推進 verified / 紅燈 bisect culprit"]
     TV -. "改動已進 verified" .-> K
 
-    I --> K["第三個 context：decider_loop / 裁決端<br/>close_reproduced.py 檢查審票紅綠證據"]
+    I --> K["第三個 context：decider_loop / 裁決端<br/>close_reproduced.py 檢查審票證據（L1 驗 review_policy 並重跑突變）"]
     K -- "證據齊備且在 verified 內" --> L["close_ticket.sh<br/>resolved / closed"]
     K -- "證據缺項或發現落差" --> C
 
@@ -106,7 +107,7 @@ flowchart TD
 **圖中四個核心迴圈**：
 - **粉紅／藍紫（PUSH 執行鏈）**：`implement` 與 `review` 各自是獨立的一次性 session，跨模型互審（預設不同於實作棒的 CLI），彼此不共享對話記憶。
 - **淡黃（合併後驗證）**：`integrate.sh --post-merge` 只跑覆蓋測試與相關測試即先落地，全套 `make verify` 由背景 `trunk_verify.sh` 非同步驗證並推進 `verified` ref。
-- **水藍／綠色（第三人關票）**：做完與審過的人都不能關票；永遠由第三個 context 確認改動已進 `verified`、檢查審票棒貼的重現指令與紅綠輸出，才由 `close_ticket.sh` 結案。
+- **水藍／綠色（第三人關票）**：做完與審過的人都不能關票；永遠由第三個 context 確認改動已進 `verified`、檢查審票棒貼的重現指令與紅綠輸出（L1 且不在 `.protocol/tools/lib/review_policy.py` 例外清單的票可由實作棒直送 `needs-close`，關票端先驗 `review_policy.review_required` 並於隔離樹重跑 Resolution 的突變），才由 `close_ticket.sh` 結案。
 
 ### 跨機器回報上游與發佈閉環（GitHub Issues）
 
@@ -159,6 +160,7 @@ stateDiagram-v2
     ready_for_human --> ready_for_agent: 使用者直接拍板
     needs_info --> ready_for_agent: 條件成立升格
     ready_for_agent --> needs_review: implement 棒或快車道完成
+    ready_for_agent --> needs_close: L1 implement 且不在例外清單
     ready_for_agent --> needs_triage: 實作遇規格落差
     ready_for_agent --> wontfix: 決定不做
     needs_review --> needs_close: 審過通過（含 重現： 行）
@@ -183,7 +185,7 @@ stateDiagram-v2
 
 **三條治理不變式從這張圖直接成立**：
 
-1. **做完最後一筆改動的人不可以寫 `resolved`。** 只能寫 `needs-review`。
+1. **做完最後一筆改動的人不可以寫 `resolved`。** 一般寫 `needs-review`，L1 且不在例外清單的實作棒可寫 `needs-close`（由關票端驗 `review_policy` 並重跑突變）。
 2. **審過通過的人也不能關。** 只能寫 `needs-close`。
 3. **`draft`、`needs-info`、`ready-for-human` 不由收件匣叫醒**（`inbox_scan.NEVER_WAKES`）。`needs-info` 另由 `decider_loop.py` 重查；具名前置未全部結案時不啟動模型，契約見 [等待票的具名前置重查](issue-tracker.md#等待票的具名前置重查)。
 
