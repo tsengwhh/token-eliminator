@@ -106,7 +106,7 @@
 | 協定的版本目錄快取、每個 repo 的鎖檔、清理舊版（433／435 的底層） | `protocol_core.py` |
 | 各 agent 的 skill 目錄（`.claude/skills`、`.agents/skills`）有沒有指向 `.protocol/docs/agents/skills/` 的連結 | `link_skills.sh [<repo>]`（只建不刪；衝突 exit 3；install.sh 會跑） |
 | 哪一支工具沒有任何人會呼叫 | `dead_tool_scan.py` |
-| 收集到的測試條數有沒有超過 `tests/test_count_cap.txt` 的棘輪上限（`make verify-steps` 在 pytest 之後跑；只印提示，不改上限檔；不投放給消費者） | `check_test_count.py [--cap-file PATH]` |
+| 收集到的測試條數有沒有超過 `tests/test_count_cap.txt` 的棘輪上限，加上 `tests/test_count_cap.d/*.txt` 每票增量（`make verify-steps` 在 pytest 之後跑；只印提示，不改上限檔；不投放給消費者） | `check_test_count.py [--cap-file PATH]` |
 | 文件裡有沒有指向不存在檔案的引用 | `deadref.py` |
 | `CLAUDE.md` 每一節改了幾次、被還原過幾次、引用的事故查不查得到（手動跑，不會出現在 board） | `rulebook_churn.py [--repo <path>] [--file <name>]` |
 | 每組 agent＋model＋Level 的一次通過率、弄紅 trunk 的次數、越界、成本與牆鐘（唯讀報表）；另列審核端品質與開發 → 審核交叉表（放行票數、漏網弄紅率），以及裁決端每個 agent 的次數、逾時、停下來等人的次數與牆鐘 | `agent_scorecard.py [--days N] [--repo <path>] [--legs <f>] [--red-history <f>]`（`N > 0` 只計近 N 天的紀錄，預設 `0` 為全歷史） |
