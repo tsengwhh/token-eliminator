@@ -22,6 +22,7 @@ from datetime import date
 from pathlib import Path
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -79,17 +80,32 @@ def backslash_escape_in_double_quotes(command: str) -> str:
     return ''
 
 
-def review_commands(text: str) -> list[tuple[str, list[str]]]:
+def evidence_commands(text: str) -> tuple[str, list[tuple[str, list[str]]]]:
+    """Return (source, commands); source is 'Review' when any Review section exists, else 'Resolution'."""
     if ticket_header.status(text) != 'needs-close':
         raise Refused('票的 Status 必須是 needs-close。')
     undecided = list(re.finditer(r'^ {0,3}#{1,6}[ \t]+.*只列不裁', text, re.MULTILINE))
     if undecided and not re.search(r'^ {0,3}#{1,6}[ \t]+(?:Decision|裁決)', text[undecided[-1].end():], re.MULTILINE):
         raise Refused('票含「只列不裁」標題，需要裁決。')
     reviews = list(re.finditer(r'^## Review（[^\n]*）\s*$', text, re.MULTILINE))
-    if not reviews:
-        raise Refused('找不到最後一個 ## Review（…）段。')
-    section = text[reviews[-1].end():]
+    source = 'Review'
+    if reviews:
+        found = reviews[-1]
+    else:
+        resolutions = list(re.finditer(r'^## Resolution[^\n]*$', text, re.MULTILINE))
+        if not resolutions:
+            raise Refused('找不到最後一個 ## Review（…）段，也沒有 ## Resolution 段。')
+        found, source = resolutions[-1], 'Resolution'
+    section = text[found.end():]
     section = re.split(r'^## ', section, maxsplit=1, flags=re.MULTILINE)[0]
+    return source, section_commands(section, source)
+
+
+def review_commands(text: str) -> list[tuple[str, list[str]]]:
+    return evidence_commands(text)[1]
+
+
+def section_commands(section: str, source: str) -> list[tuple[str, list[str]]]:
     commands = []
     for line in section.splitlines():
         if not line.startswith('重現：'):
@@ -110,9 +126,9 @@ def review_commands(text: str) -> list[tuple[str, list[str]]]:
             raise Refused('重現指令必須以 ./.protocol/tools/mutate.sh 開頭。')
         commands.append((command, argv))
     if not commands:
-        raise Refused('最後一個 Review 沒有重現：./.protocol/tools/mutate.sh 指令。')
+        raise Refused(f'最後一個 {source} 沒有重現：./.protocol/tools/mutate.sh 指令。')
     if not re.search(r'突變被殺：紅 -> 綠', section):
-        raise Refused('最後一個 Review 沒有貼突變被殺：紅 -> 綠 的輸出。')
+        raise Refused(f'最後一個 {source} 沒有貼突變被殺：紅 -> 綠 的輸出。')
     return commands
 
 
@@ -177,19 +193,90 @@ def take_queue_lock():
             time.sleep(0.2)
 
 
+class ReplayFailed(Refused):
+    """A Resolution 重現： line did not exit 0 when replayed in the isolated tree."""
+
+
+def replay_in_isolated_tree(commands: list[tuple[str, list[str]]]) -> list[tuple[str, int]]:
+    """Run every argv with cwd = a temporary detached worktree of master; always remove that tree (never --force)."""
+    parent = REPO / '.worktrees'
+    parent.mkdir(exist_ok=True)
+    tree = Path(tempfile.mkdtemp(prefix='close-replay-', dir=parent))
+    try:
+        git('worktree', 'add', '-q', '--detach', str(tree), 'master')
+    except Refused:
+        tree.rmdir()
+        raise
+    made: list[Path] = []
+    results: list[tuple[str, int]] = []
+    failure: Refused | None = None
+    try:
+        config = _tools_dir / 'lib/protocol_config.py'
+        links = subprocess.run(['python3', '-S', str(config), 'get', 'worktree_links'],
+                               capture_output=True, text=True, env={**os.environ, 'PROTOCOL_REPO_ROOT': str(REPO)}
+                               ).stdout.strip() if config.is_file() else ''
+        for rel in [line.split('\t')[0] for line in links.splitlines()] if links else ['.venv', 'frontend/node_modules']:
+            source, dest = REPO / rel, tree / rel
+            if source.exists() and not dest.exists() and not dest.is_symlink():
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.symlink_to(source)
+                made.append(dest)
+        mount = REPO / '.protocol'
+        if mount.is_symlink() and mount.exists() and not (tree / '.protocol').exists() \
+                and not (tree / '.protocol').is_symlink() and not git('ls-files', '.protocol'):
+            (tree / '.protocol').symlink_to(mount.resolve())
+            made.append(tree / '.protocol')
+        if (REPO / '.env').is_file() and not (tree / '.env').exists():
+            shutil.copyfile(REPO / '.env', tree / '.env')
+            made.append(tree / '.env')
+        for command, argv in commands:
+            try:
+                done = subprocess.run(argv, cwd=tree, capture_output=True, text=True,
+                                      timeout=float(os.environ.get('CLOSE_REPLAY_TIMEOUT', '1800')))
+                code, output = done.returncode, done.stdout + done.stderr
+            except subprocess.TimeoutExpired as error:
+                code, output = 124, f'replay timed out after {error.timeout}s'
+            except OSError as error:
+                code, output = 127, str(error)
+            if code != 0:
+                tail = '\n'.join(output.strip().splitlines()[-20:])
+                failure = ReplayFailed(f'重跑重現指令失敗（exit={code}）：{command}\n{tail}')
+                break
+            results.append((command, code))
+    finally:
+        for path in made:
+            path.unlink(missing_ok=True)
+        removed = run(['git', 'worktree', 'remove', str(tree)])
+        if removed.returncode:
+            raise Refused(f'臨時樹 {tree} 無法移除：{removed.stderr.strip()}'
+                          + (f'\n（重跑結果：{failure}）' if failure else ''))
+    if failure:
+        raise failure
+    return results
+
+
 def close_reproduced(spec: str, close_only: bool = False) -> None:
     ticket = (REPO / spec).resolve()
     if not ticket.is_relative_to(REPO / '.scratch') or not ticket.is_file():
         raise Refused('票檔必須存在於主樹的 .scratch/。')
     original = ticket.read_bytes()
-    commands = review_commands(original.decode('utf-8'))
+    source, commands = evidence_commands(original.decode('utf-8'))
     if close_only:
         lock = take_queue_lock()  # noqa: F841 -- held until exit
         original = ticket.read_bytes()
-        commands = review_commands(original.decode('utf-8'))
+        source, commands = evidence_commands(original.decode('utf-8'))
     require_clean_master()
     require_verified(spec)
-    evidence = [c + ' → 未重跑（審票棒已貼紅綠輸出）' for c, _ in commands]
+    if source == 'Resolution':
+        replayed = replay_in_isolated_tree(commands)
+        evidence = [f'{c} → exit={code}' for c, code in replayed]
+        summary = f'關票端在隔離樹重跑 {len(replayed)} 發，皆突變被殺：\n'
+        subject = 'resolution mutation evidence replayed in isolated tree'
+    else:
+        evidence = [c + ' → 未重跑（審票棒已貼紅綠輸出）' for c, _ in commands]
+        summary = (f'審票棒貼了 {len(commands)} 行重現：與紅綠輸出，關票不重跑'
+                   '（只檢查有貼，突變由審票棒自己重跑）：\n')
+        subject = 'review mutation evidence checked, not replayed'
 
     files = [ticket, REPO / '.scratch/QUEUE.md', REPO / '.scratch/QUEUE-archive.md']
     originals = {path: path.read_bytes() if path.exists() else None for path in files}
@@ -202,8 +289,7 @@ def close_reproduced(spec: str, close_only: bool = False) -> None:
                 path.write_bytes(content)
 
     note = (f'\n\n## 關票（{date.today().isoformat()}，close_reproduced.py）\n\n'
-            f'審票棒貼了 {len(commands)} 行重現：與紅綠輸出，關票不重跑（只檢查有貼，突變由審票棒自己重跑）：\n'
-            + '\n'.join(evidence) + '\n')
+            + summary + '\n'.join(evidence) + '\n')
     ticket.write_bytes(original + note.encode('utf-8'))
     try:
         result = run(['./.protocol/tools/close_ticket.sh', str(ticket)])
@@ -218,7 +304,7 @@ def close_reproduced(spec: str, close_only: bool = False) -> None:
 
     git('add', '--', *(str(path.relative_to(REPO)) for path in files))
     number = ticket.name.split('-', 1)[0]
-    message = f'docs(issues/{number}): close it -- review mutation evidence checked, not replayed\n'
+    message = f'docs(issues/{number}): close it -- {subject}\n'
     with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8') as body:
         body.write(message)
         body.flush()

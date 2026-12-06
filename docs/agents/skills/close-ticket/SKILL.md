@@ -18,6 +18,7 @@ description: 關票——裁決端收到 needs-close 的票時，確認可以關
 2. **改動已經驗過**：含程式碼的 commit 要在 `verified` 之內——`git merge-base --is-ancestor <改動的 commit> verified`。trunk 紅的期間不關（先處理紅，skill `trunk-red`）。
 3. **關**：拆分母票先走下節「母票證據承接」，其餘三條路擇一：
    - **審票棒貼了 `重現：` 行**（一般情況）：`./.protocol/tools/close_reproduced.py <票檔>`。它**不重跑突變**：只檢查最後一個 Review 有 `重現：` 行且附「突變被殺：紅 -> 綠」輸出，通過就關，**自己寫 `## 關票` 段並 commit**——之後不要再追加關票段。
+   - **沒有任何 `## Review（…）` 段（L1 直送關票）**：同一條 `close_reproduced.py <票檔>`，改讀最後一個 `## Resolution` 段的 `重現：` 行，且**關票端會自己重跑**——在 master 的臨時 detached 樹逐行執行，任一行非 0 就不關票（exit 1，交給 `close-` 回合）；`--check`／`--replay-only` 仍只解析不重跑。
    - **快車道（subagent 做、沒有獨立審票棒）**：自己重跑那一發突變（skill `reverse-mutation`，一票一發），票頭改 `needs-close / decider / close`，追加 `## 關票` 段寫明「審的人不是獨立棒」與你重跑的那一發，然後 `./.protocol/tools/close_ticket.sh <票檔>`。
    - **使用者批准、純文件**：同上，關票段寫明是使用者批准、無行為變更所以沒有突變。
 4. **提交**：`close_ticket.sh` 不 commit；`git add <票檔> .scratch/QUEUE.md .scratch/QUEUE-archive.md && git commit ...`。前面接檢查時用 `&&`，不要用 `;`。
