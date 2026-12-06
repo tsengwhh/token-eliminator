@@ -340,9 +340,7 @@ class AgyAdapter:
                     'matcher': 'run_command',
                     'hooks': [{'type': 'command', 'command': f'{adapter_cmd} pre', 'timeout': 15}],
                 }],
-                'Stop': [{
-                    'hooks': [{'type': 'command', 'command': f'{adapter_cmd} stop', 'timeout': 15}],
-                }],
+                'Stop': [{'type': 'command', 'command': f'{adapter_cmd} stop', 'timeout': 15}],
             },
         }
         try:
