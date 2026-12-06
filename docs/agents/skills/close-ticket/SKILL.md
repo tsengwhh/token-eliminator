@@ -1,6 +1,6 @@
 ---
 name: close-ticket
-description: 關票——裁決端收到 needs-close 的票時，確認可以關、檢查審票棒貼了重現紅綠輸出（不重跑突變）、用 close_ticket.sh／close_reproduced.py 關並提交。
+description: 關票——裁決端收到 needs-close 的票時，確認可以關、檢查審票棒貼了重現紅綠輸出（不重跑突變；無 Review 的 L1 票改在隔離樹重跑 Resolution 突變）、用 close_ticket.sh／close_reproduced.py 關並提交。
 ---
 
 # 關票
@@ -44,7 +44,7 @@ description: 關票——裁決端收到 needs-close 的票時，確認可以關
 
 ### 最後 Review 的解析邊界與示例
 
-現有 [close_reproduced.py](../../../../tools/close_reproduced.py) 的 `review_commands(text)` 要求 `Status: needs-close`，只讀**最後一個**完整行 `## Review（…）` 到下一個 `## ` 之前的行首 `重現：`，以 `shlex.split` 解析；指令以 `./.protocol/tools/mutate.sh` 開頭，不經 shell 展開。`--check` 讀的是已提交的 `master:<票檔>`，只證明可解析且附紅綠輸出；`--replay-only --tree` 在指定隔離樹內做同樣的檢查（不跑突變）。另要求該 Review 段含「突變被殺：紅 -> 綠」輸出。其未裁標題檢查不能取代步驟 1 的語意核對。
+現有 [close_reproduced.py](../../../../tools/close_reproduced.py) 的 `evidence_commands(text)`（`review_commands(text)` 為其包裝）要求 `Status: needs-close`，有 `## Review（…）` 段時只讀**最後一個**完整行 `## Review（…）` 到下一個 `## ` 之前的行首 `重現：`（無 Review 段時改讀最後一個 `## Resolution` 段），以 `shlex.split` 解析；指令以 `./.protocol/tools/mutate.sh` 開頭，不經 shell 展開。`--check` 讀的是已提交的 `master:<票檔>`，只證明可解析且附紅綠輸出；`--replay-only --tree` 在指定隔離樹內做同樣的檢查（不跑突變）。另要求該證據段含「突變被殺：紅 -> 綠」輸出。其未裁標題檢查不能取代步驟 1 的語意核對。
 
 以下是格式示例，取自 #749 承接 #753 的三發中的安裝摘要一發；真實交接須填齊步驟 2 的對照與來源，並列出全部適用指令。這個示例未執行突變，不能當作母票驗收或關票紀錄：
 
