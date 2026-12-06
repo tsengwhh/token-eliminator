@@ -108,9 +108,10 @@ DECIDER log 會列出原因。內文提到欄位不會啟用此機制。
 `legs.tsv` 的 `finished` 列有 `model_actual=`，取自該棒 JSON 的 `modelUsage` 鍵（codex 棒為空）。
 要求的值跟實際的值對不上，或要求的是別名時，棒結束會在 stderr 印出 `[push] 要求 model=…，實際跑的是 …`。
 
+**claude 棒強度**：implement／review 棒依有效模型族自動帶 `--effort`（優先順序：`--effort` → `.protocol.json` 的 `claude_effort` → 內建預設 `opus=medium`、`sonnet=low`、`haiku=low`；合法值 `low|medium|high|xhigh|max`；未知模型族如 `fable` 及非 implement／review 階段不帶；只有 CLI 明給的 `--effort` 會帶進續棒，見 [protocol-config.md](protocol-config.md)）。
+
 **codex 棒**（`session-workflow/issues/260`）：`--agent codex --model <codex 的模型名>` 會轉成 `codex exec -m`，
-`--effort low|medium|high|xhigh` 會轉成 `-c model_reasoning_effort=…`。`--effort` 只給 codex 或 agy 用，claude 棒加了會 die；
-反過來，給 codex 傳 claude 的模型名也會 die。
+`--effort low|medium|high|xhigh` 會轉成 `-c model_reasoning_effort=…`；給 codex 傳 claude 的模型名會 die。
 實作棒未明給 `--effort` 時，若 `.protocol.json` 設了 `codex_implement_effort`（字串或按 `Level:` 分派的物件，見 [protocol-config.md](protocol-config.md)）則照該設定；**兩者都沒指定就不帶旗標，交給 `~/.codex/config.toml` 決定。** `legs.tsv` 的 `model=` 只記錄明確給的 `--model`，
 沒給就留空（不會去解析 config 回填）。票頭的 `Model:` 不適用於 codex（codex 仍以 `--model` 或 `~/.codex/config.toml` 指定）。
 
