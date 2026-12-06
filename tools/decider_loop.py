@@ -27,6 +27,9 @@ import time
 from typing import IO
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import source_snapshot  # noqa: E402
+_PRE_IMPORT_FINGERPRINTS = source_snapshot.snapshot_tools_tree(Path(__file__).resolve().parent)
+
 import decider_select
 import decider_delivery
 from decider_delivery import Turn
@@ -905,21 +908,7 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
 
 def _source_fingerprints() -> dict[Path, str]:
     """Snapshot loaded tools; transient read failures never request a restart."""
-    tools = Path(__file__).resolve().parent
-    paths = {Path(__file__).resolve()}
-    for module in list(sys.modules.values()):
-        filename = getattr(module, '__file__', None)
-        if filename:
-            path = Path(filename).resolve()
-            if path.is_relative_to(tools):
-                paths.add(path)
-    result = {}
-    for path in paths:
-        try:
-            result[path] = hashlib.sha256(path.read_bytes()).hexdigest()
-        except OSError:
-            pass
-    return result
+    return source_snapshot.source_fingerprints(Path(__file__), _PRE_IMPORT_FINGERPRINTS)
 
 
 def _mounted_entry() -> Path | None:

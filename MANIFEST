@@ -118,6 +118,7 @@ tools/seize.sh
 tools/services.sh
 tools/lib/services_ops.py
 tools/lib/services_registry.py
+tools/lib/source_snapshot.py
 tools/lib/session_role.py
 tools/hooks/session_start_brief.sh
 tools/hooks/statusline.py
