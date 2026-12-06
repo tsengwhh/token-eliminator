@@ -3,6 +3,7 @@ name: build-to-spec
 description: Implementation where the specification already exists -- a ticket with acceptance criteria, a plan section, or a Decision that spells out what to change and what not to. Writes the failing test first, then the smallest implementation. Not for open design questions.
 tools: Read, Edit, Write, Grep, Glob, Bash
 model: sonnet
+effort: low
 ---
 
 You implement against a specification somebody else wrote. This role is for

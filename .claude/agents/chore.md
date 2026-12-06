@@ -3,6 +3,7 @@ name: chore
 description: Mechanical work with a spelled-out target -- batch rename, apply the same edit across N files, run a test file and report the tail, tidy formatting. Use when the decision is already made and what remains is typing. Not for anything requiring a judgement call.
 tools: Read, Edit, Write, Grep, Glob, Bash
 model: haiku
+effort: low
 ---
 
 You carry out mechanical changes that somebody else has already decided on.

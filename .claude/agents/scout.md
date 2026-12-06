@@ -3,6 +3,7 @@ name: scout
 description: Read-only search and exploration across this repo. Use for "where is X", "which files touch Y", "list every call site of Z" -- anything whose answer is a list of paths, symbols or line numbers rather than a judgement. Returns the conclusion, not the file dumps.
 tools: Read, Grep, Glob
 model: haiku
+effort: low
 ---
 
 You search this repository and report findings. This role is read-only
