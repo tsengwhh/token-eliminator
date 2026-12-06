@@ -8,7 +8,7 @@ SLOW_HINT_THRESHOLD_SECONDS="${MUTATE_SLOW_HINT_THRESHOLD_SECONDS:-60}"
 
 usage() {
     cat <<'USAGE'
-usage: .protocol/tools/mutate.sh <檔案> <old> <new> [--expect-red <測試識別字>]... -- <測試指令...>
+usage: .protocol/tools/mutate.sh <檔案> <old> <new> [--expect-red <測試識別字>]... [--record <票檔>] -- <測試指令...>
 
 反向突變：把 <檔案> 裡唯一命中的 <old> 換成 <new>，跑一次測試指令
 （預期紅），還原，再跑一次（預期綠）。兩次輸出都印出來，還原以逐位元組
@@ -19,6 +19,10 @@ usage: .protocol/tools/mutate.sh <檔案> <old> <new> [--expect-red <測試識�
 紅的清單裡（子字串比對，預設支援 pytest 的 FAILED 行與 vitest／jest 的
 FAIL／× 行，也可用環境變數 MUTATE_RED_REGEX 自訂抽取規則；取不出來時回
 exit 6）。不給時完全不影響其餘行為。
+
+--record <票檔>（可與 --expect-red 交錯）：只有 exit 0（突變被殺）時，把一行
+`重現：./.protocol/tools/mutate.sh <參數>`（單引號引用，不含 --record）與一個 text 區塊
+（本次 stdout 全文）附加到票檔結尾；不找段落、不改票頭、不 commit，其他 exit 不寫。
 
   exit 0  突變被殺（紅 -> 綠；給了 --expect-red 時，指名的都在紅的清單裡）
   exit 1  突變沒被殺（仍然綠）
@@ -45,12 +49,19 @@ NEW="$3"
 shift 3
 
 EXPECT_RED=()
-while [ "${1:-}" = "--expect-red" ]; do
+RECORD_TICKET=""
+REC_ARGS=("$TARGET" "$OLD" "$NEW")
+while [ "${1:-}" = "--expect-red" ] || [ "${1:-}" = "--record" ]; do
     if [ "$#" -lt 2 ]; then
-        printf '用法錯誤：--expect-red 之後要接一個測試識別字。\n' >&2
+        printf '用法錯誤：%s 之後要接一個值。\n' "$1" >&2
         exit 2
     fi
-    EXPECT_RED+=("$2")
+    if [ "$1" = "--record" ]; then
+        RECORD_TICKET="$2"
+    else
+        EXPECT_RED+=("$2")
+        REC_ARGS+=("--expect-red" "$2")
+    fi
     shift 2
 done
 
@@ -62,6 +73,12 @@ shift
 
 if [ "$#" -eq 0 ]; then
     printf '用法錯誤：-- 之後要接測試指令。\n' >&2
+    exit 2
+fi
+REC_ARGS+=("--" "$@")
+
+if [ -n "$RECORD_TICKET" ] && [ ! -f "$RECORD_TICKET" ]; then
+    printf '用法錯誤：--record %s 不存在或不是一般檔案。\n' "$RECORD_TICKET" >&2
     exit 2
 fi
 
@@ -103,10 +120,46 @@ cleanup() {
     restore_target
     rm -f -- "$BACKUP" "$MUTATED_OUT" "$RESTORED_OUT"
 }
-trap cleanup EXIT
+RECORD_CAPTURE=""
+
+finalize_record() {
+    local code="$1" arg quoted
+    [ -n "$RECORD_CAPTURE" ] || return 0
+    exec 1>&3 3>&-
+    cat -- "$RECORD_CAPTURE"
+    if [ "$code" -ne 0 ]; then
+        printf -- '--record：exit=%s（突變沒被殺），沒有寫入 %s。\n' "$code" "$RECORD_TICKET" >&2
+    else
+        local line="重現：./.protocol/tools/mutate.sh"
+        for arg in "${REC_ARGS[@]}"; do
+            if [[ "$arg" == *$'\n'* ]]; then
+                printf -- '--record：參數含換行，一行 重現： 寫不下，沒有寫入 %s。\n' "$RECORD_TICKET" >&2
+                line=""
+                break
+            fi
+            quoted="'${arg//\'/\'\"\'\"\'}'"
+            line+=" $quoted"
+        done
+        if [ -n "$line" ]; then
+            {
+                if [ -s "$RECORD_TICKET" ] && [ -n "$(tail -c 1 -- "$RECORD_TICKET")" ]; then
+                    printf '\n'
+                fi
+                printf '\n%s\n\n```text\n' "$line"
+                cat -- "$RECORD_CAPTURE"
+                printf '```\n'
+            } >>"$RECORD_TICKET"
+        fi
+    fi
+    rm -f -- "$RECORD_CAPTURE"
+    RECORD_CAPTURE=""
+}
+
+trap 'finalize_record "$?"; cleanup' EXIT
 
 on_signal() {
     local code="$1"
+    finalize_record "$code"
     cleanup
     trap - EXIT INT TERM
     printf '中斷：已還原，結束。\n' >&2
@@ -180,6 +233,11 @@ run_test "$RESTORED_OUT" "$@"
 RESTORED_EXIT=$?
 RESTORED_ELAPSED_NS=$(( $(date +%s%N) - RESTORED_START_NS ))
 RESTORED_ELAPSED="$(elapsed_fmt "$RESTORED_ELAPSED_NS")"
+
+if [ -n "$RECORD_TICKET" ]; then
+    RECORD_CAPTURE="$(mktemp "${TMPDIR:-/tmp}/mutate-sh-record.XXXXXX")"
+    exec 3>&1 1>"$RECORD_CAPTURE"
+fi
 
 printf '=== 突變後（指令：%s，exit=%s，耗時 %ss）===\n' "$*" "$MUTATED_EXIT" "$MUTATED_ELAPSED"
 cat -- "$MUTATED_OUT"
