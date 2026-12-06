@@ -273,7 +273,11 @@ def _resolve_models(protocol_config, args: argparse.Namespace, agent: str,
         choice = _read_level_choice('codex_implement_effort', protocol_config, committed_level)
     if not choice[0] and (key == 'agy_implement_model' or effort_config_key(args.stage, agent, args.effort)):
         return _die(f'protocol 設定檔無法讀取 {key or "codex_implement_effort"}。'), {}
-    rc, values, error = decide_models(args, agent, committed_level, committed_model, choice)
+    claude_effort: object = None
+    if agent == 'claude' and args.stage in ('implement', 'review') and not args.effort:
+        claude_effort = protocol_config.configured('claude_effort', None)
+    rc, values, error = decide_models(args, agent, committed_level, committed_model, choice,
+                                      claude_effort=claude_effort)
     if error:
         _err(error)
     if rc:

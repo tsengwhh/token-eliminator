@@ -10,6 +10,43 @@ AGY_CLAUDE_MODELS = frozenset({
     'claude-sonnet-5-5-low', 'claude-sonnet-5-5-medium', 'claude-sonnet-5-5-high',
 })
 CLAUDE_ALIASES = frozenset({'sonnet', 'opus', 'haiku', 'fable'})
+CLAUDE_EFFORTS = frozenset({'low', 'medium', 'high', 'xhigh', 'max'})
+CLAUDE_DEFAULT_EFFORT = {'opus': 'medium', 'sonnet': 'low', 'haiku': 'low'}
+
+
+def claude_model_family(model: str) -> str:
+    if model in CLAUDE_DEFAULT_EFFORT:
+        return model
+    if model.startswith('claude-'):
+        family = model.split('-', 2)[1]
+        if family in CLAUDE_DEFAULT_EFFORT:
+            return family
+    return ''
+
+
+def _decide_claude_effort(effort: str, stage: str, effective_model: str,
+                          raw_config: object) -> tuple[bool, str, str]:
+    if effort:
+        if effort not in CLAUDE_EFFORTS:
+            return False, '', f'不認得的 --effort 值，收到：{effort}（claude 接受 low／medium／high／xhigh／max）'
+        return True, effort, ''
+    if stage not in ('implement', 'review'):
+        return True, '', ''
+    overrides: dict[str, str] = {}
+    if raw_config is not None:
+        if not isinstance(raw_config, dict):
+            return False, '', f'不認得的 claude_effort 值，收到：{raw_config!r}（須為模型族對應強度的物件）'
+        for name, val in raw_config.items():
+            if not isinstance(name, str) or not isinstance(val, str):
+                return False, '', f'不認得的 claude_effort 項目，收到：{name!r}: {val!r}（鍵為 opus／sonnet／haiku，值為 low／medium／high／xhigh／max）'
+            family_key, effort_val = name.strip().lower(), val.strip()
+            if family_key not in CLAUDE_DEFAULT_EFFORT or effort_val not in CLAUDE_EFFORTS:
+                return False, '', f'不認得的 claude_effort 項目，收到：{name!r}: {val!r}（鍵為 opus／sonnet／haiku，值為 low／medium／high／xhigh／max）'
+            overrides[family_key] = effort_val
+    family = claude_model_family(effective_model)
+    if not family:
+        return True, '', ''
+    return True, overrides.get(family, CLAUDE_DEFAULT_EFFORT[family]), ''
 
 
 def decide_level_choice(raw: object, key: str, level: str) -> tuple[bool, str, str]:
@@ -51,7 +88,8 @@ def model_config_key(stage: str, agent: str, model: str, header: str) -> str:
 
 
 def decide_models(args: argparse.Namespace, agent: str, committed_level: str,
-                  committed_model: str, choice: tuple[bool, str] = (True, '')) -> tuple[int, dict[str, str], str]:
+                  committed_model: str, choice: tuple[bool, str] = (True, ''),
+                  claude_effort: object = None) -> tuple[int, dict[str, str], str]:
     stage, model, effort = args.stage, args.model, args.effort
     default_model = 'sonnet' if stage == 'implement' else 'opus'
     header_model = ''
@@ -86,9 +124,6 @@ def decide_models(args: argparse.Namespace, agent: str, committed_level: str,
                 return 1, {}, f'不認得的 claude_review_model 值，收到：{cfg}（認得的別名是 sonnet／opus／haiku／fable，或 claude- 開頭的完整模型名稱）'
             default_model = cfg
 
-    if effort and agent not in ('codex', 'agy'):
-        return 1, {}, f'--effort 只給 codex 或 agy 用；claude 沒有這個旗標，收到：--effort {effort}'
-
     codex_model = agy_model = ''
     cfg_model = cfg_effort = ''
     if stage == 'implement' and agent == 'agy' and not model and not header_model:
@@ -115,12 +150,19 @@ def decide_models(args: argparse.Namespace, agent: str, committed_level: str,
     else:
         effective_model = header_model or default_model
 
+    effective_effort = effort or cfg_effort
+    if agent == 'claude':
+        ok_effort, effective_effort, effort_error = _decide_claude_effort(
+            effort, stage, effective_model, claude_effort)
+        if not ok_effort:
+            return 1, {}, effort_error
+
     runner_model = effective_model if agent == 'claude' else (agy_model if agent == 'agy' else codex_model)
     return 0, {
         'DEFAULT_MODEL': default_model, 'HEADER_MODEL': header_model,
         'EFFECTIVE_MODEL': effective_model, 'AGY_MODEL': agy_model,
         'CODEX_MODEL': codex_model, 'RUNNER_MODEL': runner_model,
-        'EFFECTIVE_EFFORT': effort or cfg_effort,
+        'EFFECTIVE_EFFORT': effective_effort,
     }, ''
 
 
