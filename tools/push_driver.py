@@ -219,6 +219,15 @@ def fast_fail_agent(ticket: str, records, history=None) -> str | None:
     return None
 
 
+def _header_overridden(header, agent) -> bool:
+    """A header Agent outside the stage pool is a preference the policy replaced."""
+    return bool(header.get('Agent')) and header.get('Agent') != agent
+
+
+def _agent_source(header, agent) -> str:
+    return 'header' if header.get('Agent') and header.get('Agent') == agent else 'auto'
+
+
 def _agent_for(ticket, records, header, *, stage='implement', quotas=None):
     return push_agent_policy.agent_for(
         ticket, records, header, stage=stage, quotas=quotas, fast_fail=fast_fail_agent)
@@ -451,7 +460,7 @@ def _run_one_usable(ticket, stage, agent, records, header):
     chosen, why = _usable_agent(
         REPO, ticket, agent, records, quotas,
         lambda name: _active_pause(REPO, time.time(), name) is not None,
-        stage=stage, header_model=header.get('Model', ''), fixed=bool(header.get('Agent')))
+        stage=stage, header_model=header.get('Model', ''), fixed=header.get('Agent') == agent)
     if chosen is None:
         print(f'push_driver: {ticket} 沒有可用的 agent：{why}')
     model = None
@@ -486,8 +495,10 @@ def run_one(records: list[board_model.PushRecord],
         ]
         if model:
             command.extend(['--model', model])
+        if _header_overridden(header, agent):
+            command.append('--override-agent')
         env = _driver_env(repo=REPO, previous_branch=record.branch, stage=record.stage,
-                          source='header' if header.get('Agent') else 'auto')
+                          source=_agent_source(header, agent))
         completed = subprocess.run(command, cwd=REPO, env=env)
         return completed.returncode
     if not unclaimed_items:
@@ -506,8 +517,10 @@ def run_one(records: list[board_model.PushRecord],
     command = ['bash', str(CORE / 'tools' / 'push_one.sh'), ticket, stage, '--agent', agent]
     if model:
         command.extend(['--model', model])
+    if _header_overridden(header, agent):
+        command.append('--override-agent')
     env = _driver_env(repo=REPO, previous_branch=previous_branch,
-                      stage=stage, source='header' if header.get('Agent') else 'auto')
+                      stage=stage, source=_agent_source(header, agent))
     completed = subprocess.run(command, cwd=REPO, env=env)
     return completed.returncode
 
@@ -728,7 +741,7 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
             quotas.update(agent_pick.fetch_quotas(agent_pick.PUSH_SUPPORTED))
         chosen, why = _usable_agent(repo, rel, agent, push_records, quotas, paused,
                                    stage=stage, header_model=header_of(rel).get('Model', ''),
-                                   fixed=bool(header_of(rel).get('Agent')))
+                                   fixed=header_of(rel).get('Agent') == agent)
         if chosen is None:
             print(f'push_driver: {rel} 沒有可用的 agent：{why}')
         return chosen
@@ -803,12 +816,12 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
             return False
         command = ['bash', str(script), rel, stage, '--agent', agent]
         add_fallback_model(command, rel, agent, stage)
-        if agent != chosen:
+        if agent != chosen or _header_overridden(header, agent):
             command.append('--override-agent')
         began = time.time()
         try:
             proc = subprocess.Popen(command, cwd=repo, env=_driver_env(repo=repo, previous_branch=previous_branch,
-                                                    stage=stage, source='header' if header.get('Agent') else 'auto'),
+                                                    stage=stage, source=_agent_source(header, agent)),
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except (OSError, subprocess.SubprocessError) as exc:
             print(f'push_driver: {rel} 起不來：{exc}')
@@ -866,13 +879,13 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
             return False
         command = ['bash', str(script), rel, stage, '--agent', agent]
         add_fallback_model(command, rel, agent, stage)
-        if agent != chosen:
+        if agent != chosen or _header_overridden(ticket_header, agent):
             command.append('--override-agent')
         began = time.time()
         try:
             proc = subprocess.Popen(command, cwd=repo, env=_driver_env(
                 repo=repo, previous_branch=previous_branch,
-                stage=stage, source='header' if ticket_header.get('Agent') else 'auto'),
+                stage=stage, source=_agent_source(ticket_header, agent)),
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except (OSError, subprocess.SubprocessError) as exc:
             print(f'push_driver: {rel} 起不來：{exc}')
@@ -1007,12 +1020,11 @@ def _queue_stall_state(repo: Path) -> tuple[int, str]:
                 agent = _agent_for(rel, records, header, quotas=quotas)
                 if agent is None:
                     policy = protocol_config.resolve_role_policies()['implement']
-                    reasons.append(policy.error or policy.wait_reason or (
-                        '票頭 Agent 不在角色池' if header.get('Agent') else '角色池內無可用 agent'))
+                    reasons.append(policy.error or policy.wait_reason or '角色池內無可用 agent')
                     continue
                 agent, why = _usable_agent(
                     repo, rel, agent, records, quotas, lambda name: name in paused_map,
-                    header_model=header.get('Model', ''), fixed=bool(header.get('Agent')))
+                    header_model=header.get('Model', ''), fixed=header.get('Agent') == agent)
                 if agent is not None:
                     available = True
                     break

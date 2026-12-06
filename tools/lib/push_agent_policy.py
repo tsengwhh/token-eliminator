@@ -35,8 +35,11 @@ def agent_for(ticket: str, records: dict[str, board_model.PushRecord],
     if header.get('Agent'):
         if header['Agent'] in policy.candidates:
             return header['Agent']
-        print(f"push_driver: {ticket} 票頭 Agent: {header['Agent']} 不在 {stage} 正權重池，等待")
-        return None
+        agent = agent_for(ticket, records, {k: v for k, v in header.items() if k != 'Agent'},
+                          stage=stage, quotas=quotas, fast_fail=fast_fail)
+        if agent is not None:
+            print(f"push_driver: {ticket} 票頭 Agent: {header['Agent']} 不在 {stage} 池，改依政策選 {agent}")
+        return agent
     matches = [record for record in records.values() if record.ticket == ticket]
     if stage == 'review':
         exclude = review_exclusion(ticket, records)
@@ -74,7 +77,7 @@ def agent_for(ticket: str, records: dict[str, board_model.PushRecord],
 
 def usable_agent(repo: Path, rel: str, agent: str, records, quotas: dict,
                   paused=lambda agent: False, *, stage='implement', header_model='', fixed=False, fast_fail) -> tuple[str | None, str]:
-    """Revalidate the choice; fixed headers wait, automatic choices fall back in-role."""
+    """Revalidate the choice; in-pool fixed headers wait, other choices fall back in-role."""
     import protocol_config
     from decider_select import quota_reason
     policy = protocol_config.resolve_role_policies()[stage]
@@ -99,7 +102,7 @@ def usable_agent(repo: Path, rel: str, agent: str, records, quotas: dict,
             why = None
     if why is None:
         return agent, ''
-    if fixed:
+    if fixed and agent in supported:
         return None, f'票頭 Agent: {agent}：{why}，等待'
     weights = policy.weights
     failing = fast_fail(rel, records) if stage == 'implement' else None
