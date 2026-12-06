@@ -262,7 +262,7 @@ prune() {
     fi
 
     process_entry() {  # process_entry <path> <branch, empty if detached>
-        local path="$1" branch="$2"
+        local path="$1" branch="$2" name
         case "$path" in
             "$wt_dir"/*) : ;;
             *) return 0 ;;
@@ -273,22 +273,47 @@ prune() {
             printf '未併入 master，不動：%s（branch %s）\n' "$path" "$branch"
         elif grep -qxF "$branch" <<<"$LOCKED"; then
             printf '已併入，但鎖被持有，不動：%s（run %s）\n' "$path" "$branch"
-        elif [ "$dry_run" -eq 1 ]; then
-            printf '會刪：%s（branch %s，已併入 master，無鎖）\n' "$path" "$branch"
         else
-            local err
-            err="$(mktemp)"
-            if git -C "$repo" worktree remove "$path" 2>"$err"; then
-                if git -C "$repo" branch -d "$branch" >/dev/null 2>&1; then
-                    printf '刪了：%s（branch %s）\n' "$path" "$branch"
+            name="$(basename "$path")"
+            if [ "$dry_run" -eq 1 ]; then
+                local lease_out lease_rc
+                lease_out="$("$PY" -S "$TOOLS_DIR/lib/worktree_lease.py" check --repo "$repo" --name "$name" 2>&1)"
+                lease_rc=$?
+                lease_out="${lease_out//$'\n'/ }"
+                if [ "$lease_rc" -eq 0 ]; then
+                    printf '會刪：%s（branch %s，已併入 master，無鎖）\n' "$path" "$branch"
+                elif [ "$lease_rc" -eq 10 ]; then
+                    printf '生存期租約被持有，不動：%s（%s）\n' "$path" "$lease_out"
+                elif [ "$lease_rc" -eq 11 ]; then
+                    printf '生存期租約不可讀，保守不動：%s（%s）\n' "$path" "$lease_out"
                 else
-                    printf 'worktree 清掉了，但 branch -d 被拒絕，手動核對：%s\n' "$branch"
+                    printf '生存期租約檢查失敗（exit %s），保守不動：%s（%s）\n' "$lease_rc" "$path" "$lease_out" >&2
                 fi
             else
-                printf 'worktree remove 被拒絕，不動：%s\n' "$path"
-                cat "$err" >&2
+                local err guard_rc reason
+                err="$(mktemp)"
+                "$PY" -S "$TOOLS_DIR/lib/worktree_lease.py" guard-remove --repo "$repo" --name "$name" -- git -C "$repo" worktree remove "$path" 2>"$err"
+                guard_rc=$?
+                if [ "$guard_rc" -eq 0 ]; then
+                    if git -C "$repo" branch -d "$branch" >/dev/null 2>&1; then
+                        printf '刪了：%s（branch %s）\n' "$path" "$branch"
+                    else
+                        printf 'worktree 清掉了，但 branch -d 被拒絕，手動核對：%s\n' "$branch"
+                    fi
+                elif [ "$guard_rc" -eq 10 ]; then
+                    reason="$(cat "$err")"
+                    reason="${reason//$'\n'/ }"
+                    printf '生存期租約被持有，不動：%s（%s）\n' "$path" "$reason"
+                elif [ "$guard_rc" -eq 11 ]; then
+                    reason="$(cat "$err")"
+                    reason="${reason//$'\n'/ }"
+                    printf '生存期租約不可讀，保守不動：%s（%s）\n' "$path" "$reason"
+                else
+                    printf 'worktree remove 被拒絕，不動：%s\n' "$path"
+                    cat "$err" >&2
+                fi
+                rm -f "$err"
             fi
-            rm -f "$err"
         fi
     }
 
