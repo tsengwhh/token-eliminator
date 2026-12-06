@@ -42,6 +42,7 @@ import loop_lock
 import protocol_config
 import services_registry
 import ticket_header
+import worktree_lease
 
 from repo_scope import repo_scope_id
 from session_role import _decider_holder, _read_decider_lease
@@ -225,6 +226,16 @@ class Scheduler:
         self.slots = {URGENT: int(os.environ.get('DECIDER_LOOP_URGENT_SLOTS', '1')),
                       GENERAL: int(os.environ.get('DECIDER_LOOP_GENERAL_SLOTS', '2'))}
         self.claims_dir = runtime_dir() / 'claims'
+        self._leases: dict[str, worktree_lease.WorktreeLease] = {}
+
+    def _release_lease(self, name: str) -> None:
+        lease = self._leases.pop(name, None)
+        if lease is None:
+            return
+        try:
+            lease.release()
+        except Exception as error:
+            print(f'釋放 worktree 租約失敗（{name}）：{error}', flush=True)
 
     def is_idle(self) -> bool:
         return not self.turns and not self.backlog
@@ -284,53 +295,71 @@ class Scheduler:
             self._release(owner, claims)
             self._defer(prefix, content, subject, lane, on_success, undo, on_failure)
             return FAILED
-        wt_bin = os.environ.get('DECIDER_LOOP_WORKTREE_BIN') or str(CORE / 'tools/new_worktree.sh')  # mount-literal
-        try:
-            made = subprocess.run([wt_bin, name, '--branch'], cwd=REPO, capture_output=True, text=True,
-                                  env={**os.environ, 'CLAUDE_PUSH_TICKET': subject or name})
-        except OSError as error:
-            made = subprocess.CompletedProcess([wt_bin], 127, '', str(error))
-        if made.returncode != 0:
-            print(f'turn 的 worktree 開不起來：exit {made.returncode} stderr={made.stderr}', flush=True)
-            self._release(owner, claims)
-            on_failure()
-            return FAILED
         tree = REPO / '.worktrees' / name
-        turn_bin = os.environ.get('DECIDER_LOOP_TURN_BIN') or str(CORE / 'tools/decider_turn.sh')  # mount-literal
-        record = self.claims_dir / f'{name}.record'
-        turn_env = {**env, 'DECIDER_TURN_DEFER_OUTCOME': '1', 'DECIDER_TURN_RECORD_FILE': str(record)}
-        agent = _pick_agent(event_path)
-        if agent is None:
-            self._release(owner, claims)
-            removed = subprocess.run(['git', 'worktree', 'remove', str(tree)], cwd=REPO,
-                                     capture_output=True)
-            if removed.returncode == 0:
-                subprocess.run(['git', 'branch', '-d', name], cwd=REPO, capture_output=True)
-            self._defer(prefix, content, subject, lane, on_success, undo, on_failure)
-            return FAILED
-        print(f'起 turn（{agent}，{lane}）：事件 {event_path}，樹 {tree}', flush=True)
         try:
-            with record.with_suffix('.stderr').open('w') as errors:
-                proc = subprocess.Popen([turn_bin, '--tree', str(tree), agent, event_path],
-                                        cwd=REPO, env=turn_env, stderr=errors)
-        except OSError as error:
-            print(f'turn 無法啟動：{error}', flush=True)
+            lease = worktree_lease.acquire(REPO, name, owner=owner, tree=tree)
+        except (worktree_lease.LeaseError, OSError, ValueError) as error:
+            print(f'turn 的 worktree 租約取得失敗（{name}）：{error}', flush=True)
             self._release(owner, claims)
-            on_failure()
-            return FAILED
-        if subject is not None and held.returncode == 0:
-            bound = subprocess.run([self._claim_bin(), '--rebind', subject, str(proc.pid)], cwd=REPO, env=env,
-                                   capture_output=True, text=True)
-            if bound.returncode != 0:
-                print(f'認領 {subject} 無法綁到 turn（exit {bound.returncode}），收掉這一 turn', flush=True)
-                proc.terminate()
-                proc.wait()
-                self._release(owner, claims)
+            if on_failure is not None:
                 on_failure()
+            return FAILED
+        self._leases[name] = lease
+        started = False
+        try:
+            wt_bin = os.environ.get('DECIDER_LOOP_WORKTREE_BIN') or str(CORE / 'tools/new_worktree.sh')  # mount-literal
+            try:
+                made = subprocess.run([wt_bin, name, '--branch'], cwd=REPO, capture_output=True, text=True,
+                                      env={**os.environ, 'CLAUDE_PUSH_TICKET': subject or name})
+            except OSError as error:
+                made = subprocess.CompletedProcess([wt_bin], 127, '', str(error))
+            if made.returncode != 0:
+                print(f'turn 的 worktree 開不起來：exit {made.returncode} stderr={made.stderr}', flush=True)
+                self._release(owner, claims)
+                if on_failure is not None:
+                    on_failure()
                 return FAILED
-        self.turns.append(Turn(proc, lane, subject, tree, claims, snapshot, owner, on_success, undo, on_failure,
-                               record=record))
-        return STARTED
+            turn_bin = os.environ.get('DECIDER_LOOP_TURN_BIN') or str(CORE / 'tools/decider_turn.sh')  # mount-literal
+            record = self.claims_dir / f'{name}.record'
+            turn_env = {**env, 'DECIDER_TURN_DEFER_OUTCOME': '1', 'DECIDER_TURN_RECORD_FILE': str(record)}
+            agent = _pick_agent(event_path)
+            if agent is None:
+                self._release(owner, claims)
+                removed = subprocess.run(['git', 'worktree', 'remove', str(tree)], cwd=REPO,
+                                         capture_output=True)
+                if removed.returncode == 0:
+                    subprocess.run(['git', 'branch', '-d', name], cwd=REPO, capture_output=True)
+                self._defer(prefix, content, subject, lane, on_success, undo, on_failure)
+                return FAILED
+            print(f'起 turn（{agent}，{lane}）：事件 {event_path}，樹 {tree}', flush=True)
+            try:
+                with record.with_suffix('.stderr').open('w') as errors:
+                    proc = subprocess.Popen([turn_bin, '--tree', str(tree), agent, event_path],
+                                            cwd=REPO, env=turn_env, stderr=errors)
+            except OSError as error:
+                print(f'turn 無法啟動：{error}', flush=True)
+                self._release(owner, claims)
+                if on_failure is not None:
+                    on_failure()
+                return FAILED
+            if subject is not None and held.returncode == 0:
+                bound = subprocess.run([self._claim_bin(), '--rebind', subject, str(proc.pid)], cwd=REPO, env=env,
+                                       capture_output=True, text=True)
+                if bound.returncode != 0:
+                    print(f'認領 {subject} 無法綁到 turn（exit {bound.returncode}），收掉這一 turn', flush=True)
+                    proc.terminate()
+                    proc.wait()
+                    self._release(owner, claims)
+                    if on_failure is not None:
+                        on_failure()
+                    return FAILED
+            self.turns.append(Turn(proc, lane, subject, tree, claims, snapshot, owner, on_success, undo, on_failure,
+                                   record=record))
+            started = True
+            return STARTED
+        finally:
+            if not started:
+                self._release_lease(name)
 
     def _defer(self, prefix, content, subject, lane, on_success, undo, on_failure=None) -> str:
         """Return a rejected attempt to its delivery's pending state."""
@@ -377,10 +406,13 @@ class Scheduler:
             self.submit(*item)
 
     def _finish(self, turn: Turn) -> None:
-        self.turns.remove(turn)
-        if turn.record is not None:
-            turn.record.unlink(missing_ok=True)
-        self._release(turn.owner, turn.claims)
+        try:
+            self.turns.remove(turn)
+            if turn.record is not None:
+                turn.record.unlink(missing_ok=True)
+            self._release(turn.owner, turn.claims)
+        finally:
+            self._release_lease(turn.tree.name)
 
     def _flush_record(self, turn: Turn, outcome: str) -> None:
         if turn.record is None or not turn.record.exists():
