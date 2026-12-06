@@ -44,7 +44,7 @@ import services_registry
 import ticket_header
 
 from repo_scope import repo_scope_id
-from session_role import _decider_holder
+from session_role import _decider_holder, _read_decider_lease
 from touches import declared as touches_declared
 
 from protocol_roots import core_root, repo_root  # noqa: E402
@@ -737,6 +737,20 @@ def maybe_start_periodic_audit(*, trunk_red: bool, inbox_nonempty: bool) -> None
     start_event('audit-', prompt, lane=GENERAL, undo=undo)
 
 
+def _lease_stale_idle(now: float) -> tuple[float, float] | None:
+    """(閒置小時, 門檻小時)：租約 heartbeat 已過換手門檻時；否則（含沒有 heartbeat）`None`。"""
+    try:
+        threshold = float(os.environ.get('CLAUDE_DECIDER_STALE_HOURS') or 2)
+    except ValueError:
+        threshold = 2.0
+    try:
+        heartbeat = int(_read_decider_lease()['heartbeat'])
+    except (KeyError, ValueError):
+        return None
+    idle = (now - heartbeat) / 3600
+    return (idle, threshold) if idle >= threshold else None
+
+
 def run_round(processed: set[InboxKey], red_processed: set[str],
               failed_closes: dict[str, tuple[str, float]],
               info_checks: dict[str, tuple[str, float]] | None = None) -> None:
@@ -745,9 +759,14 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
         _scheduler.reap()
     holder = _decider_holder()
     if holder is not None:
-        _lease_held = True
-        print(f'租約在 pid {holder} 手上，交給它的閘門', flush=True)
-        return
+        stale_idle = _lease_stale_idle(time.time())
+        if stale_idle is None:
+            _lease_held = True
+            print(f'租約在 pid {holder} 手上，交給它的閘門', flush=True)
+            return
+        hours, threshold = stale_idle
+        print(f'租約 pid {holder} heartbeat 閒置 {hours:.1f} 小時，≥ {threshold:g} 小時，不讓路',
+              flush=True)
     if _lease_held:
         _lease_held = False
         print('租約回到 decider_loop，由 loop 裁決', flush=True)
