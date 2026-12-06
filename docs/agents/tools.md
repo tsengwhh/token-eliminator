@@ -23,7 +23,7 @@
 | 開票預檢：列出相關測試、新工具要登記的地方，以及跟「不要改」清單的衝突 | `ticket_preflight.py <票檔>` |
 | 開發端 pytest 的 worker 數（棒與 `integrate.sh` 相關測試共用；`push_pytest_addopts` 或核心數//3）。lib，被 source，不直接執行 | `lib/pytest_par.sh`（`pytest_par <python> <core_root>`） |
 | 開一棵 worktree（多個 session 併行時一律用它） | `new_worktree.sh fix-<票號> --branch` |
-| 反向突變：確認測試真的量得到那個值 | `mutate.sh <檔案> <old> <new> [--expect-red <測試>] -- <測試指令>` |
+| 反向突變：確認測試真的量得到那個值 | `mutate.sh <檔案> <old> <new> [--expect-red <測試>] [--record <票檔>] -- <測試指令>` |
 | 把一棵 worktree 整合回主線，連同驗證與清理 | `integrate.sh <worktree\|run-id>` |
 | 文件類改動（票、`docs/`、`CLAUDE.md`、skills）從 worktree 落地到 master：同一把排隊鎖、路徑白名單、認領／票頭快照／`Red:`／`Origin:` 唯一檢查；不收程式碼、不碰 `QUEUE.md` | `land.sh <worktree> [--claims <檔>] [--snapshot <檔>]` |
 | 清掉已經併入、也沒人持有的舊 worktree | `integrate.sh --prune`（預設只預覽，要加 `--yes`） |
@@ -57,6 +57,8 @@
 
 **`--expect-red` 管的是另一件事**：突變確實被殺了，**但紅掉的是不是你指名的那一條測試？**
 驗收條件寫成「拿掉 X 之後測試 Y 會紅」時，要是指名錯了，它會當場印出實際紅的是哪幾條。
+
+**`--record <票檔>`**（可與 `--expect-red` 交錯）：只有 exit 0（突變被殺）時，把一行 `重現：./.protocol/tools/mutate.sh …`（單引號引用、不含 `--record`）與本次 stdout 全文的 `text` 區塊附加到票檔結尾；呼叫者須先寫好 `## Resolution…` 或 `## Review（…）` 標題，工具不找段落、不改票頭、不 commit。其他 exit 或參數含換行時不寫並在 stderr 說明；目標票檔不存在時 exit 2。
 
 ### 文件與工具用法的路徑
 

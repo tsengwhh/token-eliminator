@@ -12,7 +12,7 @@ description: 反向突變——證明一條測試真的量得到它宣稱的東�
 1. 用工具，不要手打：
 
    ```bash
-   ./.protocol/tools/mutate.sh <檔案> <old> <new> [--expect-red <測試名>] -- <測試指令...>
+   ./.protocol/tools/mutate.sh <檔案> <old> <new> [--expect-red <測試名>] [--record <票檔>] -- <測試指令...>
    ```
 
    它做完整套：備份、清 `tests/__pycache__`、跑、還原、`cmp` 驗逐位元組相同，並印出紅綠兩份輸出。**全程不碰 git。**
