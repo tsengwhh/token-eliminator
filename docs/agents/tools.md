@@ -184,8 +184,8 @@ SESSION_ROLE=implementer claude
 這段是刻意寫的：「不在清單上」不等於「安全」。**
 
 `remote_guard.sh` 只在 `SESSION_ROLE=remote` 啟用，操作範圍見 [remote-chat skill](skills/remote-chat/SKILL.md#寫入與回覆)。
-它以 cwd 的工作樹頂層為路徑基準；寫入工具檢查路徑但不解析目標 symlink，Bash 只比對指令子字串，解析或執行失敗時放行。
-它是提早阻擋的寫法層，落地時的路徑白名單仍由 `land.sh` 檢查。
+它以 cwd 的工作樹頂層為路徑基準；寫入工具檢查路徑但不解析目標 symlink。Bash 採有界靜態解析（不執行或展開 shell、具巢狀上限）區分命令位置與字面引數／註解／quoted heredoc 資料，仍攔直接呼叫、常見包裝（`env`/`timeout`/`command`/`bash`/`sh`/`python3`）、串接命令、會展開的命令替換（雙引號與 unquoted heredoc）、`bash -c` 與 shell 讀 heredoc；`services.sh start/stop` 限制僅套用於實際服務呼叫。遇語法無法解析、動態命令位置、管線送入 shell 或巢狀超限時明確拒絕並提示改用簡單靜態指令（hook 外殼於非預期執行錯誤時仍放行）。
+它是提早阻擋的寫法層，非任意 shell 完整沙箱，落地時的路徑白名單仍由 `land.sh` 檢查。
 
 `push_stop_gate.sh`、`codex_stop_dispatch.sh`、`main_tree_guard.sh`、`verify_lock.sh`、
 `verify_head_guard.sh`、`stop_gate_turn.py`、`rule_hit.py`、`session_role.py`、
