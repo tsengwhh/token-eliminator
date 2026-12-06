@@ -122,7 +122,7 @@ STOP_DIRTY_EXEMPT=('.scratch/rule-hits.log')
 if [ "$STAGE" = 'review' ] && [ "$STATUS" = 'needs-close' ] &&
     [ -x "$PROTOCOL_CORE_ROOT/tools/close_reproduced.py" ]; then
     REPRO_COUNTER="$STATE_DIR/$KEY.repro-count"
-    if REPRO_ERR="$("$PROTOCOL_CORE_ROOT/tools/close_reproduced.py" --check "$TICKET" 2>&1 >/dev/null)"; then
+    if REPRO_ERR="$("$PROTOCOL_CORE_ROOT/tools/close_reproduced.py" --check --require-review "$TICKET" 2>&1 >/dev/null)"; then
         :
     else
         mkdir -p "$STATE_DIR" 2>/dev/null || true

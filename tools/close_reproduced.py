@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#: usage: ./.protocol/tools/close_reproduced.py [--check | --preflight | --replay-only --tree <worktree> | --close-only] <票檔>
+#: usage: ./.protocol/tools/close_reproduced.py [--check [--require-review] | --preflight | --replay-only --tree <worktree> | --close-only] <票檔>
 #: role: cli
 """Check the last review's 重現： lines and red/green output (no replay), then close and commit the ticket."""
 from __future__ import annotations
@@ -81,7 +81,7 @@ def backslash_escape_in_double_quotes(command: str) -> str:
     return ''
 
 
-def evidence_commands(text: str) -> tuple[str, list[tuple[str, list[str]]]]:
+def evidence_commands(text: str, *, require_review: bool = False) -> tuple[str, list[tuple[str, list[str]]]]:
     """Return (source, commands); source is 'Review' when any Review section exists, else 'Resolution'."""
     if ticket_header.status(text) != 'needs-close':
         raise Refused('票的 Status 必須是 needs-close。')
@@ -92,6 +92,8 @@ def evidence_commands(text: str) -> tuple[str, list[tuple[str, list[str]]]]:
     source = 'Review'
     if reviews:
         found = reviews[-1]
+    elif require_review:
+        raise Refused('找不到最後一個 ## Review（…）段。')
     else:
         resolutions = list(re.finditer(r'^## Resolution[^\n]*$', text, re.MULTILINE))
         if not resolutions:
@@ -317,8 +319,8 @@ def close_reproduced(spec: str, close_only: bool = False) -> None:
             *(str(path.relative_to(REPO)) for path in files))
 
 
-def check_commands(spec: str) -> None:
-    review_commands(git('show', f'master:{spec}') + '\n')
+def check_commands(spec: str, require_review: bool = False) -> None:
+    evidence_commands(git('show', f'master:{spec}') + '\n', require_review=require_review)
 
 
 def main() -> int:
@@ -327,6 +329,8 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--check', action='store_true',
                       help='only parse the 重現： lines of master:<ticket>')
+    parser.add_argument('--require-review', action='store_true',
+                        help='with --check, require a ## Review section instead of falling back to ## Resolution')
     mode.add_argument('--preflight', action='store_true',
                       help='only check master cleanliness and verified status')
     mode.add_argument('--replay-only', action='store_true',
@@ -337,9 +341,11 @@ def main() -> int:
     args = parser.parse_args()
     if args.replay_only and not args.tree:
         parser.error('--replay-only 需要 --tree')
+    if args.require_review and not args.check:
+        parser.error('--require-review 只能和 --check 一起用')
     try:
         if args.check:
-            check_commands(args.ticket)
+            check_commands(args.ticket, require_review=args.require_review)
         elif args.preflight:
             require_clean_master()
             require_verified(args.ticket)
