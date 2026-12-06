@@ -125,9 +125,9 @@
 
 `touches_mode` 同時控制 `push_driver.py` 的候選選擇與啟動器 `push_one.sh` 的首棒檢查：`soft` 模式放行第 2 棒重疊、第 3 棒起回傳 exit 6；`strict` 模式任一重疊即回傳 exit 6（明示 `--override-touches` 可覆寫）。看板的重疊提示也不代表 soft 模式下必定不能選派。
 
-`domain_doc_note`、`max_concurrent`、`worktree_links`、`premerge_fast_checks`、`trunk_flake_rerun`、`push_pytest_addopts`、`claude_implement_model`、`claude_review_model` 這八個鍵主要由 shell 端讀取（其中 `max_concurrent` 亦由 Python 端 `board_model.py` 讀取），
-讀法是 `protocol_config.py get <key> [<level>]`（值是按 `Level:` 分派的物件時，第二個參數選 Level）。shell 介面只能用鍵名查詢，程式裡沒有預設值可以讓這個守衛拿來比對，
-所以這八列刻意只檢查鍵名，不加 Python 預設值的標記。
+`domain_doc_note`、`max_concurrent`、`worktree_links`、`premerge_fast_checks`、`trunk_flake_rerun`、`push_pytest_addopts`、`claude_implement_model`、`claude_review_model`、`agy_implement_model`、`codex_implement_effort` 這十個鍵主要由 shell 端或 `protocol_config.py get` 讀取（其中 `max_concurrent` 亦由 Python 端 `board_model.py` 讀取），
+讀法是 `protocol_config.py get <key> [<level>]`（值是按 `Level:` 分派的物件時，第二個參數選 Level）。`get` 介面只能用鍵名查詢，程式裡沒有透過 `configured()` 宣告預設值可以讓這個守衛拿來比對，
+所以這十列刻意只檢查鍵名，不加 Python 預設值的標記。
 
 **設了 `verify_prefilter_words` 的 repo，會失去 `pipeline_guard.sh` 的便宜前置過濾。**
 那支 shell 不會去 parse JSON，因為那等於多一份解析器，而它存在的理由正是避免 spawn python。

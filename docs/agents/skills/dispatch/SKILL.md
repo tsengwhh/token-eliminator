@@ -36,13 +36,13 @@ description: 派工——派 PUSH 棒（push_one.sh 的 exit 碼、併發與預�
 
 ## 派工參數
 
-- `--agent` 由使用者指定時照指定；手動 `push_one.sh` 沒給時讀票頭，票頭也空著時明傳當前 stage 給選派器；implement/review 用各自政策，close/triage 委派 decider 選派器；要先看會選到誰與理由，加 `--dry-run`。driver 的 `implement` 在票頭 `Agent:` 空著時先繼承仍在 implement 正權重池的同票上一棒，否則自動選派。
+- `--agent` 由使用者指定時照指定；手動 `push_one.sh` 沒給時讀票頭，票頭也空著時明傳當前 stage 給選派器；implement/review 用各自政策，close/triage 委派 decider 選派器；要先看會選到誰、理由與模型／強度，加 `--dry-run`。driver 的 `implement` 在票頭 `Agent:` 空著時先繼承仍在 implement 正權重池的同票上一棒，否則自動選派。
 - 自動選派按最近 20 棒的赤字與剩餘額度加權；階段權重、未知額度與設定格式見 [protocol-config.md](../../protocol-config.md) 的 `implement_agent_weights`（相容別名 `push_agent_weights`）、`review_agent_weights`、`review_cross_agent`。預覽審核選派用 `./.protocol/tools/agent_pick.py --stage review --exclude <實作端 agent> --json`。
 - 票頭 `Agent:` 空著時，實作交棒 `review` 與 driver 接手斷鏈審核都重選，軟排除實作端；driver 取最近一次 `implement` 的 agent，沒有才取最近一棒。其他候選皆不合格時仍可選回實作端；`review_cross_agent=false` 時忽略排除。票頭指定優先，救援同一棒仍沿用原 agent；兩者啟動前都須通過當前階段政策。
 - 交棒審核重選失敗時停止交棒、保留票等待；換 agent 時自動清空 `MODEL`／`EFFORT`，由新 agent 的預設值接手。退回 `implement` 的原 agent 仍須通過當前政策。人工越池與 `--override-agent` 不傳到下一階段。各家共用此規則，agy 也可審核。
 - 選到的 agent 停派中或額度低於 [`agent_min_quota_percent`](../../protocol-config.md) 時，driver 這一棒只在當前階段的正權重池內改派下一個有額度的；agy 先依下列雙池備援規則判定可用性。票頭固定 Agent 不合格時等待、不默換。手動 `push_one.sh --agent X` 照指定但仍檢查配置、pause、quota；CLI／票頭衝突需 `--override-agent`。driver／chain 透過 `PROTOCOL_PUSH_AGENT_SOURCE` 傳遞自動來源，其內部 `--agent` 沒有人工越池權限；啟動前重讀政策，不殺已啟動棒。
 - agy 的 Gemini 池不足（或缺池）、第三方池達額度門檻時，driver 對未指定票頭 `Model:` 的 implement 棒（含救援）自動附加備援 `--model`；自動選派的有效權重也改用第三方池剩餘量。設定、預設模型與停用方式見 [protocol-config.md](../../protocol-config.md) 的 `agy_fallback_model`；review 與裁決端不啟用備援。手派要使用第三方池時，明給 `--agent agy --model <備援模型>`，`push_one.sh` 不會自動切模型；實際撞額度停派仍共用 agy 停派狀態。
-- 未明給 `--model` 時，Claude 實作棒與審核棒可分別用 `.protocol.json` 的 `claude_implement_model`、`claude_review_model` 覆寫預設（字串，或按票頭 `Level:` 分派的物件）；票頭 `Model:`、設定鍵與 `Level:` 的優先順序、合法值及讀取失敗處理見 [protocol-config.md](../../protocol-config.md) 的這兩個鍵。`close`／`triage` 依原有預設；**Fable 不派任何一棒**。
+- 未明給 `--model`／`--effort` 時，可在 `.protocol.json` 用字串或按票頭 `Level:` 分派的物件覆寫預設：Claude 實作與審核用 `claude_implement_model`、`claude_review_model`；agy 實作用 `agy_implement_model`；codex 實作強度用 `codex_implement_effort`（皆只影響對應階段，不影響 `close`／`triage` 或裁決端）。優先順序、合法值與讀取失敗處理見 [protocol-config.md](../../protocol-config.md)；**Fable 不派任何一棒**。
 - 成本或牆鐘逼近上限就是票太大：下次切小，不要調高預算。
 - **壓力重現的負載上限（使用者裁示 2026-11-15）**：實作棒或審票棒為重現負載下的 flake 而人為製造負載時，pytest `-n` 的 worker 數加上人造負載行程（`while True` 之類）的總數**不超過 `$(nproc)`**，整段指令的 `timeout` **不超過 600 秒**。審票棒重現時也照這個上限，不要比實作棒跑得更久。依據：524 的實作棒（`-n 8` + 忙迴圈，890 秒）與審票棒（1490 秒）在 6 核機器上把 load 推到 13，佔住使用者要做 core 更新的 CPU。
 - 改全 repo 字樣的票，覆蓋測試會接近全套：PUSH 棒只跑新加的測試，加上 grep 舊字串命中的測試檔（上限 30 個檔，`tests/conftest.py` 會擋），其餘交給 `trunk_verify.sh`；這種票不必為此切小。

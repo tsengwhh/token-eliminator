@@ -173,6 +173,7 @@ decider 卡住（例如撞每週額度停在等輸入）、而使用者只能遠
 | 判準 | 動作 |
 |---|---|
 | 派一棒 PUSH（claude） | 不用寫 `--model`——implement 依票頭 `Level:`：`L0`／`L1` 用 haiku，其他或沒寫用 sonnet；review 自動 opus（`issues/232`、`issues/290`）；`.protocol.json` 設了 `claude_implement_model`／`claude_review_model` 時照設定，見 [protocol-config.md](protocol-config.md) |
+| 派一棒 PUSH（agy／codex） | 預設不需明給 `--model`／`--effort`；`.protocol.json` 設了 `agy_implement_model`（agy 實作模型）或 `codex_implement_effort`（codex 實作強度，皆可按 `Level:` 分派）時照設定，見 [protocol-config.md](protocol-config.md) |
 | 覺得這張票需要 Opus（implement 那一棒） | **票沒寫清楚**：補驗收條件，或退回 `needs-triage`。不要換模型 |
 | 想派 Fable | **不要**（單一 turn 可能超過整棒 900 秒牆鐘；要試 Fable 就在沒有牆鐘的 decider session） |
 | claude 棒的 `total_cost_usd` ≥ $5.40（上限 $6；`cost_source=cli`） | **那張票太大**，下次切小。**不要調高預算** |

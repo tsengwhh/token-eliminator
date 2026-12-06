@@ -109,12 +109,12 @@ DECIDER log 會列出原因。內文提到欄位不會啟用此機制。
 要求的值跟實際的值對不上，或要求的是別名時，棒結束會在 stderr 印出 `[push] 要求 model=…，實際跑的是 …`。
 
 **codex 棒**（`session-workflow/issues/260`）：`--agent codex --model <codex 的模型名>` 會轉成 `codex exec -m`，
-`--effort low|medium|high|xhigh` 會轉成 `-c model_reasoning_effort=…`。`--effort` 只給 codex 用，claude／agy 棒加了會 die；
+`--effort low|medium|high|xhigh` 會轉成 `-c model_reasoning_effort=…`。`--effort` 只給 codex 或 agy 用，claude 棒加了會 die；
 反過來，給 codex 傳 claude 的模型名也會 die。
-**沒指定就不帶旗標，交給 `~/.codex/config.toml` 決定。** `legs.tsv` 的 `model=` 只記錄明確給的 `--model`，
+實作棒未明給 `--effort` 時，若 `.protocol.json` 設了 `codex_implement_effort`（字串或按 `Level:` 分派的物件，見 [protocol-config.md](protocol-config.md)）則照該設定；**兩者都沒指定就不帶旗標，交給 `~/.codex/config.toml` 決定。** `legs.tsv` 的 `model=` 只記錄明確給的 `--model`，
 沒給就留空（不會去解析 config 回填）。票頭的 `Model:` 不適用於 codex（codex 仍以 `--model` 或 `~/.codex/config.toml` 指定）。
 
-**agy 棒**：支援 `--agent agy` 與 `--model <agy 模型名>`；未指定票頭 `Model:` 時，driver 在 agy 的 Gemini 池不足且第三方池達門檻時會自動套用 `.protocol.json` 的 `agy_fallback_model`（僅 implement 棒與救援，review 與裁決端不啟用；見 [protocol-config.md](protocol-config.md) 與 [dispatch skill](skills/dispatch/SKILL.md)）。手派要指定第三方池模型時，明給 `--agent agy --model <模型名>`。
+**agy 棒**：支援 `--agent agy` 與 `--model <agy 模型名>`；實作棒未明給 `--model` 與票頭 `Model:` 時，可由 `.protocol.json` 的 `agy_implement_model`（字串或按 `Level:` 分派的物件）覆寫預設模型。未指定票頭 `Model:` 時，driver 在 agy 的 Gemini 池不足且第三方池達門檻時會自動套用 `.protocol.json` 的 `agy_fallback_model`（僅 implement 棒與救援，review 與裁決端不啟用；見 [protocol-config.md](protocol-config.md) 與 [dispatch skill](skills/dispatch/SKILL.md)）。手派要指定第三方池模型時，明給 `--agent agy --model <模型名>`。
 
 ### 為什麼這麼小的事需要一支工具
 
@@ -174,6 +174,6 @@ DECIDER log 會列出原因。內文提到欄位不會啟用此機制。
 數字條目依目前模式計 A 或 M。突變列表使用數字條目；突變模式的表格資料列計 M，表頭與分隔列不計。
 fenced code block 與巢狀子項不計條數，也不改模式；後續 Resolution／Review 不納入計算。
 
-`Level: L0`／`L1` 另外還會決定 implement 棒的預設模型（`issues/290`）；`claude_implement_model`／`claude_review_model` 設成按 `Level:` 分派的物件時，`Level:` 也決定那兩棒的模型（見 [protocol-config.md](protocol-config.md)）；`Risk:` 目前沒有任何工具會讀。
+`Level: L0`／`L1` 另外還會決定 claude implement 棒的預設模型（`issues/290`）；`claude_implement_model`、`claude_review_model`、`agy_implement_model`、`codex_implement_effort` 設成按 `Level:` 分派的物件時，`Level:` 也決定對應棒的模型或強度（見 [protocol-config.md](protocol-config.md)）；`Risk:` 目前沒有任何工具會讀。
 `agent_scorecard.py` 是唯讀的：依 `(agent, model, Level)` 分組，印出票數、一次過、弄紅 trunk、越界、成本與牆鐘的中位數；
 不到 5 張的組會標「（樣本不足）」（`issues/287`）。
