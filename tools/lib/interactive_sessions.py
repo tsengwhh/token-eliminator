@@ -304,7 +304,7 @@ def _codex_titles(path: Path, session_ids: set[str]) -> dict[str, str]:
 
 
 def _agy_candidates(process: Path) -> list[tuple[Path, str]]:
-    """Identify conversations only from this process's open database paths."""
+    """Identify conversations only from this process's open database or presence lock paths."""
     candidates = []
     try:
         fds = sorted((process / 'fd').iterdir(), key=lambda p: p.name)
@@ -315,7 +315,9 @@ def _agy_candidates(process: Path) -> list[tuple[Path, str]]:
             target = Path(os.readlink(fd))
         except OSError:
             continue
-        if target.parent.name == 'conversations' and target.suffix == '.db' and target.stem:
+        is_conversation_db = target.parent.name == 'conversations' and target.suffix == '.db'
+        is_presence_lock = target.parent.name == 'presence' and target.suffix == '.lock'
+        if (is_conversation_db or is_presence_lock) and target.stem:
             candidate = (target.parent.parent, target.stem)
             if candidate not in candidates:
                 candidates.append(candidate)
