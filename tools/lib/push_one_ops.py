@@ -182,11 +182,19 @@ def _resolve_agent(protocol_config, args: argparse.Namespace, ticket_agent: str,
     import agent_pick
     role = args.stage if args.stage in ('implement', 'review') else 'decider'
     policy = protocol_config.resolve_role_policies()[role]
-    picked, reasons = agent_pick.launch_choice(args.stage, agent if agent_given else None, manual=manual, model=launch_model)
+    header_outside_pool = (
+        agent_source == 'header' and not policy.error
+        and agent in agent_pick.PUSH_SUPPORTED and agent not in policy.candidates
+    )
+    preferred = None if header_outside_pool else (agent if agent_given else None)
+    picked, reasons = agent_pick.launch_choice(args.stage, preferred, manual=manual, model=launch_model)
     if not picked:
         pick_json = json.dumps({'agent': picked, 'reasons': reasons, 'policy': asdict(policy)}, ensure_ascii=False)
         _err(f'{pick_json}\n沒有可用的 agent（退出碼 10）；保留票等待。')
         return 10, '', '', manual, launch_model
+    if header_outside_pool:
+        _err(f'[push] 票頭 Agent: {agent} 不在 {args.stage} 池，改依政策選 {picked}')
+        agent_reason = 'push_agent_weights / role policy'
     p_dict = asdict(policy)
     agent_reason += f'；角色={p_dict["role"]}；來源={p_dict["source"]}；候選={",".join(p_dict["candidates"])}'
     _err(f'[push] {agent_reason}；agent={picked}')
