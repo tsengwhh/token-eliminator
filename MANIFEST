@@ -140,6 +140,7 @@ tools/lib/verification_benchmark.py
 tools/internal/verify_head_guard.sh
 tools/internal/verify_lock.sh
 tools/internal/watcher_standdown.py
+tools/lib/worktree_lease.py
 
 # --- subagent 定義（模型分派用）---
 .claude/agents/
