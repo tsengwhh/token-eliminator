@@ -133,7 +133,9 @@ process_entry() {  # process_entry <path> <branch, empty if detached>
         "$WT_DIR"/*) : ;;
         *) return 0 ;;
     esac
-    case "$(basename "$path")" in
+    local name
+    name="$(basename "$path")"
+    case "$name" in
         push-*|dl-*) : ;;
         *) return 0 ;;
     esac
@@ -142,28 +144,55 @@ process_entry() {  # process_entry <path> <branch, empty if detached>
         return 0
     fi
     managed_branch "$branch" || return 0
-    if grep -qxF "$(basename "$path")" <<<"$LOCKED"; then
-        printf '鎖被持有，不動：%s（run %s）\n' "$path" "$(basename "$path")"
+    if grep -qxF "$name" <<<"$LOCKED"; then
+        printf '鎖被持有，不動：%s（run %s）\n' "$path" "$name"
         return 0
     fi
-    if [[ "$(basename "$path")" == dl-* ]] && live_cwd "$path"; then
+    if [[ "$name" == dl-* ]] && live_cwd "$path"; then
         printf '行程 cwd 在樹內，不動：%s\n' "$path"
         return 0
     fi
     if [ "$DRY_RUN" -eq 1 ]; then
-        printf '會嘗試清：%s（branch %s）\n' "$path" "$branch"
+        local lease_out lease_rc=0
+        lease_out="$("$PY" -S "$TOOLS_DIR/lib/worktree_lease.py" check --repo "$REPO" --name "$name" 2>&1)" || lease_rc=$?
+        case "$lease_rc" in
+            0)
+                printf '會嘗試清：%s（branch %s）\n' "$path" "$branch"
+                ;;
+            10)
+                printf '租約被持有，不動：%s（%s）\n' "$path" "$lease_out"
+                ;;
+            11)
+                printf '租約不可讀，保守保留：%s（%s）\n' "$path" "$lease_out"
+                ;;
+            *)
+                printf '租約檢查失敗，保守保留：%s（exit %d：%s）\n' "$path" "$lease_rc" "$lease_out"
+                ;;
+        esac
         return 0
     fi
-    local size err
+    local size err guard_rc=0 lease_msg
     size="$(du -sb "$path" 2>/dev/null | cut -f1)"
     err="$(mktemp)"
-    if git -C "$REPO" worktree remove "$path" 2>"$err"; then
-        REMOVED_TREES=$((REMOVED_TREES + 1))
-        FREED_BYTES=$((FREED_BYTES + ${size:-0}))
-        printf '清了：%s\n' "$path"
-    else
-        REJECTED+=("worktree remove 被拒絕：$path -- $(tr '\n' ' ' <"$err")")
-    fi
+    "$PY" -S "$TOOLS_DIR/lib/worktree_lease.py" guard-remove --repo "$REPO" --name "$name" -- git -C "$REPO" worktree remove "$path" 2>"$err" || guard_rc=$?
+    case "$guard_rc" in
+        0)
+            REMOVED_TREES=$((REMOVED_TREES + 1))
+            FREED_BYTES=$((FREED_BYTES + ${size:-0}))
+            printf '清了：%s\n' "$path"
+            ;;
+        10)
+            lease_msg="$(tr '\n' ' ' <"$err")"
+            printf '租約被持有，不動：%s（%s）\n' "$path" "${lease_msg% }"
+            ;;
+        11)
+            lease_msg="$(tr '\n' ' ' <"$err")"
+            printf '租約不可讀，保守保留：%s（%s）\n' "$path" "${lease_msg% }"
+            ;;
+        *)
+            REJECTED+=("worktree remove 被拒絕：$path -- $(tr '\n' ' ' <"$err")")
+            ;;
+    esac
     rm -f "$err"
 }
 
@@ -183,10 +212,28 @@ done < <(git -C "$REPO" worktree list --porcelain)
 
 process_orphan_branch() {  # process_orphan_branch <branch>
     local branch="$1"
-    if grep -qxF "${branch##*/}" <<<"$LOCKED"; then
-        printf '鎖被持有，不動：%s（run %s）\n' "$branch" "${branch##*/}"
+    local lease_name="${branch##*/}"
+    if grep -qxF "$lease_name" <<<"$LOCKED"; then
+        printf '鎖被持有，不動：%s（run %s）\n' "$branch" "$lease_name"
         return 0
     fi
+    local lease_out lease_rc=0
+    lease_out="$("$PY" -S "$TOOLS_DIR/lib/worktree_lease.py" check --repo "$REPO" --name "$lease_name" 2>&1)" || lease_rc=$?
+    case "$lease_rc" in
+        0) : ;;
+        10)
+            printf '租約被持有，不動：%s（%s）\n' "$branch" "$lease_out"
+            return 0
+            ;;
+        11)
+            printf '租約不可讀，保守保留：%s（%s）\n' "$branch" "$lease_out"
+            return 0
+            ;;
+        *)
+            printf '租約檢查失敗，保守保留：%s（exit %d：%s）\n' "$branch" "$lease_rc" "$lease_out"
+            return 0
+            ;;
+    esac
     local reference sha stamp err
     if ! reference="$(ticket_reference "$branch")"; then
         REJECTED+=("未結票查詢失敗，保留：$branch")

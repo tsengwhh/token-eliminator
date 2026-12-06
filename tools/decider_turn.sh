@@ -6,7 +6,7 @@ set -euo pipefail
 
 TREE=''
 if [ "${1:-}" = --tree ]; then
-    [ "$#" -ge 2 ] && [ -d "$2" ] || { printf '--tree 要接存在的目錄：%s\n' "${2:-}" >&2; exit 2; }
+    [ "$#" -ge 2 ] && [ -d "$2" ] || { printf -- '--tree 要接存在的目錄：%s\n' "${2:-}" >&2; exit 2; }
     TREE="$(cd "$2" && pwd -P)"
     shift 2
 fi
