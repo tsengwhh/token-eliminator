@@ -217,6 +217,7 @@ master 上這張票的 Status: 仍然是 $HANDED——與你接手時一樣，�
   1. commit（在你自己的 worktree／branch 上），照 .protocol/docs/agents/integration.md 併回 master
   2. 把票檔第 1–3 行路由到下一棒，一起 commit：
        implement 做完   → Status: needs-review    / Owner: push     / Stage: review
+       （L1 且不在 review_policy.py 例外清單 → Status: needs-close / Owner: decider / Stage: close，Resolution 附重現：行）
        review 通過      → Status: needs-close     / Owner: decider  / Stage: close
        review 第一次退回 → Status: ready-for-agent / Owner: push     / Stage: implement / Bounces: 1
        review 第二次退回 → 這代表票問錯了問題，不要再退回實作：

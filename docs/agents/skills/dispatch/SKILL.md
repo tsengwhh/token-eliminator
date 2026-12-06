@@ -30,6 +30,7 @@ description: 派工——派 PUSH 棒（push_one.sh 的 exit 碼、併發與預�
 - 一棒 Claude 的預算上限 $6、牆鐘上限 1800 秒；Codex 同樣 1800 秒（agy 900 秒）。Claude transcript／Codex 輸出 11 分鐘沒長就收掉；20 分鐘沒 commit 只通知、不砍棒，新 commit 會重置通知。撞牆鐘、停滯和撞預算一樣算進停損。小步 commit，被收掉時下一棒才接得上。**排隊等 verify 鎖的時間也算在裡面。**環境變數與看板訊號見 [tools.md](../../tools.md#push-棒的牆鐘與進度監看)。
 - 鏈的續棒不受上限限制。
 - driver（`--watch`／`--dispatch-ready`）救援只有 started、沒有 finished 且無人持鎖、票頭 `Owner: push` 且 `Stage:` 仍等於原棒階段的 candidates，再將 ready 與 unclaimed（needs-review）合併排序派工。救援與合併佇列共用容量與 `touches_mode` 限制；candidate 達 `max_leg_hits` 就路由 decider，否則非同步重跑原階段，branch 存在才用 `CLAUDE_PUSH_PREVIOUS_BRANCH` 交接。即使 branch 已有 hand-off commit，仍由下一棒接續，watch 不另做 integrate。`--run-one` 維持同步。
+- L1 實作棒完成後直送 `needs-close / decider / close`、不派審票棒，關票端重跑 Resolution 的突變；Touches 命中例外清單（`.protocol/tools/lib/review_policy.py`）或 Level 非 L1 的票仍須審票棒，`close_reproduced.py` 會拒絕。
 - ready 與 review 合併排序：依 `Priority:` 高→中→低，認不出來當中；同級 review 先於 implement，再照票路徑排序。任何階段的 `After:` 都要等指名的票落地才派（看板「等 N 落地」）。
 - `push_driver` 第一輪依序處理救援與 ready/review 合併佇列，優先選與在飛及本輪已選票完全不重疊的候選；再依 `touches_mode` 決定是否用重疊候選補空槽，同輪仍先救援。模式、上限與啟動器限制見 [protocol-config.md](../../protocol-config.md) 的 `touches_mode`。`After:` 與空 `Touches:` 在救援、implement、review 都硬擋。因重疊暫緩的票留給下一輪重試，**不要手動停成 `parked` 等人放行。**
 - **trunk 紅時**：救援、ready 與 review 續棒共用的 `Red:` 篩選及其他派工條件見 [`integration.md`](../../integration.md)〈自動派工〉；開修紅票照 [trunk-red](../trunk-red/SKILL.md)。

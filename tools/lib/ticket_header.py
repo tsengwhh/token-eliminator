@@ -34,7 +34,7 @@ TRANSITIONS: dict[str, frozenset[str]] = {
     'draft': frozenset({'needs-triage'}),
     'needs-triage': frozenset({'ready-for-agent', 'ready-for-human'}),
     'ready-for-human': frozenset({'ready-for-agent'}),
-    'ready-for-agent': frozenset({'needs-review', 'wontfix', 'needs-triage'}),
+    'ready-for-agent': frozenset({'needs-review', 'needs-close', 'wontfix', 'needs-triage'}),
     'needs-review': frozenset({'needs-close', 'needs-triage', 'ready-for-agent'}),
     'needs-close': frozenset({'resolved', 'ready-for-agent'}),
     'needs-info': frozenset(),

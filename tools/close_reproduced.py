@@ -28,6 +28,7 @@ import sys
 import tempfile
 
 from protocol_roots import repo_root  # noqa: E402
+import review_policy
 import ticket_header
 import touches  # noqa: E402
 REPO = repo_root()
@@ -268,6 +269,10 @@ def close_reproduced(spec: str, close_only: bool = False) -> None:
     require_clean_master()
     require_verified(spec)
     if source == 'Resolution':
+        text = original.decode('utf-8')
+        level = (ticket_header.field('\n'.join(ticket_header.block(text)[3:]), 'Level') or '').strip()
+        if review_policy.review_required(level, touches.declared(REPO, spec)):
+            raise Refused(f'這張票需要審票棒：Level={level or "(未填)"} 不是 L1，或 Touches 含例外清單路徑（見 review_policy.py）。')
         replayed = replay_in_isolated_tree(commands)
         evidence = [f'{c} → exit={code}' for c, code in replayed]
         summary = f'關票端在隔離樹重跑 {len(replayed)} 發，皆突變被殺：\n'
