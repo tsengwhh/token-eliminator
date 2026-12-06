@@ -20,7 +20,7 @@ from datetime import datetime
 import legs_tsv
 import repo_scope
 import ticket_header
-from push_one_models import decide_level_choice, model_config_key, decide_models
+from push_one_models import decide_level_choice, effort_config_key, model_config_key, decide_models
 
 from push_one_postflight import (parse_runner_output, finished_record, decide_chain_gate,
                                 decide_after, decide_chain_agent, decide_fast_fail,
@@ -267,13 +267,19 @@ def _resolve_models(protocol_config, args: argparse.Namespace, agent: str,
         choice = _read_level_choice('claude_implement_model', protocol_config, committed_level)
     elif key == 'claude_review_model':
         choice = _read_level_choice('claude_review_model', protocol_config, committed_level)
+    elif key == 'agy_implement_model':
+        choice = _read_level_choice('agy_implement_model', protocol_config, committed_level)
+    elif effort_config_key(args.stage, agent, args.effort):
+        choice = _read_level_choice('codex_implement_effort', protocol_config, committed_level)
+    if not choice[0] and (key == 'agy_implement_model' or effort_config_key(args.stage, agent, args.effort)):
+        return _die(f'protocol 設定檔無法讀取 {key or "codex_implement_effort"}。'), {}
     rc, values, error = decide_models(args, agent, committed_level, committed_model, choice)
     if error:
         _err(error)
     if rc:
         return rc, values
-    if agent == 'codex' and (args.model or args.effort):
-        proc = subprocess.run([sys.executable, str(_tools_dir / 'internal' / 'codex_catalog.py'), args.model, args.effort], check=False)
+    if agent == 'codex' and (args.model or values['EFFECTIVE_EFFORT']):
+        proc = subprocess.run([sys.executable, str(_tools_dir / 'internal' / 'codex_catalog.py'), args.model, values['EFFECTIVE_EFFORT']], check=False)
         if proc.returncode != 0:
             return _die('codex 派工參數預檢未通過'), {}
     return 0, values

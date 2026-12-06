@@ -206,7 +206,7 @@ if [ -n "$PYTEST_PAR" ] && "$PY" -c 'import xdist' >/dev/null 2>&1; then
     HAS_XDIST=1
 fi
 LAUNCH_ENV="$(mktemp)"
-"$PY" -S - "$PROTOCOL_CORE_ROOT" "$REPO" "$TICKET" "$STAGE" "$RUN_ID" "$SLUG" "$BASE" "$STATE_DIR" "$PYTEST_PAR" "$HAS_XDIST" "$AGENT" "$RUNNER_MODEL" "$EFFORT" "${CLAUDE_SESSION_ID:-}" "$BUDGET" "$WALL_CLOCK_TIMEOUT_SECONDS" > "$LAUNCH_ENV" <<'LAUNCH'
+"$PY" -S - "$PROTOCOL_CORE_ROOT" "$REPO" "$TICKET" "$STAGE" "$RUN_ID" "$SLUG" "$BASE" "$STATE_DIR" "$PYTEST_PAR" "$HAS_XDIST" "$AGENT" "$RUNNER_MODEL" "$EFFECTIVE_EFFORT" "${CLAUDE_SESSION_ID:-}" "$BUDGET" "$WALL_CLOCK_TIMEOUT_SECONDS" > "$LAUNCH_ENV" <<'LAUNCH'
 import os, shlex, sys
 sys.path.insert(0, sys.argv[1] + '/tools/lib')
 from push_one_launch import launch_environment, runner_args, wall_seconds
@@ -230,6 +230,7 @@ if [ "$DRY_RUN" = 1 ]; then
     printf '票：%s\n階段：%s\nagent：%s\n界線：%s 秒（wall clock）\n預算：%s\nbase：%s\n鎖：%s\n' \
         "$TICKET" "$STAGE" "$AGENT" "$AGENT_WALL_CLOCK_SECONDS" "$BUDGET" "$BASE" "$LOCK"
     printf '選擇理由：%s\n' "$AGENT_REASON"
+    printf '模型：%s\n強度：%s\n' "${RUNNER_MODEL:-（預設）}" "${EFFECTIVE_EFFORT:-（預設）}"
     printf 'PYTEST_ADDOPTS：%s\n' "${PYTEST_ADDOPTS:-}"
     CLAUDE_BIN=claude CODEX_BIN=codex "$PY" -S "$PROTOCOL_CORE_ROOT/tools/lib/agent_runner.py" \
         "${RUNNER_ARGS[@]}" --dry-run

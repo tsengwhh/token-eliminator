@@ -30,7 +30,17 @@ def decide_level_choice(raw: object, key: str, level: str) -> tuple[bool, str, s
     return True, value or '', ''
 
 
+def effort_config_key(stage: str, agent: str, effort: str) -> str:
+    if stage == 'implement' and agent == 'codex' and not effort:
+        return 'codex_implement_effort'
+    return ''
+
+
 def model_config_key(stage: str, agent: str, model: str, header: str) -> str:
+    if agent == 'agy':
+        if stage == 'implement' and not model and not header:
+            return 'agy_implement_model'
+        return ''
     if agent != 'claude' or model:
         return ''
     if stage == 'implement' and not header:
@@ -80,10 +90,19 @@ def decide_models(args: argparse.Namespace, agent: str, committed_level: str,
         return 1, {}, f'--effort 只給 codex 或 agy 用；claude 沒有這個旗標，收到：--effort {effort}'
 
     codex_model = agy_model = ''
+    cfg_model = cfg_effort = ''
+    if stage == 'implement' and agent == 'agy' and not model and not header_model:
+        cfg_model = choice[1]
+        if cfg_model and not (cfg_model.startswith(('gemini-', 'gpt-oss-')) or cfg_model in AGY_CLAUDE_MODELS):
+            return 1, {}, f'不認得的 agy_implement_model 值，收到：{cfg_model}（agy 接受 gemini-*、gpt-oss-*、claude-opus-5-5-*、claude-sonnet-5-5-*）'
+    if stage == 'implement' and agent == 'codex' and not effort:
+        cfg_effort = choice[1]
+        if cfg_effort and not cfg_effort.isidentifier():
+            return 1, {}, f'不認得的 codex_implement_effort 值，收到：{cfg_effort}（須為單一識別字，例如 low／medium／high）'
     if agent == 'agy':
         if model and model not in AGY_CLAUDE_MODELS and (model in CLAUDE_ALIASES or model.startswith('claude-')):
             return 1, {}, f'--agent agy 不能用 claude 的模型：{model}（agy 請給 gemini-*／gpt-oss-*，或 claude-opus-5-5-*／claude-sonnet-5-5-*）'
-        agy_model = model or header_model or 'gemini-4-neon-medium'
+        agy_model = model or header_model or cfg_model or 'gemini-4-neon-medium'
         effective_model = agy_model
     elif agent == 'codex':
         if model and (model in CLAUDE_ALIASES or model.startswith('claude-')):
@@ -101,6 +120,7 @@ def decide_models(args: argparse.Namespace, agent: str, committed_level: str,
         'DEFAULT_MODEL': default_model, 'HEADER_MODEL': header_model,
         'EFFECTIVE_MODEL': effective_model, 'AGY_MODEL': agy_model,
         'CODEX_MODEL': codex_model, 'RUNNER_MODEL': runner_model,
+        'EFFECTIVE_EFFORT': effort or cfg_effort,
     }, ''
 
 
