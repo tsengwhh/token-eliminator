@@ -164,11 +164,17 @@ def _pick_agent(event_path: str) -> str | None:
     return agent
 
 
+_last_turn_deferred = False
+
+
 def start_turn(prefix: str, content: str) -> bool:
+    global _last_turn_deferred
+    _last_turn_deferred = False
     event_path = _write_event(prefix, content)
     turn_bin = os.environ.get('DECIDER_LOOP_TURN_BIN') or str(CORE / 'tools/decider_turn.sh')  # mount-literal
     agent = _pick_agent(event_path)
     if agent is None:
+        _last_turn_deferred = True
         return False
     print(f'起 turn（{agent}）：事件 {event_path}', flush=True)
     try:
@@ -508,7 +514,25 @@ class Scheduler:
         print(f'drain 逾時，仍有 {len(self.turns)} 個 turn 沒收完', flush=True)
 
 
+def _run_serial_turn(prefix, content, subject, lane, succeeded, pending, failed) -> str:
+    global _last_turn_deferred
+    _last_turn_deferred = False
+    if start_turn(prefix, content):
+        succeeded()
+        return STARTED
+    if _last_turn_deferred:
+        pending()
+        return FAILED
+    failed()
+    return FAILED
+
+
 _scheduler: Scheduler | None = None
+_serial = decider_delivery.SerialDelivery(_run_serial_turn)
+
+
+def _active_delivery():
+    return _scheduler if _scheduler is not None else _serial
 
 
 def start_event(prefix: str, content: str, *, subject: str | None = None, lane: str = GENERAL,
@@ -516,14 +540,8 @@ def start_event(prefix: str, content: str, *, subject: str | None = None, lane: 
     """Run one event as a turn: queued in the scheduler when there is one, else synchronously."""
     if _scheduler is not None:
         return _scheduler.submit(prefix, content, subject, lane, on_success, undo, on_failure)
-    if start_turn(prefix, content):
-        if on_success is not None:
-            on_success()
-        return STARTED
-    callback = on_failure if on_failure is not None else undo
-    if callback is not None:
-        callback()
-    return FAILED
+    return _serial.submit(prefix, content, subject, lane, on_success, undo, on_failure,
+                          DEFERRED, EVENT_RETRY_SECONDS, EVENT_MAX_FAILURES)
 
 
 TELEGRAM_BOUNDARY = (
@@ -626,6 +644,7 @@ def recheck_info(info_checks: dict[str, tuple[str, float]], verified: str | None
     for ticket in list(info_checks):
         if ticket not in waiting:
             del info_checks[ticket]
+            decider_delivery.forget(_active_delivery(), 'info-', ticket)
     for ticket, path in waiting.items():
         text = path.read_text(encoding='utf-8')
         declared = ticket_header.field(text, 'Recheck-After')
@@ -757,6 +776,8 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
     global _lease_held
     if _scheduler is not None:
         _scheduler.reap()
+    else:
+        _serial.retry_backlog(DEFERRED, EVENT_RETRY_SECONDS, EVENT_MAX_FAILURES)
     holder = _decider_holder()
     if holder is not None:
         stale_idle = _lease_stale_idle(time.time())
@@ -788,6 +809,7 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
     handle_flake_alerts()
     if not trunk_red:
         red_processed.clear()
+        decider_delivery.forget(_active_delivery(), 'red-')
         recheck_info(info_checks if info_checks is not None else {}, trunk.get('verified'))
     current = hits()
     keys = {line: _inbox_key(line) for line in current}
@@ -795,7 +817,9 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
     for line in list(failed_closes):
         if line not in current:
             del failed_closes[line]
+            decider_delivery.forget(_active_delivery(), 'close-', line.split(' | ', 1)[0])
     active_tickets = {line.split(' | ', 1)[0] for line in current}
+    decider_delivery.forget(_active_delivery(), ('triage-', 'review-'), keep_subjects=active_tickets)
     for ticket in list(_dirty_closes):
         if ticket not in active_tickets:
             del _dirty_closes[ticket]
@@ -984,8 +1008,9 @@ def main() -> int:
         if not loop_lock.acquire(handle, float(os.environ.get('CLAUDE_LOOP_LOCK_WAIT_SECONDS', '2'))):
             print('已有另一個 decider_loop.py 在跑', flush=True)
             return 4
-        global _scheduler
+        global _scheduler, _serial
         _scheduler = None if os.environ.get('DECIDER_LOOP_SERIAL') else Scheduler()
+        _serial = decider_delivery.SerialDelivery(_run_serial_turn)
         fingerprints = _source_fingerprints()
         deadline = time.monotonic() + args.duration
         processed: set[InboxKey] = set()

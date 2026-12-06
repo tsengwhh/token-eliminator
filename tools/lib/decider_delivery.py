@@ -18,7 +18,8 @@ def submit(scheduler, prefix, content, subject, lane, on_success, undo, on_failu
            deferred, retry_seconds, max_failures):
     item = (prefix, content, subject, lane, on_success, undo, on_failure)
     key = hashlib.sha256(repr(item[:4]).encode()).hexdigest()
-    state = scheduler.deliveries.setdefault(key, dict(status='pending', failures=0, retry_at=0))
+    state = scheduler.deliveries.setdefault(
+        key, dict(status='pending', failures=0, retry_at=0, prefix=prefix, subject=subject))
 
     def retain():
         if undo is None and not any(entry[:4] == item[:4] for entry in scheduler.backlog):
@@ -63,6 +64,42 @@ def submit(scheduler, prefix, content, subject, lane, on_success, undo, on_failu
     state['status'] = 'running'
     print(f'event {key} starting {prefix} subject={subject}', flush=True)
     return scheduler._submit(prefix, content, subject, lane, succeeded, pending, failed)
+
+
+def forget(scheduler, prefix, subject=None, *, keep_subjects=None):
+    deliveries = getattr(scheduler, 'deliveries', None)
+    if deliveries is None:
+        return
+    prefixes = (prefix,) if isinstance(prefix, str) else prefix
+    for key, state in list(deliveries.items()):
+        if state.get('prefix') not in prefixes:
+            continue
+        if subject is not None and state.get('subject') != subject:
+            continue
+        if keep_subjects is not None and state.get('subject') in keep_subjects:
+            continue
+        del deliveries[key]
+
+
+class SerialDelivery:
+    def __init__(self, runner):
+        self.turns = []
+        self.backlog = []
+        self.deliveries = {}
+        self._runner = runner
+
+    def submit(self, prefix, content, subject, lane, on_success, undo, on_failure,
+               deferred, retry_seconds, max_failures):
+        return submit(self, prefix, content, subject, lane, on_success, undo, on_failure,
+                      deferred, retry_seconds, max_failures)
+
+    def _submit(self, prefix, content, subject, lane, succeeded, pending, failed):
+        return self._runner(prefix, content, subject, lane, succeeded, pending, failed)
+
+    def retry_backlog(self, deferred, retry_seconds, max_failures):
+        pending, self.backlog = self.backlog, []
+        for item in pending:
+            self.submit(*item, deferred, retry_seconds, max_failures)
 
 
 def unchanged(tree):
