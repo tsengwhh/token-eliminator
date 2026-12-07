@@ -45,7 +45,7 @@
 | `agent_min_quota_percent` | `decider_select.py`、`agent_pick.py`、`push_driver.py` | 裁決、實作與審核共用的 5h 與週額度剩餘百分比下限；新鍵存在時優先（含 `0`），`null` 使用預設值 | `1` |
 | `decider_min_quota_percent` | `protocol_config.py` | 舊名相容別名；僅在 `agent_min_quota_percent` 不存在時使用 | `1` |
 | `protected_paths` | `kill_guard.py` | 在 Bash 層絕對不能被寫入或移除的檔名。**比對的是 basename，不是路徑**：`["saves"]` 擋得住 `rm -rf saves`，**卻擋不住 `rm -f saves/world.dat`**。想保護某個目錄底下的個別檔案，這個鍵做不到 | `[]` |
-| `protected_paths_reason` | `kill_guard.py` | 擋下寫入時印給人看的整段訊息，裡面有 `{form}` 佔位符，會填入命中的那個寫入形式。**要整段替換，不是只填名字**：如果只把名字做成模板，就會印出「saves 是正式開發資料庫」這種一半還留著領域內容的句子 | 中性預設拒絕訊息 <!-- default: "這個指令會寫入受保護路徑，已擋下（.protocol/tools/hooks/kill_guard.py）：{form}\n\n此路徑在 .protocol.json 的 protected_paths 清單中，禁止在除錯、手動驗證或臨時腳本裡直接寫入或刪除。\n若需測試，請先複製到臨時位置操作；真的需要修改時，請由使用者在自己的終端機執行。" --> |
+| `protected_paths_reason` | `kill_guard.py` | 擋下寫入時印給人看的整段訊息，裡面有 `{form}` 佔位符，會填入命中的那個寫入形式；只覆寫 `protected_paths` 而未覆寫此鍵時會印出提醒，建議一併寫成符合本 repo 的拒絕理由 | 中性預設拒絕訊息 <!-- default: "這個指令會寫入受保護路徑，已擋下（.protocol/tools/hooks/kill_guard.py）：{form}\n\n此路徑在 .protocol.json 的 protected_paths 清單中，禁止在除錯、手動驗證或臨時腳本裡直接寫入或刪除。\n若需測試，請先複製到臨時位置操作；真的需要修改時，請由使用者在自己的終端機執行。" --> |
 | `document_exemptions` | `needs_reverify.sh`、`unmerged_work.py`、`agent_scorecard.py` | 改動這些路徑**不會**改變 `make verify` 的結論，所以不必重跑、不算未合併的工作，計分卡也不計入越界。**結尾有 `/` 的是前綴比對，沒有的是比對整個路徑** | `.scratch/`、`docs/`、`CLAUDE.md` <!-- default: [".scratch/","docs/","CLAUDE.md"] --> |
 | `protocol_features` | `board.py` | `.scratch/` 底下哪些 feature 目錄算是「維護協定本身」 | `session-workflow`、`push-lifecycle`、`two-clients` <!-- default: ["session-workflow","push-lifecycle","two-clients"] --> |
 | `product_features` | `board.py` | 另一半的清單。**兩份清單都沒列到的目錄會被印出來**，因為漏算的目錄會安靜地把比例往下拉 | `[]` |
