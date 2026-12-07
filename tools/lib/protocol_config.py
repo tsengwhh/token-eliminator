@@ -97,8 +97,8 @@ def _valid_agent_weights(value: Any) -> bool:
 
 ROLE_WEIGHT_KEYS = ('implement_agent_weights', 'push_agent_weights',
                     'review_agent_weights', 'decider_agent_weights')
-DEFAULT_IMPLEMENT_WEIGHTS = {'codex': 8, 'claude': 2}
-DEFAULT_DECIDER_WEIGHTS = {'codex': 8, 'claude': 2}
+DEFAULT_IMPLEMENT_WEIGHTS = {'codex': 1, 'claude': 1}
+DEFAULT_DECIDER_WEIGHTS = {'codex': 1, 'claude': 1}
 ROLE_AGENTS = ('codex', 'claude', 'agy')
 
 

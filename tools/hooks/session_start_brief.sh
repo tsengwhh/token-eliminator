@@ -45,7 +45,9 @@ print(decision.describe())
             echo 'protocol 設定檔無法讀取；本次開場提示改用內建安全預設值。'
             DOMAIN_NOTE=
         fi
-        echo "${DOMAIN_NOTE:-decider 是工作流角色，不是領域角色。要出功率訓練的處方時才讀 COACH.md（它自己會說何時必須讀）。}"
+        if [ -n "$DOMAIN_NOTE" ]; then
+            echo "$DOMAIN_NOTE"
+        fi
         MINE="$("$PY" "$PROTOCOL_CORE_ROOT/tools/internal/inbox_scan.py" decider 2>/dev/null)"
         if [ -n "$MINE" ]; then
             echo "指名給 decider 的票："

@@ -132,7 +132,7 @@ git -C "$REPO" diff --name-only "$BASE...$MASTER" \
 
 **輸出為空 → 那次驗證仍然有效。** 非空 → 照常重跑。
 **豁免清單逐項具名，每加一項都是一次新的裁決。**
-這個 pattern 沿用上游的清單；`tests/test_needs_reverify.py` 會逐字比對這裡與 `needs_reverify.sh`，兩邊必須一起改。
+這是協定內建的預設清單（消費者可在 `.protocol.json` 以 `document_exemptions` 覆寫）；`tests/test_needs_reverify.py` 會逐字比對這裡與 `needs_reverify.sh`，兩邊必須一起改。
 
 ## 整合與 trunk 驗證互相讓路（`issues/413`）
 

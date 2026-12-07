@@ -184,18 +184,7 @@ PROTOCOL_FEATURES: tuple[str, ...] = configured('protocol_features', (
     'two-clients',
 ))
 
-PRODUCT_FEATURES: tuple[str, ...] = configured('product_features', (
-    'architecture',
-    'frontend-ui',
-    'p2-model-retirement',
-    'plan-calendar-ui',
-    'plan-detail-honesty',
-    'planner-serves-prescription',
-    'planner-two-modules',
-    'readiness-signals',
-    'training-system',
-    'weekly-report-readonly',
-))
+PRODUCT_FEATURES: tuple[str, ...] = configured('product_features', ())
 
 _ISSUE_PATH = re.compile(r'^\.scratch/[^/]+/issues/[^/]+\.md$')
 

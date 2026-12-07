@@ -28,8 +28,8 @@
 
 | 鍵 | 誰讀它 | 意思 | 本 repo 的預設 |
 |---|---|---|---|
-| `implement_agent_weights` | `protocol_config.py`、`agent_pick.py` | 實作角色權重；已知 agent（codex、claude、agy）的非負整數，0 停用；明給非法值拒絕派工。與舊鍵同值可接受、異值拒絕 | `{"codex": 8, "claude": 2}` |
-| `push_agent_weights` | `protocol_config.py`、`agent_pick.py` | `implement_agent_weights` 的相容別名；只有舊鍵時沿用其值，新舊異值拒絕實作及沿用它的 review 派工 | `{"codex": 8, "claude": 2}` |
+| `implement_agent_weights` | `protocol_config.py`、`agent_pick.py` | 實作角色權重；已知 agent（codex、claude、agy）的非負整數，0 停用；明給非法值拒絕派工。與舊鍵同值可接受、異值拒絕 | `{"codex": 1, "claude": 1}` |
+| `push_agent_weights` | `protocol_config.py`、`agent_pick.py` | `implement_agent_weights` 的相容別名；只有舊鍵時沿用其值，新舊異值拒絕實作及沿用它的 review 派工 | `{"codex": 1, "claude": 1}` |
 | `claude_implement_model` | `push_one.sh` | Claude 實作棒的預設模型覆寫；接受字串，或按票頭 `Level:` 分派的物件（如 `{"L1": "sonnet", "L2": "opus", "default": "sonnet"}`；`Level` 不分大小寫，未命中走 `default`，再沒有就走原有預設）。值為 `sonnet`／`opus`／`haiku`／`fable` 或 `claude-*`。優先順序：`--model` → 票頭 `Model:` → 此鍵 → 原有預設；不影響其他階段或 agent。非法值、物件內非字串值或讀取失敗會拒絕派工 | 留空／未設走原預設：`L0/L1` 為 `claude-haiku-5-5`，其餘 `sonnet` |
 | `agy_implement_model` | `push_one.sh` | agy 實作棒的模型；接受字串或按票頭 `Level:` 分派的物件（格式同 `claude_implement_model`）。值須為 `gemini-*`／`gpt-oss-*`／`claude-opus-5-5-*`／`claude-sonnet-5-5-*`。優先順序：`--model` → 票頭 `Model:` → 此鍵 → 原有預設 `gemini-4-neon-medium`；只影響 `implement`，不影響 review、裁決端或 `agy_fallback_model`。非法值或讀取失敗會拒絕派工 | 留空／未設走原預設 `gemini-4-neon-medium` |
 | `codex_implement_effort` | `push_one.sh` | codex 實作棒的 reasoning effort；接受字串或按票頭 `Level:` 分派的物件（格式同 `claude_implement_model`）。優先順序：`--effort` → 此鍵 → 不帶（交給 codex 設定）；值與 `--effort` 走同一條 `codex_catalog.py` 檢查，只影響 `implement`。非法值或讀取失敗會拒絕派工 | 留空／未設不帶 effort |
@@ -41,18 +41,18 @@
 | `review_agent_weights` | `agent_pick.py` | `review` 階段專用權重（非負整數）；缺省或空物件 `{}` 沿用有效 implement 政策，非空物件不回退 implement 池 | `{}` |
 | `review_cross_agent` | `agent_pick.py` | 布林值。`review` 選派時是否軟排除實作端 agent（其他家皆不可用時仍會退回實作端，不因此卡票） | `true` |
 | `audit_interval_days` | `decider_loop.py` | 定期協定健康檢核間隔（整數天數）；`<= 0` 停用，trunk 綠且收件匣空時排一般車道回合，報告存於 `.scratch/session-workflow/audits/` | `7` |
-| `decider_agent_weights` | `decider_select.py` | 裁決端 agent 權重，格式與驗證同 `implement_agent_weights`；依最近 20 次 decider-turn 的赤字 × 剩餘額度選派，額度未知者排除；空物件 `{}` 與其他非法值一律拒派，全 0 為合法停用 | `{"codex": 8, "claude": 2}` |
+| `decider_agent_weights` | `decider_select.py` | 裁決端 agent 權重，格式與驗證同 `implement_agent_weights`；依最近 20 次 decider-turn 的赤字 × 剩餘額度選派，額度未知者排除；空物件 `{}` 與其他非法值一律拒派，全 0 為合法停用 | `{"codex": 1, "claude": 1}` |
 | `agent_min_quota_percent` | `decider_select.py`、`agent_pick.py`、`push_driver.py` | 裁決、實作與審核共用的 5h 與週額度剩餘百分比下限；新鍵存在時優先（含 `0`），`null` 使用預設值 | `1` |
 | `decider_min_quota_percent` | `protocol_config.py` | 舊名相容別名；僅在 `agent_min_quota_percent` 不存在時使用 | `1` |
 | `protected_paths` | `kill_guard.py` | 在 Bash 層絕對不能被寫入或移除的檔名。**比對的是 basename，不是路徑**：`["saves"]` 擋得住 `rm -rf saves`，**卻擋不住 `rm -f saves/world.dat`**。想保護某個目錄底下的個別檔案，這個鍵做不到 | `[]` |
 | `protected_paths_reason` | `kill_guard.py` | 擋下寫入時印給人看的整段訊息，裡面有 `{form}` 佔位符，會填入命中的那個寫入形式。**要整段替換，不是只填名字**：如果只把名字做成模板，就會印出「saves 是正式開發資料庫」這種一半還留著領域內容的句子 | 中性預設拒絕訊息 <!-- default: "這個指令會寫入受保護路徑，已擋下（.protocol/tools/hooks/kill_guard.py）：{form}\n\n此路徑在 .protocol.json 的 protected_paths 清單中，禁止在除錯、手動驗證或臨時腳本裡直接寫入或刪除。\n若需測試，請先複製到臨時位置操作；真的需要修改時，請由使用者在自己的終端機執行。" --> |
-| `document_exemptions` | `needs_reverify.sh`、`unmerged_work.py`、`agent_scorecard.py` | 改動這些路徑**不會**改變 `make verify` 的結論，所以不必重跑，也不算未合併的工作。**結尾有 `/` 的是前綴比對，沒有的是比對整個路徑** | `.scratch/`、`docs/`、`CLAUDE.md` <!-- default: [".scratch/","docs/","CLAUDE.md"] --> |
+| `document_exemptions` | `needs_reverify.sh`、`unmerged_work.py`、`agent_scorecard.py` | 改動這些路徑**不會**改變 `make verify` 的結論，所以不必重跑、不算未合併的工作，計分卡也不計入越界。**結尾有 `/` 的是前綴比對，沒有的是比對整個路徑** | `.scratch/`、`docs/`、`CLAUDE.md` <!-- default: [".scratch/","docs/","CLAUDE.md"] --> |
 | `protocol_features` | `board.py` | `.scratch/` 底下哪些 feature 目錄算是「維護協定本身」 | `session-workflow`、`push-lifecycle`、`two-clients` <!-- default: ["session-workflow","push-lifecycle","two-clients"] --> |
-| `product_features` | `board.py` | 另一半的清單。**兩份清單都沒列到的目錄會被印出來**，因為漏算的目錄會安靜地把比例往下拉 | 十個產品 feature <!-- default: ["architecture","frontend-ui","p2-model-retirement","plan-calendar-ui","plan-detail-honesty","planner-serves-prescription","planner-two-modules","readiness-signals","training-system","weekly-report-readonly"] --> |
+| `product_features` | `board.py` | 另一半的清單。**兩份清單都沒列到的目錄會被印出來**，因為漏算的目錄會安靜地把比例往下拉 | `[]` |
 | `verify_prefilter_words` | `pipeline_guard.sh` | **只影響便宜的前置過濾**：指令裡出現這些字，才值得 spawn python 去判斷。**它不影響閘門認得哪些指令**，那是下一列的事（`issues/142`） | `verify`、`test-backend`、`merge`、`pytest`、`npm`、三支工具名 <!-- default: ["verify","test-backend","merge","pytest","npm","needs_reverify","close_ticket","push_one"] --> |
 | `exit_code_commands` | `pipeline_guard.py` | **以 exit code 為答案的指令**。判斷看的是指令所在的位置，不是字有沒有出現，所以 `rg pytest tools/ \| head` 會放行。有兩個保留鍵：`bare`（指令本身，例如 `pytest`）和 `scripts`（腳本名）；**其他每個鍵都是指令名，值是它的子指令**（例如 `make` → `verify`） | `make: verify/test-backend`、`git: merge`、`npm: test`、`bare: pytest`、`scripts:` 三支工具名 <!-- default: {"make":["verify","test-backend"],"git":["merge"],"npm":["test"],"bare":["pytest"],"scripts":["needs_reverify.sh","close_ticket.sh","push_one.sh"]} --> |
 | `worktree_links` | `new_worktree.sh` | 新 worktree 要從主樹借用哪些被 gitignore 的路徑，以及**借不到時會怎樣**（這句話會印給人看） | `.venv`、`frontend/node_modules` |
-| `domain_doc_note` | `session_start_brief.sh` | 開場時對 decider 說的那一句話：領域規則書在哪裡、什麼時候才需要讀 | 指向 `COACH.md` 的那一句 |
+| `domain_doc_note` | `session_start_brief.sh` | 開場時對 decider 說的那一句話：領域規則書在哪裡、什麼時候才需要讀 | 空字串（不印領域提示句） |
 | `trunk_flake_rerun` | `trunk_verify.sh` | 紅的測試單跑指令前綴；**同時用於 flake 確認（仍限 1–20 條）、二分（只跑紅的節點）與「已知紅的新 tip」（不跑全套）**。後兩者上限為 `RED_NODES_MAX`（200，可用環境變數 `TRUNK_RED_NODES_MAX` 覆寫），單跑逾時（exit 124）回全套，二分當步以全套重判、後續各步也跑全套（`issues/581`）；設 `off` 三者都回到全套。已知代價：紅燈期間另一個 commit 帶進的新紅，要等原本紅的節點轉綠後那次全套才會發現 | `env -u PYTEST_ADDOPTS .venv/bin/python -m pytest -q -p no:xdist` |
 | `premerge_fast_checks` | `integrate.sh --post-merge` | 字串清單，每一條是一行 shell 指令。在 worktree 裡 merge master 之後、`--ff-only` 之前執行（輸掉 race 重試時也會再跑一次）。**只要有一條失敗，就 exit 12、master 不動，並印出是哪一條。** 這裡放**秒級**的靜態檢查（lint、typecheck），不要放全套測試（`issues/237`）；全套仍由合併後的驗證者跑 | 無（空清單，行為不變） |
 | `premerge_related_tests` | `integrate.sh --post-merge` | 布林值。設成 `true` 時，會在 `--ff-only` 之前用 `related_tests.py` 找出「有提到被改模組的測試」和新增檔案相關的盤點型測試，扣掉呼叫端指令裡已經包含的檔案，再到 worktree 裡跑；紅了先把失敗節點單跑確認（1–20 條、3 次皆綠記為 flake 並繼續，見 `integration.md`〈不變的規則〉），仍紅就 exit 12、master 不動。worktree 裡沒有 `tests/` 或 `.venv/bin/python` 時直接略過。設成 `false` 則整段略過（`issues/278`） | `true` <!-- default: true --> |
@@ -67,7 +67,7 @@
 
 ## 啟動前確認角色候選與權重
 
-三組角色權重由 `protocol_config.resolve_role_policies()` 從同一份設定快照解析，三角色皆走權重制。缺省實作與 decider 均使用 Codex8/Claude2（可能用到 Claude）；review 缺省／空物件沿用實作；實作新舊鍵與 decider 的空物件 `{}` 均屬非法值，不能冒充缺省。已退場的 `decider_agents` 鍵不可留存，出現即拒絕裁決端派工。
+三組角色權重由 `protocol_config.resolve_role_policies()` 從同一份設定快照解析，三角色皆走權重制。缺省實作與 decider 均使用 Codex1/Claude1（可能用到 Claude）；review 缺省／空物件沿用實作；實作新舊鍵與 decider 的空物件 `{}` 均屬非法值，不能冒充缺省。已退場的 `decider_agents` 鍵不可留存，出現即拒絕裁決端派工。
 
 `{"codex":0,"claude":0,"agy":8}` 保留三欄且只允許該角色自動選 AGY，AGY 不可用就等待。三欄全 0 是合法的「角色已停用自動派工」，將所需欄位改回正整數即可恢復。負數、浮點數、布林值、未知 agent、非物件與 null 均拒絕該角色；不會偷偷退回預設。review 沿用非法實作政策時也拒絕，獨立合法角色不受影響。整份 JSON 損壞或不可讀則所有角色政策拒絕派工；修好後下次解析自動恢復。其他一般設定維持既有相容讀法。
 
