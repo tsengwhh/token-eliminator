@@ -512,7 +512,7 @@ BOOTSTRAP_CONFIG="$TARGET/.protocol/tools/lib/protocol_config.py"
 [ "$DRY_RUN" -eq 1 ] && BOOTSTRAP_CONFIG="$HERE/tools/lib/protocol_config.py"
 if [ -f "$BOOTSTRAP_CONFIG" ] && BOOTSTRAP_LINKS="$(PROTOCOL_REPO_ROOT="$TARGET" python3 -S "$BOOTSTRAP_CONFIG" get worktree_links 2>/dev/null)"; then
     if [ -z "$BOOTSTRAP_LINKS" ]; then
-        BOOTSTRAP_LINKS=$'.venv\tmake verify 第一步就會死在 `.venv/bin/python: not found`（Makefile 用相對路徑）\nfrontend/node_modules\t前端那一半跑不起來，於是 make verify 只有後端有效'
+        BOOTSTRAP_LINKS=$'.venv\tmake verify 第一步就會死在 `.venv/bin/python: not found`（Makefile 用相對路徑）'
     fi
     while IFS=$'\t' read -r bootstrap_path bootstrap_consequence; do
         [ -n "$bootstrap_path" ] || continue

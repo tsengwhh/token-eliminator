@@ -41,7 +41,7 @@ main_tree_guard_reason() {
 
 PUSH 棒不能在主樹寫入；請先照下面做，然後在新樹裡繼續：
   1. $repo/tools/new_worktree.sh $run_name --branch $run_name
-     （它會建立 .venv -> $repo/.venv 與 frontend/node_modules -> $repo/frontend/node_modules）
+     （它會建立 .venv -> $repo/.venv 等 worktree_links 指定的 symlink）
   2. cd $repo/.worktrees/$run_name
   3. 確認 git rev-parse --show-toplevel 輸出含 .worktrees/$run_name，再開始寫。
 EOF

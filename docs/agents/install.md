@@ -126,9 +126,11 @@ GC 保留最新兩版、有消費者釘選或有行程在用的版本。
 
 首先填好消費者 repo 根目錄的 `.protocol.json`。安裝時產生的骨架刻意不寫
 `protected_paths`、`protected_paths_reason`、`document_exemptions` 這三個鍵：鍵不存在時，
-工具會退回內建的預設值（fail-safe）。這個 repo 需要保護哪些檔案，就自己把這三個鍵填上。
+工具會退回協定中性的內建預設值（例如 `protected_paths` 預設為空）。這個 repo 需要保護哪些檔案，就自己把這三個鍵填上。
 **`protected_paths` 比對的是 basename，不是路徑**：`["saves"]` 擋得住 `rm -rf saves`，
 但擋不住 `rm -f saves/world.dat`。各設定鍵的說明見 [`.protocol/docs/agents/protocol-config.md`](protocol-config.md)。
+
+> **升級提醒（既有消費者）**：既有專案（包含 `FTP-trainning`）升級到此版協定前，須先於各自的 `.protocol.json` 補齊 `document_exemptions`、`protected_paths`、`protected_paths_reason`、`product_features`、`worktree_links`、`domain_doc_note`，避免升級後因內建預設改為協定中性值而失去原有專案設定。
 
 消費者 repo 還必須提供一個叫 `verify` 的指令，讓協定的驗證閘門可以包住它。
 

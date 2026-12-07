@@ -218,7 +218,7 @@ def replay_in_isolated_tree(commands: list[tuple[str, list[str]]]) -> list[tuple
         links = subprocess.run(['python3', '-S', str(config), 'get', 'worktree_links'],
                                capture_output=True, text=True, env={**os.environ, 'PROTOCOL_REPO_ROOT': str(REPO)}
                                ).stdout.strip() if config.is_file() else ''
-        for rel in [line.split('\t')[0] for line in links.splitlines()] if links else ['.venv', 'frontend/node_modules']:
+        for rel in [line.split('\t')[0] for line in links.splitlines()] if links else ['.venv']:
             source, dest = REPO / rel, tree / rel
             if source.exists() and not dest.exists() and not dest.is_symlink():
                 dest.parent.mkdir(parents=True, exist_ok=True)

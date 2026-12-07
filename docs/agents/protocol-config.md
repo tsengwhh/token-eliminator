@@ -10,6 +10,8 @@
 **本 repo 沒有這個檔案，這是刻意的。** 它走預設值，預設值才會每天都被執行到。
 沒有人在跑的預設值，壞了也不會有人發現。
 
+> **升級提醒（既有消費者）**：既有消費者（包含 `FTP-trainning`）升級到此版協定前，須先於各自的 `.protocol.json` 補齊 `document_exemptions`、`protected_paths`、`protected_paths_reason`、`product_features`、`worktree_links`、`domain_doc_note`——因這些鍵的內建預設已改為協定中性值。
+
 ## 為什麼是 JSON，為什麼在根目錄
 
 - **用 JSON 而不是 TOML**：這些工具是用裸的 `python3` 跑的（hook 刻意不用 `.venv`，
@@ -51,7 +53,7 @@
 | `product_features` | `board.py` | 另一半的清單。**兩份清單都沒列到的目錄會被印出來**，因為漏算的目錄會安靜地把比例往下拉 | `[]` |
 | `verify_prefilter_words` | `pipeline_guard.sh` | **只影響便宜的前置過濾**：指令裡出現這些字，才值得 spawn python 去判斷。**它不影響閘門認得哪些指令**，那是下一列的事（`issues/142`） | `verify`、`test-backend`、`merge`、`pytest`、`npm`、三支工具名 <!-- default: ["verify","test-backend","merge","pytest","npm","needs_reverify","close_ticket","push_one"] --> |
 | `exit_code_commands` | `pipeline_guard.py` | **以 exit code 為答案的指令**。判斷看的是指令所在的位置，不是字有沒有出現，所以 `rg pytest tools/ \| head` 會放行。有兩個保留鍵：`bare`（指令本身，例如 `pytest`）和 `scripts`（腳本名）；**其他每個鍵都是指令名，值是它的子指令**（例如 `make` → `verify`） | `make: verify/test-backend`、`git: merge`、`npm: test`、`bare: pytest`、`scripts:` 三支工具名 <!-- default: {"make":["verify","test-backend"],"git":["merge"],"npm":["test"],"bare":["pytest"],"scripts":["needs_reverify.sh","close_ticket.sh","push_one.sh"]} --> |
-| `worktree_links` | `new_worktree.sh` | 新 worktree 要從主樹借用哪些被 gitignore 的路徑，以及**借不到時會怎樣**（這句話會印給人看） | `.venv`、`frontend/node_modules` |
+| `worktree_links` | `new_worktree.sh` | 新 worktree 要從主樹借用哪些被 gitignore 的路徑，以及**借不到時會怎樣**（這句話會印給人看） | `.venv` |
 | `domain_doc_note` | `session_start_brief.sh` | 開場時對 decider 說的那一句話：領域規則書在哪裡、什麼時候才需要讀 | 空字串（不印領域提示句） |
 | `trunk_flake_rerun` | `trunk_verify.sh` | 紅的測試單跑指令前綴；**同時用於 flake 確認（仍限 1–20 條）、二分（只跑紅的節點）與「已知紅的新 tip」（不跑全套）**。後兩者上限為 `RED_NODES_MAX`（200，可用環境變數 `TRUNK_RED_NODES_MAX` 覆寫），單跑逾時（exit 124）回全套，二分當步以全套重判、後續各步也跑全套（`issues/581`）；設 `off` 三者都回到全套。已知代價：紅燈期間另一個 commit 帶進的新紅，要等原本紅的節點轉綠後那次全套才會發現 | `env -u PYTEST_ADDOPTS .venv/bin/python -m pytest -q -p no:xdist` |
 | `premerge_fast_checks` | `integrate.sh --post-merge` | 字串清單，每一條是一行 shell 指令。在 worktree 裡 merge master 之後、`--ff-only` 之前執行（輸掉 race 重試時也會再跑一次）。**只要有一條失敗，就 exit 12、master 不動，並印出是哪一條。** 這裡放**秒級**的靜態檢查（lint、typecheck），不要放全套測試（`issues/237`）；全套仍由合併後的驗證者跑 | 無（空清單，行為不變） |

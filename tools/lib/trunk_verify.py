@@ -102,8 +102,7 @@ def configured(key: str, *, repo: Path, core: Path) -> str:
 
 def link_list(repo: Path, core: Path) -> list[str]:
     value = configured('worktree_links', repo=repo, core=core)
-    return [line.split('\t')[0] for line in value.splitlines()] if value else [
-        '.venv', 'frontend/node_modules']
+    return [line.split('\t')[0] for line in value.splitlines()] if value else ['.venv']
 
 
 def read(path: Path) -> str:

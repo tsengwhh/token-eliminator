@@ -195,8 +195,6 @@ if [ -n "$CONFIGURED_LINKS" ]; then
 else
     link_one '.venv' '.venv' \
         'make verify 第一步就會死在 `.venv/bin/python: not found`（Makefile 用相對路徑）'
-    link_one 'frontend/node_modules' 'frontend/node_modules' \
-        '前端那一半跑不起來，於是 make verify 只有後端有效'
 fi
 
 if [ -f "$REPO/.env" ]; then
