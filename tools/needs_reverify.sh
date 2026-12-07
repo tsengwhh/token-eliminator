@@ -5,7 +5,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/protocol_roots.sh"
 set -uo pipefail
 
 EXEMPT_PATTERN="$(cat <<'PATTERN'
-grep -vE '^(\.scratch/|docs/|CLAUDE\.md$|COACH\.md$|CONTEXT\.md$|FITTER\.md$|TRAINING_STATE\.md$)'
+grep -vE '^(\.scratch/|docs/|CLAUDE\.md$)'
 PATTERN
 )"
 EXEMPT_REGEX="${EXEMPT_PATTERN#grep -vE \'}"

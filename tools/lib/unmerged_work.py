@@ -36,10 +36,6 @@ DOCUMENT_PREFIXES = configured('document_exemptions', (
     '.scratch/',
     'docs/',
     'CLAUDE.md',
-    'COACH.md',
-    'CONTEXT.md',
-    'FITTER.md',
-    'TRAINING_STATE.md',
 ))
 
 

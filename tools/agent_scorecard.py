@@ -14,6 +14,7 @@ for _tool_slot in (_tools_dir, _tools_dir / "lib", _tools_dir / "internal"):
 
 
 import argparse
+import json
 import os
 import re
 import statistics
@@ -28,13 +29,29 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ticket_header  # noqa: E402
 import legs_tsv  # noqa: E402
 from board_model import displayed_model  # noqa: E402
+import protocol_config  # noqa: E402
 import repo_scope  # noqa: E402
 import touches  # noqa: E402
 from protocol_roots import repo_root  # noqa: E402
 
-DOC_EXEMPT_PATTERN = r'^(\.scratch/|docs/|CLAUDE\.md$|COACH\.md$|CONTEXT\.md$|FITTER\.md$|TRAINING_STATE\.md$)'
+DOC_EXEMPT_PATTERN = protocol_config.exemption_regex(
+    protocol_config.configured('document_exemptions', ('.scratch/', 'docs/', 'CLAUDE.md'))
+)
 TEST_PATTERN = r'(^tests/|(^|/)test_[^/]*\.py$|\.test\.[jt]sx?$)'
 MIN_SAMPLES = 5
+
+
+def _doc_exempt_pattern(repo: Path) -> str:
+    cfg_path = repo / '.protocol.json'
+    try:
+        data = json.loads(cfg_path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return DOC_EXEMPT_PATTERN
+    if isinstance(data, dict):
+        entries = data.get('document_exemptions')
+        if isinstance(entries, list) and entries and all(isinstance(e, str) and e for e in entries):
+            return protocol_config.exemption_regex(entries)
+    return DOC_EXEMPT_PATTERN
 
 
 def git(repo: Path, *args: str) -> str | None:
@@ -204,6 +221,7 @@ def build(repo: Path, legs: Path, red_history: Path, *, days: int = 0, now: date
         elif stage == 'review' and event == 'finished' and 'verdict' in f:
             verdict[ticket] = f['verdict']
     culprits, commits_of = ctx.culprits, ctx.commits_of
+    doc_exempt_pattern = _doc_exempt_pattern(repo)
     groups: dict[tuple[str, str, str], Row] = {}
     for ticket, by_run in runs.items():
         head = header(repo, ticket)
@@ -230,7 +248,7 @@ def build(repo: Path, legs: Path, red_history: Path, *, days: int = 0, now: date
                 if c not in ctx.show_names:
                     ctx.show_names[c] = (git(repo, 'show', '--name-only', '--format=', c) or '').split()
                 names.update(ctx.show_names[c])
-            code = [n for n in names if not re.match(DOC_EXEMPT_PATTERN, n)]
+            code = [n for n in names if not re.match(doc_exempt_pattern, n)]
             oos = [n for n in code if not any(touches.overlaps(n, d) for d in decl)]
             row.out_of_scope_code += any(not re.search(TEST_PATTERN, n) for n in oos)
             row.out_of_scope_tests += any(re.search(TEST_PATTERN, n) for n in oos)

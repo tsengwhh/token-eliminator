@@ -127,7 +127,7 @@ git -C "$REPO" merge --ff-only <branch>
 
 ```bash
 git -C "$REPO" diff --name-only "$BASE...$MASTER" \
-  | grep -vE '^(\.scratch/|docs/|CLAUDE\.md$|COACH\.md$|CONTEXT\.md$|FITTER\.md$|TRAINING_STATE\.md$)'
+  | grep -vE '^(\.scratch/|docs/|CLAUDE\.md$)'
 ```
 
 **輸出為空 → 那次驗證仍然有效。** 非空 → 照常重跑。
