@@ -13,7 +13,6 @@ fi
 if [ ! -f .protocol.json ]; then
 case "$PAYLOAD" in
     *kill*) ;;
-    *app.db*) ;;
     *) exit 0 ;;
 esac
 fi

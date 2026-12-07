@@ -47,7 +47,7 @@ SEPARATORS = frozenset(
 KILL_WORDS = frozenset({'kill'})
 FLAGS_WITH_VALUES = frozenset({'-s', '-n', '-q', '--signal'})
 
-PROTECTED_NAMES = configured('protected_paths', ('app.db',))
+PROTECTED_NAMES = configured('protected_paths', ())
 
 DB_COPY_LIKE = frozenset({'cp', 'install', 'rsync', 'ln'})
 DB_DESTROY_LIKE = frozenset({'rm', 'shred', 'truncate', 'unlink', 'tee', 'mv'})
@@ -394,7 +394,7 @@ _PATTERN_KILL_REASON = (
 
 
 def _is_protected_db(token: str) -> bool:
-    """Does this operand name `app.db`, however it is spelled?"""
+    """Does this operand name a configured `protected_paths` entry, however it is spelled?"""
     if _is_dynamic(token):
         return False
     return token.strip('\'"').rpartition('/')[2] in PROTECTED_NAMES
@@ -514,7 +514,7 @@ def _readings(command: str) -> list[str]:
 
 
 def db_write(command: str) -> str | None:
-    """The write form any reading of this command uses against `app.db`, or None."""
+    """The write form any reading of this command uses against `protected_paths`, or None."""
     for reading in _readings(command):
         hit = _db_write_reading(reading)
         if hit is not None:
@@ -554,8 +554,9 @@ def _db_write_reading(command: str) -> str | None:
                 if found and _is_protected_db(found.group('target')):
                     return f'dd 的 of= 是 {found.group("target")}'
         elif base == 'sqlite3':
-            if any(_is_protected_db(a) for a in args) and _sqlite3_writes(args):
-                return 'sqlite3 對 app.db 執行了非唯讀語句'
+            target = next((a for a in args if _is_protected_db(a)), None)
+            if target is not None and _sqlite3_writes(args):
+                return f'sqlite3 對 {target} 執行了非唯讀語句'
         elif base == 'find':
             flag = _find_destroys(args)
             if flag and any(_is_protected_db(a) for a in args):
@@ -581,17 +582,14 @@ def _db_write_reading(command: str) -> str | None:
 
 
 _DB_WRITE_REASON = configured('protected_paths_reason', (
-    '這個指令會寫入 app.db，已擋下（.protocol/tools/hooks/kill_guard.py）：{form}\n\n'
-    'app.db 是正式開發資料庫，CLAUDE.md 的 Production DB Hard Guard 禁止在除錯、'
-    '手動驗證、臨時腳本裡對它做任何寫入或 schema 操作。\n'
-    '要動資料就複製一份：`cp app.db /tmp/app_debug_copy.db`（這個方向沒有被擋），'
-    '或用 pytest 的資料庫。唯讀查詢用 `sqlite3.connect("file:<絕對路徑>?mode=ro", uri=True)`。\n'
-    '這裡沒有 override 旗標，這是刻意的——真的需要就請使用者在自己的終端機做。'
+    '這個指令會寫入受保護路徑，已擋下（.protocol/tools/hooks/kill_guard.py）：{form}\n\n'
+    '此路徑在 .protocol.json 的 protected_paths 清單中，禁止在除錯、手動驗證或臨時腳本裡直接寫入或刪除。\n'
+    '若需測試，請先複製到臨時位置操作；真的需要修改時，請由使用者在自己的終端機執行。'
 ))
 _CONFIGURATION_ERROR = configuration_error()
 _CONFIGURATION_WARNING = (
     'protocol 設定檔只覆寫了 protected_paths；'
-    '請同時覆寫 protected_paths_reason，否則拒絕理由仍描述別的 repo。'
+    '請同時覆寫 protected_paths_reason，以提供符合本 repo 的拒絕理由。'
     if has_override('protected_paths') and not has_override('protected_paths_reason')
     else None
 )

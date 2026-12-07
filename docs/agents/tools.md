@@ -134,7 +134,7 @@
 | 想做的事 | 工具 |
 |---|---|
 | 依角色政策選派；close／triage 委派裁決選派器，`--launch` 重讀入場政策，`--manual` 僅供當次人工例外（見 [dispatch](skills/dispatch/SKILL.md)） | `agent_pick.py [--stage implement\|review\|close\|triage] [--exclude <agent>] [--launch] [--preferred <agent>] [--manual] [--json]` |
-| 依設定的順序和剩餘額度挑出裁決端，並列出每個被排除的理由 | `decider_select.py` |
+| 依設定的權重和剩餘額度挑出裁決端，並列出每個被排除的理由 | `decider_select.py` |
 | 無互動裁決端時自動關掉 D0 交回（`close_reproduced.py`）；關不掉、trunk 紅（`red-`）、累積 flake（`flake-`）、`needs-info` 重查或定期健康檢核（`audit-`）時起裁決 turn | `decider_loop.py --once`／`--watch [--interval N] [--for SECONDS]` |
 | Telegram 訊息的唯一消費者：在固定的 `.worktrees/remote-chat` 跑 turn，改動經 `land.sh` 落地；不看裁決租約（`issues/485`） | `remote_chat.py --once`／`--watch [--interval N] [--for SECONDS]` |
 | 一次性的遠端對話 turn（角色 `remote`、固定 claude、不給 Agent），先讀 [remote 角色契約](roles/remote.md)，再依其引用的 skill 判斷意圖與確認寫入 | `remote_chat_turn.sh <tree> <event-file> <session-id> new|resume` |
