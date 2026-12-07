@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 #: usage: ./.protocol/tools/decider_select.py
 #: role: cli, lib
-"""Choose a decider by configured weights or candidate order, requiring known quota."""
+"""Choose a decider by configured weights, requiring known quota."""
 from __future__ import annotations
 
 # Tool import bootstrap: independent of cwd and migration depth.
@@ -103,22 +103,18 @@ def choose(*, preferred: str | None = None) -> tuple[str | None, list[str]]:
     if preferred is not None:
         if preferred not in allowed:
             return None, [f'{preferred}：不在 decider 正權重池（來源：{policy.source}），等待']
-        allowed = (preferred,)
+        min_quota = protocol_config.configured('agent_min_quota_percent', protocol_config.DEFAULT_MIN_QUOTA_PERCENT)
+        reasons = []
+        quotas = {preferred: _quota(preferred, reasons)}
+        selected, excluded = select(quotas, (preferred,), min_quota)
+        return selected, reasons + excluded
     min_quota = protocol_config.configured('agent_min_quota_percent', protocol_config.DEFAULT_MIN_QUOTA_PERCENT)
     reasons = []
-    if policy.mode == 'weighted' and preferred is None:
-        from agent_pick import pick
-        weights = {agent: policy.weights[agent] for agent in allowed}
-        quotas = {agent: _quota(agent, reasons) for agent in allowed}
-        selected, excluded = pick(_history(), quotas, weights, min_quota=min_quota, unknown_allowed=False)
-        return selected, reasons + excluded
-    for agent in allowed:
-        quotas = {agent: _quota(agent, reasons)}
-        selected, excluded = select(quotas, (agent,), min_quota)
-        reasons.extend(excluded)
-        if selected is not None:
-            return selected, reasons
-    return None, reasons
+    from agent_pick import pick
+    weights = {agent: policy.weights[agent] for agent in allowed}
+    quotas = {agent: _quota(agent, reasons) for agent in allowed}
+    selected, excluded = pick(_history(), quotas, weights, min_quota=min_quota, unknown_allowed=False)
+    return selected, reasons + excluded
 
 
 def main() -> int:

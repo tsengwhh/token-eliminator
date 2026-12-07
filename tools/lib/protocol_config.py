@@ -98,7 +98,7 @@ def _valid_agent_weights(value: Any) -> bool:
 ROLE_WEIGHT_KEYS = ('implement_agent_weights', 'push_agent_weights',
                     'review_agent_weights', 'decider_agent_weights')
 DEFAULT_IMPLEMENT_WEIGHTS = {'codex': 8, 'claude': 2}
-DEFAULT_DECIDER_AGENTS = ('codex', 'claude')
+DEFAULT_DECIDER_WEIGHTS = {'codex': 8, 'claude': 2}
 ROLE_AGENTS = ('codex', 'claude', 'agy')
 
 
@@ -164,14 +164,10 @@ def resolve_role_policies() -> dict[str, RolePolicy]:
                             implement.wait_reason.replace('implement:', 'review:', 1) if implement.wait_reason else None)
     else:
         review = _weighted_policy('review', review_key, document[review_key])
-    if decider_key not in document or document[decider_key] == {}:
-        order = document.get('decider_agents', list(DEFAULT_DECIDER_AGENTS))
-        if not isinstance(order, list) or not order or any(
-                not isinstance(agent, str) or agent not in ROLE_AGENTS for agent in order):
-            decider = _policy_error('decider', 'decider_agents', f'候選順序非法：{order!r}')
-        else:
-            decider = RolePolicy('decider', 'decider_agents' if 'decider_agents' in document else 'default',
-                                 'ordered', {}, tuple(dict.fromkeys(order)))
+    if 'decider_agents' in document:
+        decider = _policy_error('decider', 'decider_agents', '已退場，請改用 decider_agent_weights')
+    elif decider_key not in document:
+        decider = _weighted_policy('decider', 'default', DEFAULT_DECIDER_WEIGHTS)
     else:
         decider = _weighted_policy('decider', decider_key, document[decider_key])
     return {'implement': implement, 'review': review, 'decider': decider}

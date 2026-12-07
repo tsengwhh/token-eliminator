@@ -41,8 +41,7 @@
 | `review_agent_weights` | `agent_pick.py` | `review` 階段專用權重（非負整數）；缺省或空物件 `{}` 沿用有效 implement 政策，非空物件不回退 implement 池 | `{}` |
 | `review_cross_agent` | `agent_pick.py` | 布林值。`review` 選派時是否軟排除實作端 agent（其他家皆不可用時仍會退回實作端，不因此卡票） | `true` |
 | `audit_interval_days` | `decider_loop.py` | 定期協定健康檢核間隔（整數天數）；`<= 0` 停用，trunk 綠且收件匣空時排一般車道回合，報告存於 `.scratch/session-workflow/audits/` | `7` |
-| `decider_agent_weights` | `decider_select.py` | 裁決端 agent 權重，格式與驗證同 `implement_agent_weights`；依最近 20 次 decider-turn 的赤字 × 剩餘額度選派，額度未知者排除；未設定或空物件沿用 `decider_agents` 順序 | `{}` |
-| `decider_agents` | `decider_select.py` | 裁決端的候選順序（支援 codex、claude、agy）。查不到額度的會被排除；找到第一個符合條件的就不再往下查 | `["codex", "claude"]` |
+| `decider_agent_weights` | `decider_select.py` | 裁決端 agent 權重，格式與驗證同 `implement_agent_weights`；依最近 20 次 decider-turn 的赤字 × 剩餘額度選派，額度未知者排除；空物件 `{}` 與其他非法值一律拒派，全 0 為合法停用 | `{"codex": 8, "claude": 2}` |
 | `agent_min_quota_percent` | `decider_select.py`、`agent_pick.py`、`push_driver.py` | 裁決、實作與審核共用的 5h 與週額度剩餘百分比下限；新鍵存在時優先（含 `0`），`null` 使用預設值 | `1` |
 | `decider_min_quota_percent` | `protocol_config.py` | 舊名相容別名；僅在 `agent_min_quota_percent` 不存在時使用 | `1` |
 | `protected_paths` | `kill_guard.py` | 在 Bash 層絕對不能被寫入或移除的檔名。**比對的是 basename，不是路徑**：`["saves"]` 擋得住 `rm -rf saves`，**卻擋不住 `rm -f saves/world.dat`**。想保護某個目錄底下的個別檔案，這個鍵做不到 | `["app.db"]` |
@@ -68,7 +67,7 @@
 
 ## 啟動前確認角色候選與權重
 
-三組角色權重由 `protocol_config.resolve_role_policies()` 從同一份設定快照解析。缺省實作使用 Codex8/Claude2（可能用到 Claude）；review 缺省／空物件沿用實作；decider 缺省／空物件使用 `decider_agents` 順序，順序候選不等於權重分配。實作新舊鍵的空物件屬非法值，不能冒充缺省。
+三組角色權重由 `protocol_config.resolve_role_policies()` 從同一份設定快照解析，三角色皆走權重制。缺省實作與 decider 均使用 Codex8/Claude2（可能用到 Claude）；review 缺省／空物件沿用實作；實作新舊鍵與 decider 的空物件 `{}` 均屬非法值，不能冒充缺省。已退場的 `decider_agents` 鍵不可留存，出現即拒絕裁決端派工。
 
 `{"codex":0,"claude":0,"agy":8}` 保留三欄且只允許該角色自動選 AGY，AGY 不可用就等待。三欄全 0 是合法的「角色已停用自動派工」，將所需欄位改回正整數即可恢復。負數、浮點數、布林值、未知 agent、非物件與 null 均拒絕該角色；不會偷偷退回預設。review 沿用非法實作政策時也拒絕，獨立合法角色不受影響。整份 JSON 損壞或不可讀則所有角色政策拒絕派工；修好後下次解析自動恢復。其他一般設定維持既有相容讀法。
 
