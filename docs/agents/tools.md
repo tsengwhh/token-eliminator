@@ -166,7 +166,7 @@ SESSION_ROLE=implementer claude
 |---|---|---|
 | `CLAUDE_PUSH_CLAUDE_WALL_CLOCK_TIMEOUT_SECONDS` | `1800` | Claude 棒的牆鐘上限（秒）；未設時讀 `.protocol.json` 的 `agent_wall_clock_seconds` |
 | `CLAUDE_PUSH_CODEX_WALL_CLOCK_TIMEOUT_SECONDS` | `1800` | Codex 棒的牆鐘上限（秒）；停滯偵測與 Claude 共用同一個 watcher；未設時讀 `.protocol.json` 的 `agent_wall_clock_seconds` |
-| `CLAUDE_PUSH_WALL_CLOCK_TIMEOUT_SECONDS` | `900` | agy 棒的牆鐘上限（秒）；agy 沒有停滯偵測；未設時讀 `.protocol.json` 的 `agent_wall_clock_seconds` |
+| `CLAUDE_PUSH_WALL_CLOCK_TIMEOUT_SECONDS` | `1800` | agy 棒的牆鐘上限（秒）；停滯偵測看 `--log-file` 的 agy log；未設時讀 `.protocol.json` 的 `agent_wall_clock_seconds` |
 | `CLAUDE_PUSH_STALL_POLL_SECONDS` | `60` | Claude 進度監看的輪詢間隔（秒） |
 | `CLAUDE_PUSH_STALL_SECONDS` | `660` | Claude transcript（Codex 則是 `--json` 輸出檔）mtime 未更新多久後終止（秒）；檔案尚未出現時從啟動起算 |
 | `CLAUDE_PUSH_NO_COMMIT_SECONDS` | `1200` | Claude 沒 commit 的通知門檻（秒）；基準取本棒啟動與 branch 上最新未併入 master 的 commit 的 committer 時間中較晚者 |

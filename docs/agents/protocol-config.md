@@ -37,7 +37,7 @@
 | `codex_implement_effort` | `push_one.sh` | codex 實作棒的 reasoning effort；接受字串或按票頭 `Level:` 分派的物件（格式同 `claude_implement_model`）。優先順序：`--effort` → 此鍵 → 不帶（交給 codex 設定）；值與 `--effort` 走同一條 `codex_catalog.py` 檢查，只影響 `implement`。非法值或讀取失敗會拒絕派工 | 留空／未設不帶 effort |
 | `claude_review_model` | `push_one.sh` | Claude 審核棒（只有 `review` 階段）的預設模型覆寫；接受字串或按票頭 `Level:` 分派的物件（格式同 `claude_implement_model`）。優先順序：`--model` → 此鍵 → 預設 `opus`；票頭 `Model:` 不影響審核棒（`issues/236`），不影響 `close`／`triage` 或其他 agent。非法值、物件內非字串值或讀取失敗會拒絕派工 | 留空／未設走原預設 `opus` |
 | `claude_effort` | `push_one.sh` | Claude 實作與審核棒（`implement`／`review`）依有效模型族決定的 `--effort` 覆寫；物件，鍵為模型族 `opus`／`sonnet`／`haiku`，值為 `low`／`medium`／`high`／`xhigh`／`max`。優先順序：`--effort` → 此鍵 → 內建預設；判不出的模型族（如 `fable`）不帶 `--effort`。非法值拒絕派工 | `{"opus": "medium", "sonnet": "low", "haiku": "low"}` |
-| `agent_wall_clock_seconds` | `push_one.sh` | 各 agent 棒的牆鐘上限（秒）；物件，鍵只能是 `claude`／`codex`／`agy`，值為正整數。優先順序：該 agent 的環境變數（見 tools.md）→ 此鍵 → 內建預設；非法值（未知鍵、非正整數、非物件）拒絕派工，即使非法的是別的 agent | `{"claude": 1800, "codex": 1800, "agy": 900}` |
+| `agent_wall_clock_seconds` | `push_one.sh` | 各 agent 棒的牆鐘上限（秒）；物件，鍵只能是 `claude`／`codex`／`agy`，值為正整數。優先順序：該 agent 的環境變數（見 tools.md）→ 此鍵 → 內建預設；非法值（未知鍵、非正整數、非物件）拒絕派工，即使非法的是別的 agent | `{"claude": 1800, "codex": 1800, "agy": 1800}` |
 | `host_health_guard_enabled` | `push_driver.py`、`host_health.py` | 主機健康守門總開關（`issues/776`）：高負載暫緩與連續撞牆鐘熔斷；`false` 時兩者都不擋 | `true` |
 | `host_load_pause_ratio` | `host_health.py` | `load1m / nproc` 達此值即暫緩派工；須 `> 0`，與 `host_load_resume_ratio` 配對非法時整對退回預設 | `0.85` |
 | `host_load_resume_ratio` | `host_health.py` | 暫緩中 `load1m / nproc` 降到此值以下才恢復（遲滯）；須 `>= 0` 且 `< host_load_pause_ratio` | `0.60` |

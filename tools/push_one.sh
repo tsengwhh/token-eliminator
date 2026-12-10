@@ -267,13 +267,16 @@ if [ "$AGENT" = 'codex' ]; then
     JSON_OUT="$STATE_DIR/$(printf '%s' "$RUN_ID" | tr '/.' '--').jsonl"
     RUNNER_ARGS+=(--output-file "$JSON_OUT")
 fi
+AGY_LOG=''
 if [ "$AGENT" = 'agy' ]; then
-    CLAUDE_BIN=claude CODEX_BIN=codex "$PY" -S "$PROTOCOL_CORE_ROOT/tools/lib/agent_runner.py" \
-        "${RUNNER_ARGS[@]}" < /dev/null 9<&- > "$RUNNER_OUT"
-    RC=$?
-else
+    AGY_LOG="$STATE_DIR/$(printf '%s' "$RUN_ID" | tr '/.' '--').agy.log"
+    RUNNER_ARGS+=(--log-file "$AGY_LOG")
+fi
+{
     if [ "$AGENT" = 'codex' ]; then
         WATCH_ACTIVITY="$JSON_OUT"
+    elif [ "$AGENT" = 'agy' ]; then
+        WATCH_ACTIVITY="$AGY_LOG"
     else
         WATCH_ACTIVITY=''
     fi
@@ -290,13 +293,13 @@ else
         kill "$WATCHER_PID" 2>/dev/null || true
     fi
     wait "$WATCHER_PID" 2>/dev/null || true
-fi
+}
 
 WALL=$(( $(date +%s) - STARTED ))
 TERMINAL_REASON=''
 [ "$RC" -eq 124 ] && TERMINAL_REASON='wall_clock'
-[ "$AGENT" != 'agy' ] && [ -e "$RUN_MARKER.stalled" ] && TERMINAL_REASON='stalled'
-[ "$AGENT" != 'agy' ] && [ -e "$RUN_MARKER.letgo_grace" ] && TERMINAL_REASON='letgo_grace'
+[ -e "$RUN_MARKER.stalled" ] && TERMINAL_REASON='stalled'
+[ -e "$RUN_MARKER.letgo_grace" ] && TERMINAL_REASON='letgo_grace'
 
 POSTFLIGHT_ENV_FILE="$(mktemp)"
 "$PY" -S "$PROTOCOL_CORE_ROOT/tools/lib/push_one_ops.py" postflight \
@@ -320,7 +323,7 @@ POSTFLIGHT_ENV_FILE="$(mktemp)"
     --parent-pid "$$" \
     --self-script "$0" \
     --out-env "$POSTFLIGHT_ENV_FILE"
-rm -f "$PROMPT_FILE" ${JSON_OUT:+"$JSON_OUT"} "$RUNNER_OUT"
+rm -f "$PROMPT_FILE" ${JSON_OUT:+"$JSON_OUT"} ${AGY_LOG:+"$AGY_LOG"} "$RUNNER_OUT"
 # shellcheck disable=SC1090
 source "$POSTFLIGHT_ENV_FILE"
 rm -f "$POSTFLIGHT_ENV_FILE"

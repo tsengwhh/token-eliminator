@@ -61,6 +61,7 @@ class RunRequest(NamedTuple):
     output_file: Path | str | None = None
     probe: bool = True
     soft_hooks_write: bool = False
+    log_file: Path | str | None = None
 
 
 class RunResult(NamedTuple):
@@ -322,6 +323,8 @@ class AgyAdapter:
             cmd.extend(['--model', req.model])
         if req.effort:
             cmd.extend(['--effort', req.effort])
+        if req.log_file:
+            cmd.extend(['--log-file', str(req.log_file)])
         cmd.append(f'-p={req.prompt}')
         return cmd
 
@@ -704,6 +707,7 @@ def _build_parser() -> argparse.ArgumentParser:
     run_cmd.add_argument('--settings')
     run_cmd.add_argument('--output-format')
     run_cmd.add_argument('--output-file')
+    run_cmd.add_argument('--log-file')
     run_cmd.add_argument('--no-probe', action='store_true')
     run_cmd.add_argument('--soft-hooks-write', action='store_true')
     run_cmd.add_argument('--dry-run', action='store_true')
@@ -739,6 +743,7 @@ def main(argv: list[str] | None = None) -> int:
         output_file=args.output_file,
         probe=not args.no_probe,
         soft_hooks_write=args.soft_hooks_write,
+        log_file=args.log_file,
     )
     if args.dry_run:
         try:

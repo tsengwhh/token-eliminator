@@ -383,7 +383,7 @@ flock    票×階段去重、票號配發、整合佇列與驗證鎖的原子性
 ```
 Claude 的一棒    有金額上限（--max-budget-usd，預設 6.00），記錄精確美元成本與 token
 Codex 的一棒     沒有單棒美元上限，界線是牆鐘（timeout 預設 1800 秒）與 5h／週額度（codex_quota.py）
-Agy 的一棒       界線是牆鐘（timeout 預設 900 秒），由 agent_runner.py 統一量測牆鐘與用量，依設定模型派工
+Agy 的一棒       界線是牆鐘（timeout 預設 1800 秒；停滯偵測看 --log-file），由 agent_runner.py 統一量測牆鐘與用量，依設定模型派工
 ```
 
 **跨 CLI 唯一可直接橫向比較的是牆鐘（wall seconds）**；不同 CLI 的金額與 token 口徑不混加。

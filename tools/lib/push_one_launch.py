@@ -132,7 +132,7 @@ def launch_environment(*, env: Mapping[str, str], repo: str, ticket: str,
     return values
 
 
-WALL_DEFAULTS = {'claude': '1800', 'codex': '1800', 'agy': '900'}
+WALL_DEFAULTS = {'claude': '1800', 'codex': '1800', 'agy': '1800'}
 
 
 def wall_config() -> object:
