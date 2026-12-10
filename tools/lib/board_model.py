@@ -1488,6 +1488,48 @@ def _active_worktree_names(flying, decider_facts, trunk_facts, repo: Path,
     return names
 
 
+def host_health_facts(repo: Path) -> dict:
+    """`issues/777`: push_driver host-health guard state for the board; never raises."""
+    try:
+        import host_health
+        state = host_health.load_state(repo)
+        reason = host_health.current_block(repo)
+        data = host_health.state_summary_dict(state)
+    except Exception:
+        return {'load_paused': False, 'breaker_tripped': False, 'reason': '', 'since': None,
+                'loadavg': [0.0, 0.0, 0.0], 'nproc': 1, 'wall_clock_streak': 0,
+                'top_processes': [], 'reset_hint': ''}
+    since = state.breaker_tripped_at if reason == host_health.REASON_BREAKER else (
+        state.unexplained_since if reason == host_health.REASON_LOAD else None)
+    hint = host_health.RESET_HINT if reason == host_health.REASON_BREAKER else ''
+    return {**data, 'reason': reason, 'since': since, 'reset_hint': hint}
+
+
+def _host_health_blocking(snap: dict) -> dict:
+    health = snap.get('host_health') or {}
+    return health if health.get('reason') and (health.get('breaker_tripped') or health.get('load_paused')) else {}
+
+
+def host_health_label(snap: dict) -> str:
+    health = _host_health_blocking(snap)
+    return f"（停派：{health['reason']}）" if health else ''
+
+
+def host_health_lines(snap: dict, table) -> list[str]:
+    """`issues/777`: board block shown only while the guard blocks dispatch."""
+    health = _host_health_blocking(snap)
+    if not health:
+        return []
+    load = health.get('loadavg') or [0.0]
+    head = f"{health['reason']}：loadavg {load[0]:.2f}/{health.get('nproc', 1)} 核"
+    if health.get('since'):
+        head += f"，自 {time.strftime('%H:%M', time.localtime(health['since']))}"
+    rows = [[str(p['pid']), f"{p['cpu_percent']:.1f}", p['command']]
+            for p in health.get('top_processes') or []]
+    out = ['', '主機健康守衛', head, *table(['PID', '%CPU', 'comm'], rows)]
+    return out + ([health['reset_hint']] if health.get('reset_hint') else [])
+
+
 def snapshot(*, repo: Path = REPO, now: float, runtime: Path | None = None,
              state: Path | None = None, tickets: list | None = None,
              runs: list[PushRun] | None | str = 'scan', unmerged: list | None = None,
@@ -1543,6 +1585,7 @@ def snapshot(*, repo: Path = REPO, now: float, runtime: Path | None = None,
         'decider_loop': decider_facts,
         'paused_until': paused,
         'paused_agents': paused_agents,
+        'host_health': host_health_facts(repo),
         'runs_known': plan.runs_known,
         'in_flight': in_flight,
         'cap': cap_value,

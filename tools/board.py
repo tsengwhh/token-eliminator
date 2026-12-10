@@ -736,7 +736,7 @@ def _summary_parts(snap: dict) -> list[tuple[str, str]]:
         loop_text = f'裁決：處理中 {deciding}'
     else:
         loop_text = '裁決：閒置'
-    return [('trunk', head), ('在跑', running), ('可派', can),
+    return [('trunk', head), ('在跑', running), ('可派', can + board_model.host_health_label(snap)),
             ('等使用者', f"等使用者 {len(snap['waiting_on_user'])}"),
             ('裁決', loop_text),
             ('未併回', f"未併回 {snap['unmerged_branches']}")]
@@ -811,7 +811,7 @@ def render_pretty(snap: dict) -> list[str]:
         [[(trunk['verified'] or '—')[:12], (trunk['master'] or '—')[:12],
           '—' if trunk['behind'] is None else str(trunk['behind']),
           (trunk['culprit'] or '—')[:12]]])]
-    out += decider_loop_lines(snap['decider_loop'])
+    out += decider_loop_lines(snap['decider_loop']) + board_model.host_health_lines(snap, _table)
     return out
 
 

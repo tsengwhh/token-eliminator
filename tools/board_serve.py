@@ -1022,6 +1022,14 @@ function render(snap) {
   pills.appendChild(el('span', 'pill', '在跑 ' + snap.in_flight.length + '/' + snap.cap));
   const maybe = snap.dispatchable.uncertain.length;
   pills.appendChild(el('span', 'pill', '可派 ' + snap.dispatchable.ok.length + (maybe ? '（' + maybe + ' 缺 Touches 不派）' : '') + Object.entries(snap.paused_agents || {}).map(([a, t]) => '（' + (a === '*' ? '全部' : a) + ' 停派到 ' + new Date(t * 1000).toTimeString().slice(0, 5) + '：用量上限）').join('')));
+  const health = snap.host_health || {};
+  if (health.reason && (health.breaker_tripped || health.load_paused)) {
+    const top = (health.top_processes || []).map(p => p.pid + ' ' + Number(p.cpu_percent).toFixed(1) + '% ' + p.command).join('；');
+    pills.appendChild(el('span', 'pill ' + (health.breaker_tripped ? 'red' : 'amber'),
+      '停派：' + health.reason + (health.since ? '（自 ' + new Date(health.since * 1000).toTimeString().slice(0, 5) + '）' : '')
+      + ' · loadavg ' + Number((health.loadavg || [0])[0]).toFixed(2) + '/' + (health.nproc || 1)
+      + (top ? ' · top CPU：' + top : '') + (health.reset_hint ? ' · ' + health.reset_hint : '')));
+  }
   if (snap.waiting_on_user.length) pills.appendChild(el('span', 'pill amber', '等使用者 ' + snap.waiting_on_user.length));
   if (snap.dirty_trees > 0) pills.appendChild(el('span', 'pill amber', '未提交改動 ' + snap.dirty_trees));
   if (snap.unmerged_branches > 0) pills.appendChild(el('span', 'pill amber', '未併回 ' + snap.unmerged_branches));
