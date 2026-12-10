@@ -209,7 +209,7 @@ LAUNCH_ENV="$(mktemp)"
 "$PY" -S - "$PROTOCOL_CORE_ROOT" "$REPO" "$TICKET" "$STAGE" "$RUN_ID" "$SLUG" "$BASE" "$STATE_DIR" "$PYTEST_PAR" "$HAS_XDIST" "$AGENT" "$RUNNER_MODEL" "$EFFECTIVE_EFFORT" "${CLAUDE_SESSION_ID:-}" "$BUDGET" "$WALL_CLOCK_TIMEOUT_SECONDS" > "$LAUNCH_ENV" <<'LAUNCH'
 import os, shlex, sys
 sys.path.insert(0, sys.argv[1] + '/tools/lib')
-from push_one_launch import launch_environment, runner_args, wall_seconds, wall_config
+from push_one_launch import launch_environment, runner_args, wall_seconds, wall_config, stall_seconds, stall_config
 _, core, repo, ticket, stage, run_id, slug, base, state_dir, pytest_par, has_xdist, agent, model, effort, session, budget, fallback = sys.argv
 values = launch_environment(env=os.environ, repo=repo, ticket=ticket, stage=stage,
                             run_id=run_id, slug=slug, base=base, state_dir=state_dir,
@@ -218,10 +218,12 @@ for key, value in values.items():
     print('export ' + key + '=' + shlex.quote(value))
 try:
     wall = wall_seconds(agent, fallback, os.environ, wall_config())
+    stall = stall_seconds(agent, os.environ, stall_config())
 except ValueError as exc:
     print(str(exc), file=sys.stderr)
     sys.exit(2)
 print('AGENT_WALL_CLOCK_SECONDS=' + shlex.quote(wall))
+print('export CLAUDE_PUSH_STALL_SECONDS=' + shlex.quote(stall))
 args = runner_args(repo=repo, agent=agent, model=model, effort=effort, wall=wall,
                    session=session, budget=budget,
                    tools=os.environ.get('CLAUDE_PUSH_TOOLS') or 'Bash,Read,Edit,Write,Grep,Glob')
@@ -230,14 +232,14 @@ LAUNCH
 LAUNCH_RC=$?
 if [ "$LAUNCH_RC" -ne 0 ]; then
     rm -f "$LAUNCH_ENV"
-    die "[push] 啟動參數組裝失敗（agent_wall_clock_seconds 等設定非法），拒絕派工"
+    die "[push] 啟動參數組裝失敗（agent_wall_clock_seconds／agent_stall_seconds 等設定非法），拒絕派工"
 fi
 source "$LAUNCH_ENV"
 rm -f "$LAUNCH_ENV"
 
 if [ "$DRY_RUN" = 1 ]; then
-    printf '票：%s\n階段：%s\nagent：%s\n界線：%s 秒（wall clock）\n預算：%s\nbase：%s\n鎖：%s\n' \
-        "$TICKET" "$STAGE" "$AGENT" "$AGENT_WALL_CLOCK_SECONDS" "$BUDGET" "$BASE" "$LOCK"
+    printf '票：%s\n階段：%s\nagent：%s\n界線：%s 秒（wall clock）\n停滯門檻：%s 秒\n預算：%s\nbase：%s\n鎖：%s\n' \
+        "$TICKET" "$STAGE" "$AGENT" "$AGENT_WALL_CLOCK_SECONDS" "$CLAUDE_PUSH_STALL_SECONDS" "$BUDGET" "$BASE" "$LOCK"
     printf '選擇理由：%s\n' "$AGENT_REASON"
     printf '模型：%s\n強度：%s\n' "${RUNNER_MODEL:-（預設）}" "${EFFECTIVE_EFFORT:-（預設）}"
     printf 'PYTEST_ADDOPTS：%s\n' "${PYTEST_ADDOPTS:-}"

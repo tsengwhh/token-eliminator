@@ -160,6 +160,29 @@ def wall_seconds(agent: str, fallback: str, env: Mapping[str, str], config: obje
     return str(configured) if configured is not None else WALL_DEFAULTS.get(agent, '900')
 
 
+STALL_DEFAULTS = {'claude': '660', 'codex': '660', 'agy': '660'}
+
+
+def stall_config() -> object:
+    """Raw .protocol.json agent_stall_seconds (None when unset)."""
+    import protocol_config
+    return protocol_config.configured('agent_stall_seconds', None)
+
+
+def stall_seconds(agent: str, env: Mapping[str, str], config: object = None) -> str:
+    """env var -> .protocol.json agent_stall_seconds[agent] -> built-in default."""
+    if config is not None:
+        ok = isinstance(config, dict) and set(config) <= set(STALL_DEFAULTS) and all(
+            type(v) is int and v > 0 for v in config.values())
+        if not ok:
+            raise ValueError(f'agent_stall_seconds invalid: {config!r}')
+    raw = env.get('CLAUDE_PUSH_STALL_SECONDS')
+    if raw:
+        return raw
+    configured = (config or {}).get(agent)
+    return str(configured) if configured is not None else STALL_DEFAULTS.get(agent, '660')
+
+
 
 def main(argv: list[str] | None = None) -> int:
     """Internal shell bridge: observe files once and emit quoted shell values."""
