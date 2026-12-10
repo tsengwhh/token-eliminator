@@ -167,14 +167,14 @@ SESSION_ROLE=implementer claude
 | `CLAUDE_PUSH_CLAUDE_WALL_CLOCK_TIMEOUT_SECONDS` | `1800` | Claude 棒的牆鐘上限（秒）；未設時讀 `.protocol.json` 的 `agent_wall_clock_seconds` |
 | `CLAUDE_PUSH_CODEX_WALL_CLOCK_TIMEOUT_SECONDS` | `1800` | Codex 棒的牆鐘上限（秒）；停滯偵測與 Claude 共用同一個 watcher；未設時讀 `.protocol.json` 的 `agent_wall_clock_seconds` |
 | `CLAUDE_PUSH_WALL_CLOCK_TIMEOUT_SECONDS` | `1800` | agy 棒的牆鐘上限（秒）；停滯偵測看 `--log-file` 的 agy log；未設時讀 `.protocol.json` 的 `agent_wall_clock_seconds` |
-| `CLAUDE_PUSH_STALL_POLL_SECONDS` | `60` | Claude 進度監看的輪詢間隔（秒） |
-| `CLAUDE_PUSH_STALL_SECONDS` | `660` | Claude transcript（Codex 則是 `--json` 輸出檔）mtime 未更新多久後終止（秒）；檔案尚未出現時從啟動起算；也可由 `.protocol.json` 的 `agent_stall_seconds` 各 agent 設定 |
-| `CLAUDE_PUSH_NO_COMMIT_SECONDS` | `1200` | Claude 沒 commit 的通知門檻（秒）；基準取本棒啟動與 branch 上最新未併入 master 的 commit 的 committer 時間中較晚者 |
-| `CLAUDE_PUSH_NOTIFY_BIN` | `.protocol/tools/notify.sh` | 覆寫 Claude 監看通知的執行檔，供測試替換 |
+| `CLAUDE_PUSH_STALL_POLL_SECONDS` | `60` | PUSH 棒進度監看的輪詢間隔（秒） |
+| `CLAUDE_PUSH_STALL_SECONDS` | `660` | Claude transcript／Codex `--json` 輸出檔／agy `--log-file` mtime 未更新多久後終止（秒）；檔案尚未出現時從啟動起算；也可由 `.protocol.json` 的 `agent_stall_seconds` 各 agent 設定 |
+| `CLAUDE_PUSH_NO_COMMIT_SECONDS` | `1200` | PUSH 棒沒 commit 的通知門檻（秒）；基準取本棒啟動與 branch 上最新未併入 master 的 commit 的 committer 時間中較晚者 |
+| `CLAUDE_PUSH_NOTIFY_BIN` | `.protocol/tools/notify.sh` | 覆寫 PUSH 棒監看通知的執行檔，供測試替換 |
 
 自動終止會記錄 `terminal_reason=wall_clock` 或 `stalled`；兩者同時發生時以 `stalled` 為準，看板顯示對應提示。
 在飛的棒有 `.no-commit` 標記時，看板顯示「⚠ N 分鐘沒 commit」；新 commit 會清除標記，之後再次超過門檻可再通知。
-監看程序隨 Claude 棒結束而收掉；牆鐘或停滯終止後沿用既有的 branch 續棒與失敗處理。被停滯或牆鐘收掉時，工作樹的改動（不含 `.scratch/`）由 `push_one_ops.py salvage` 自動提交成 `wip(killed): <reason> <run_id>`，下一棒經 `previous_branch` 接手。
+監看程序隨棒結束而收掉；牆鐘或停滯終止後沿用既有的 branch 續棒與失敗處理。被停滯或牆鐘收掉時，工作樹的改動（不含 `.scratch/`）由 `push_one_ops.py salvage` 自動提交成 `wip(killed): <reason> <run_id>`，下一棒經 `previous_branch` 接手。
 
 本批內部工具（掃描器、版本快取、額度狀態與驗證鎖）位於 `.protocol/tools/internal/`；
 公開 CLI 與 wrapper 仍在 `.protocol/tools/`，已搬的 hook 位於 `.protocol/tools/hooks/`。
