@@ -2,6 +2,7 @@
 [English](README.md) | 繁體中文
 
 **前言**
+
 本來只是因為預算不高，有多個20美元方案的Agent工具想輪流分攤用量，一開始只是土炮 Multi-Agent，後來做著做著變成 Workflow，近期看了一些演算法推薦的影片和文章時，回過神發現自已手上的東西已經有一點點像小型的Factory了。雖然本質上還是 Vibe coding toy。
 
 **以 Git 為狀態機的多 AI Agent 軟體工程協作協定。**

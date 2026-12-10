@@ -2,6 +2,7 @@
 English | [繁體中文](README.zh-TW.md)
 
 **Preface**
+
 It started simply because my budget is tight: I had several Agent tools on $20 plans and wanted to rotate usage across them. At first it was a homegrown Multi-Agent setup, then it gradually turned into a Workflow. Recently, after watching a few algorithm-recommended videos and articles, I looked up and realized what I had was starting to look a little like a small Factory. Still, at its core, it is Vibe coding toy.
 
 **A multi-AI-agent software engineering collaboration protocol that uses Git as its state machine.**
