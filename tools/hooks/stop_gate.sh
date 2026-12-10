@@ -75,6 +75,29 @@ if [ -n "$IN_FLIGHT" ]; then
     PENDING="$(printf '%s' "$FILTERED" | sed '/^$/d')"
 fi
 
+if [ -n "${DECIDER_CLAIMS_DIR:-}" ] && [ -d "$DECIDER_CLAIMS_DIR" ] && [ -n "$PENDING" ]; then
+    FILTERED=""
+    while IFS= read -r row; do
+        [ -n "$row" ] || continue
+        ticket_path="${row%% | *}"
+        ticket_base="${ticket_path##*/}"
+        if [[ "$ticket_base" =~ ^([0-9]+)- ]]; then
+            lock_file="$DECIDER_CLAIMS_DIR/${BASH_REMATCH[1]}.lock"
+            in_own_claims=0
+            if [ -n "${DECIDER_CLAIMS_FILE:-}" ] && [ -f "$DECIDER_CLAIMS_FILE" ] \
+               && grep -qxF "$ticket_path" "$DECIDER_CLAIMS_FILE"; then
+                in_own_claims=1
+            fi
+            if [ "$in_own_claims" = 0 ] && [ -f "$lock_file" ] \
+               && ! flock -n "$lock_file" true 2>/dev/null; then
+                continue
+            fi
+        fi
+        FILTERED="${FILTERED}${row}"$'\n'
+    done <<< "$PENDING"
+    PENDING="$(printf '%s' "$FILTERED" | sed '/^$/d')"
+fi
+
 MISSING=""
 REGISTRY_REPO="$PROTOCOL_REPO_ROOT"
 REGISTRY_OK=1
