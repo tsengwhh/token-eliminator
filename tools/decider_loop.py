@@ -518,6 +518,7 @@ class Scheduler:
                 callback()
             if rc in (4, 6, 7, 8):
                 print(f'落地 {turn.tree.name}：exit {rc}，結果丟棄（分支保留），事件重新判斷', flush=True)
+                decider_delivery.report_lost_tickets(REPO, turn.tree.name, _notify)
                 removed = subprocess.run(['git', 'worktree', 'remove', str(turn.tree)], cwd=REPO, capture_output=True, text=True)
                 if removed.returncode != 0:
                     print(f'worktree remove 被拒絕：{turn.tree} -- {removed.stderr.strip()}', flush=True)

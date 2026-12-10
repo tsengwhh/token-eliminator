@@ -109,3 +109,20 @@ def unchanged(tree):
         if check.returncode != 0 or check.stdout.strip():
             return False
     return True
+
+
+def report_lost_tickets(repo: Path, branch: str, notify) -> list[str]:
+    result = subprocess.run(
+        ['git', '-C', str(repo), 'diff', '--name-only', '--diff-filter=A',
+         f'master...{branch}', '--', '.scratch/*/issues/*.md'],
+        capture_output=True, text=True,
+    )
+    if result.returncode != 0:
+        return []
+    tickets = [line for line in result.stdout.splitlines() if line.strip()]
+    if not tickets:
+        return []
+    message = f'裁決回合 {branch} 落地被丟棄，新開的票沒有落地（分支保留）：{" ".join(tickets)}'
+    print(message, flush=True)
+    notify(message)
+    return tickets
