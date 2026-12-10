@@ -301,6 +301,11 @@ TERMINAL_REASON=''
 [ -e "$RUN_MARKER.stalled" ] && TERMINAL_REASON='stalled'
 [ -e "$RUN_MARKER.letgo_grace" ] && TERMINAL_REASON='letgo_grace'
 
+if [ "$TERMINAL_REASON" = stalled ] || [ "$TERMINAL_REASON" = wall_clock ]; then
+    "$PY" -S "$PROTOCOL_CORE_ROOT/tools/lib/push_one_ops.py" salvage \
+        --repo "$REPO" --branch "$CLAUDE_PUSH_BRANCH" --reason "$TERMINAL_REASON" --run-id "$RUN_ID" >/dev/null || true
+fi
+
 POSTFLIGHT_ENV_FILE="$(mktemp)"
 "$PY" -S "$PROTOCOL_CORE_ROOT/tools/lib/push_one_ops.py" postflight \
     --repo "$REPO" \

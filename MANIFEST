@@ -86,6 +86,7 @@ tools/lib/push_agent_policy.py
 tools/lib/push_launch_policy.sh
 tools/lib/push_one_ops.py
 tools/lib/push_one_postflight.py
+tools/lib/push_one_salvage.py
 tools/lib/push_one_models.py
 tools/lib/push_one_launch.py
 tools/lib/push_one_watch.py

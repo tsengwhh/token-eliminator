@@ -20,6 +20,7 @@ from datetime import datetime
 import legs_tsv
 import repo_scope
 import ticket_header
+from push_one_salvage import salvage_wip
 from push_one_models import decide_level_choice, effort_config_key, model_config_key, decide_models
 
 from push_one_postflight import (parse_runner_output, finished_record, decide_chain_gate,
@@ -741,6 +742,10 @@ def build_parser() -> argparse.ArgumentParser:
     for name in ('--model', '--effort', '--state-dir'):
         pre.add_argument(name, default='')
 
+    salv = sub.add_parser('salvage')
+    for name in ('--repo', '--branch', '--reason', '--run-id'):
+        salv.add_argument(name, required=True)
+
     post = sub.add_parser('postflight')
     for name in ('--repo', '--ticket', '--stage', '--agent', '--run-id', '--state-dir', '--runner-out', '--branch', '--self-script', '--out-env'):
         post.add_argument(name, required=True)
@@ -755,6 +760,9 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.cmd == 'record-premise':
         return record_premise_unchecked(Path(args.repo), args.ticket, args.reason, bool(args.dry_run), args.timestamp)
+    if args.cmd == 'salvage':
+        print(salvage_wip(args.repo, args.branch, args.reason, args.run_id))
+        return 0
     return cmd_preflight(args) if args.cmd == 'preflight' else cmd_postflight(args)
 
 

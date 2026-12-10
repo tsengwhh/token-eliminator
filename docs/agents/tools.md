@@ -174,7 +174,7 @@ SESSION_ROLE=implementer claude
 
 自動終止會記錄 `terminal_reason=wall_clock` 或 `stalled`；兩者同時發生時以 `stalled` 為準，看板顯示對應提示。
 在飛的棒有 `.no-commit` 標記時，看板顯示「⚠ N 分鐘沒 commit」；新 commit 會清除標記，之後再次超過門檻可再通知。
-監看程序隨 Claude 棒結束而收掉；牆鐘或停滯終止後沿用既有的 branch 續棒與失敗處理。
+監看程序隨 Claude 棒結束而收掉；牆鐘或停滯終止後沿用既有的 branch 續棒與失敗處理。被停滯或牆鐘收掉時，工作樹的改動（不含 `.scratch/`）由 `push_one_ops.py salvage` 自動提交成 `wip(killed): <reason> <run_id>`，下一棒經 `previous_branch` 接手。
 
 本批內部工具（掃描器、版本快取、額度狀態與驗證鎖）位於 `.protocol/tools/internal/`；
 公開 CLI 與 wrapper 仍在 `.protocol/tools/`，已搬的 hook 位於 `.protocol/tools/hooks/`。

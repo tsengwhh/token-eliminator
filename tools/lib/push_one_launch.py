@@ -83,6 +83,7 @@ def build_prompt(*, repo: str, ticket: str, stage: str, run_id: str,
     elif stage == 'review':
         stage_note = '交接用 `## Review（…）`，依 skill 的 `Bounces` 與 `needs-close` 入口路由。'
     previous = (f'\n**前一棒在「{previous_branch}」上留了未完成的進度，讀它的 log 然後接著做，不要從頭開始。**'
+                f'\n若它最後一個 commit 的主旨以 `wip(killed):` 開頭，那是前一棒被收掉時自動存下的半成品，可能沒跑過測試、可能是紅的，先檢查再接著做。'
                 if previous_branch else '')
     authority = ('這一棒可以把這張票結案，但不可改產品碼；有只列不裁就路由 needs-triage / decider / close。'
                  if stage == 'close' else '你不可以把這張票結案；只走本階段契約的交接出口。')
