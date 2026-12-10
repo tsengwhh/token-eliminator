@@ -178,14 +178,12 @@ GC 保留最新兩版、有消費者釘選或有行程在用的版本。
 <協定 repo>/tools/publish_release.sh
 ```
 
-其他電腦先用唯讀的 Deploy key 取得發佈 repo 的存取權（不要開寫入權限），再用發佈 repo 的 SSH 網址 clone：
+其他電腦直接 clone 發佈 repo：
 
 ```bash
-git clone <發佈 repo 的 SSH 網址> <路徑>
+git clone <發佈 repo 的網址> <路徑>
 <路徑>/install.sh <repo>
 ```
 
 接著照 §0–§4 完成那台電腦上 repo 的安裝與設定。之後要更新，就在 clone 裡執行 `git pull`，
 再對消費者執行同一條 `install.sh`，掛載會切到新版。版本快取與鎖檔仍放在該機器本地，不進消費者 Git。
-
-協定只在主力機上開發；其他電腦的 clone 只拉不推。

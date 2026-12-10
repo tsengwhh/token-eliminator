@@ -20,7 +20,7 @@ description: 架構圖同步——當架構拓樸（角色分層、背景服務�
      - 發佈與跨機器回報：`.protocol/tools/report_upstream.sh`、`MANIFEST`
 3. **決定更新目標**：
    - 完整內部拓樸、狀態機與角色層級 → 更新該 repo 的架構文件（上游協定 repo 為 `architecture.md`，保留既有 `## ` 標題結構，避免觸發標題數守衛）。
-   - 影響消費者理解系統運作方式、背景服務或發佈閉環 → 同步精簡版圖表至對外 README（上游協定 repo 為 `docs/release/README.md`）。
+   - 影響消費者理解系統運作方式、背景服務或發佈閉環 → 同步精簡版圖表至對外 README（上游協定 repo 同步到 `docs/release/README.md` 與 `docs/release/README.zh-TW.md`，兩個語言都要改）。
 4. **套用 Mermaid 語法與高對比硬規格**：
    - 只使用支援型別：`flowchart TD`/`LR`、`sequenceDiagram`、`stateDiagram-v2`。
    - 含括號、斜線或特殊符號的節點標籤一律用雙引號包住（例：`A["push_one.sh (PUSH 棒)"]`）。
