@@ -27,7 +27,7 @@ description: 派工——派 PUSH 棒（push_one.sh 的 exit 碼、併發與預�
 - `exit 2`：同一票同一階段已經有人在跑，或該階段角色契約不存在／不可讀。依 stderr 區分；缺契約時先修復協定投放或檔案可讀性，再派工，不略過檢查。契約由 core root 解析，`--dry-run` 也會檢查，失敗時不啟動 runner。
 - `exit 11`：driver 派出的首棒 implement，在拿到鎖後重讀 master 上的 `Owner:` 已不是 `push`（票被 `take_ticket.sh` 領走）；不跑 agent、不寫 started record。手派與續棒不檢查。
 - `exit 4`：這一票這一階段撞牆 `max_leg_hits` 次——要放它走，把票的 `Hits:` 改成 `0`，或明說加 `--override-hits`。
-- 一棒 Claude 的預算上限 $6、牆鐘上限 1800 秒；Codex 同樣 1800 秒（agy 900 秒），可由 `.protocol.json` 的 `agent_wall_clock_seconds` 設定。Claude transcript／Codex 輸出 11 分鐘沒長就收掉；20 分鐘沒 commit 只通知、不砍棒，新 commit 會重置通知。撞牆鐘、停滯和撞預算一樣算進停損。小步 commit，被收掉時下一棒才接得上。**排隊等 verify 鎖的時間也算在裡面。**環境變數與看板訊號見 [tools.md](../../tools.md#push-棒的牆鐘與進度監看)。
+- 一棒 Claude 的預算上限 $6、牆鐘上限 1800 秒；Codex 同樣 1800 秒（agy 900 秒），可由 [protocol-config.md](../../protocol-config.md) 的 `agent_wall_clock_seconds` 設定（非法值拒絕派工）。Claude transcript／Codex 輸出 11 分鐘沒長就收掉；20 分鐘沒 commit 只通知、不砍棒，新 commit 會重置通知。撞牆鐘、停滯和撞預算一樣算進停損。小步 commit，被收掉時下一棒才接得上。**排隊等 verify 鎖的時間也算在裡面。**環境變數與看板訊號見 [tools.md](../../tools.md#push-棒的牆鐘與進度監看)。
 - 鏈的續棒不受上限限制。
 - driver（`--watch`／`--dispatch-ready`）救援只有 started、沒有 finished 且無人持鎖、票頭 `Owner: push` 且 `Stage:` 仍等於原棒階段的 candidates，再將 ready 與 unclaimed（needs-review）合併排序派工。救援與合併佇列共用容量與 `touches_mode` 限制；candidate 達 `max_leg_hits` 就路由 decider，否則非同步重跑原階段，branch 存在才用 `CLAUDE_PUSH_PREVIOUS_BRANCH` 交接。即使 branch 已有 hand-off commit，仍由下一棒接續，watch 不另做 integrate。`--run-one` 維持同步。
 - L1 實作棒完成後直送 `needs-close / decider / close`、不派審票棒，關票端重跑 Resolution 的突變；Touches 命中例外清單（`.protocol/tools/lib/review_policy.py`）或 Level 非 L1 的票仍須審票棒，`close_reproduced.py` 會拒絕。

@@ -38,6 +38,11 @@
 | `claude_review_model` | `push_one.sh` | Claude 審核棒（只有 `review` 階段）的預設模型覆寫；接受字串或按票頭 `Level:` 分派的物件（格式同 `claude_implement_model`）。優先順序：`--model` → 此鍵 → 預設 `opus`；票頭 `Model:` 不影響審核棒（`issues/236`），不影響 `close`／`triage` 或其他 agent。非法值、物件內非字串值或讀取失敗會拒絕派工 | 留空／未設走原預設 `opus` |
 | `claude_effort` | `push_one.sh` | Claude 實作與審核棒（`implement`／`review`）依有效模型族決定的 `--effort` 覆寫；物件，鍵為模型族 `opus`／`sonnet`／`haiku`，值為 `low`／`medium`／`high`／`xhigh`／`max`。優先順序：`--effort` → 此鍵 → 內建預設；判不出的模型族（如 `fable`）不帶 `--effort`。非法值拒絕派工 | `{"opus": "medium", "sonnet": "low", "haiku": "low"}` |
 | `agent_wall_clock_seconds` | `push_one.sh` | 各 agent 棒的牆鐘上限（秒）；物件，鍵只能是 `claude`／`codex`／`agy`，值為正整數。優先順序：該 agent 的環境變數（見 tools.md）→ 此鍵 → 內建預設；非法值（未知鍵、非正整數、非物件）拒絕派工，即使非法的是別的 agent | `{"claude": 1800, "codex": 1800, "agy": 900}` |
+| `host_health_guard_enabled` | `push_driver.py`、`host_health.py` | 主機健康守門總開關（`issues/776`）：高負載暫緩與連續撞牆鐘熔斷；`false` 時兩者都不擋 | `true` |
+| `host_load_pause_ratio` | `host_health.py` | `load1m / nproc` 達此值即暫緩派工；須 `> 0`，與 `host_load_resume_ratio` 配對非法時整對退回預設 | `0.85` |
+| `host_load_resume_ratio` | `host_health.py` | 暫緩中 `load1m / nproc` 降到此值以下才恢復（遲滯）；須 `>= 0` 且 `< host_load_pause_ratio` | `0.60` |
+| `host_load_alert_seconds` | `host_health.py` | 暫緩且無已知工作（無在飛棒、`trunk_verify` 沒在跑）持續滿此秒數，發一次不明高負載告警；須 `>= 0` | `120.0` |
+| `wall_clock_breaker_limit` | `host_health.py` | 跨票連續牆鐘超時達此次數即熔斷派工，不自動恢復（`push_driver.py --reset-health-breaker` 或重啟 push_driver 解除）；`<= 0` 關閉 | `2` |
 | `level_modules` | `ticket_level.py` | `Touches:` 路徑如何歸到模組與語言（唯讀等級估算，`issues/682`）：物件，鍵是路徑前綴或 glob，值 `{"module": "名稱", "lang": "語言"}`；沒命中的路徑用預設切法（程式路徑前兩段，依副檔名分語言） | `{}` <!-- default: {} --> |
 | `level_thresholds` | `ticket_level.py` | 唯讀等級估算的門檻覆寫：物件，只寫要改的鍵（`l4_mod`、`l4_lang`、`l4_acceptance`、`l4_mutations`、`l3_mod`、`l3_acceptance`、`l3_mutations`、`l1_files`、`l1_acceptance`、`l1_mutations`）。估算只印警告，不阻擋派工 | `{}`（空物件＝全用 `ticket_level.py` 的 `DEFAULT_THRESHOLDS`）<!-- default: {} --> |
 | `agy_fallback_model` | `agent_pick.py`、`push_driver.py` | agy Gemini 額度不足時 implement 棒使用的第三方池模型；空字串關閉。review、裁決端與票頭指定 Model 的棒不啟用。 | `"claude-sonnet-5-5-medium"` |

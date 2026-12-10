@@ -122,6 +122,7 @@
 | 跑一輪派工：把所有能派的票派出去，直到容量上限 | `push_driver.py --dispatch-ready` |
 | 在背景自動派工：每 60 秒檢查一輪，8 小時後結束 | `push_driver.py --watch [--interval N] [--for SECONDS]` |
 | 檢查有沒有待派的票、派工器有沒有在跑 | `push_driver.py --needs-watcher`（exit 0 = 需要掛） |
+| 解除連續撞牆鐘熔斷（`issues/776`；狀態在 push_driver 鎖旁的 `host_health.json`，`--watch` 冷啟動也會清，源碼熱重載不清） | `push_driver.py --reset-health-breaker` |
 
 **自動派工**（`--dispatch-ready` / `--watch`）的救援、ready/review 合併排序、兩輪選擇與 branch 交接見 [dispatch skill](skills/dispatch/SKILL.md)。
 - `Owner: push`，有宣告 `Touches:`；重疊候選依 [protocol-config.md](protocol-config.md) 的 `touches_mode` 篩選，啟動器限制亦見該處

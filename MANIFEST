@@ -118,6 +118,7 @@ tools/internal/rulebook_drift.py
 tools/seize.sh
 tools/services.sh
 tools/lib/services_ops.py
+tools/lib/host_health.py
 tools/lib/services_registry.py
 tools/lib/source_snapshot.py
 tools/lib/session_role.py

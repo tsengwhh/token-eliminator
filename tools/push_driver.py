@@ -45,6 +45,7 @@ import codex_quota  # noqa: E402
 import decider_select  # noqa: E402
 import protocol_config  # noqa: E402
 import services_registry  # noqa: E402
+import host_health  # noqa: E402
 from quota_state import parse_resets_at  # noqa: E402,F401  (issues/246: one parser, shared)
 
 QUEUE_STALL_SECONDS = protocol_config.configured('queue_stall_seconds', 1800)
@@ -723,6 +724,8 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
     if not plan.runs_known:
         print('push_driver: 在飛的棒讀不到，不派')
         return []
+    if host_health.gate(repo, len(runs or []), lambda msg: _notify(repo, msg)):
+        return []
     if plan.red:
         print('push_driver: trunk 紅——只派 Red: 票')
     skipped: set[str] = set()
@@ -943,6 +946,7 @@ def reap(children: list[tuple[str, subprocess.Popen]],
             if code in {5, 9}:
                 _route_refusal_to_decider(rel, code, repo=repo)
             row = _finished_row(rel, _STARTED_AT.pop(proc.pid, 0.0))
+            host_health.leg_end(repo, rel, code, row, lambda msg: _notify(repo, msg))
             if row and row.get('reason') == 'rate_limit':
                 resets_at = row.get('resets_at', '')
                 until = None
@@ -993,6 +997,8 @@ def _queue_stall_state(repo: Path) -> tuple[int, str]:
         )
     except Exception:
         return waiting_count, '無法派工'
+    if (health := host_health.current_block(repo)):
+        return waiting_count, health
     if not plan.runs_known:
         return waiting_count, '無法派工'
     if plan.red:
@@ -1081,6 +1087,8 @@ def watch(*, interval: int, duration: float, repo: Path = REPO) -> int:
         except OSError:
             print('push_driver: 已經有一個 --watch 在跑')
             return 0
+        if os.environ.pop('CLAUDE_PUSH_DRIVER_REEXEC', None) != '1':
+            host_health.reset(repo)
         children: list[tuple[str, subprocess.Popen]] = []
 
         def on_term(_sig, _frame):
@@ -1172,6 +1180,7 @@ def _reexec(remaining: float) -> None:
         elif not arg.startswith('--for='):
             args.append(arg)
     args.extend(['--for', str(remaining)])
+    os.environ['CLAUDE_PUSH_DRIVER_REEXEC'] = '1'
     os.execv(sys.executable, [sys.executable, str(_mounted_entry() or Path(__file__).resolve()), *args])
 
 
@@ -1194,7 +1203,10 @@ def main() -> int:
                        help='wall seconds to watch (default 28800)')
     parser.add_argument('--interval', type=int, default=60,
                        help='seconds between dispatch rounds (default 60)')
+    parser.add_argument('--reset-health-breaker', action='store_true', help='clear the wall-clock breaker (issues/776)')
     args = parser.parse_args()
+    if args.reset_health_breaker:
+        return host_health.reset(REPO, announce=True)
 
     if args.fast_fail_agent:
         records = read_push_records(board_model.push_state_dir())
