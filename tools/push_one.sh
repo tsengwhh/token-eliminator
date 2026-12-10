@@ -18,7 +18,7 @@ DEFAULT_BUDGET='6.00'
 
 MAX_CHAIN_LEGS=5
 CHAIN_LEG="${CLAUDE_PUSH_CHAIN_LEG:-1}"
-WALL_CLOCK_TIMEOUT_SECONDS="${CLAUDE_PUSH_WALL_CLOCK_TIMEOUT_SECONDS:-900}"
+WALL_CLOCK_TIMEOUT_SECONDS="${CLAUDE_PUSH_WALL_CLOCK_TIMEOUT_SECONDS:-}"
 
 [ $# -ge 2 ] || die "用法：$0 <票檔> <階段> [--agent claude|codex|agy] [--override-agent] [--budget N] [--model M] [--effort E] [--dry-run] [--foreground] [--override-hits] [--override-touches] [--premise-unchecked <理由>]
   階段：implement / review / close"
@@ -209,20 +209,29 @@ LAUNCH_ENV="$(mktemp)"
 "$PY" -S - "$PROTOCOL_CORE_ROOT" "$REPO" "$TICKET" "$STAGE" "$RUN_ID" "$SLUG" "$BASE" "$STATE_DIR" "$PYTEST_PAR" "$HAS_XDIST" "$AGENT" "$RUNNER_MODEL" "$EFFECTIVE_EFFORT" "${CLAUDE_SESSION_ID:-}" "$BUDGET" "$WALL_CLOCK_TIMEOUT_SECONDS" > "$LAUNCH_ENV" <<'LAUNCH'
 import os, shlex, sys
 sys.path.insert(0, sys.argv[1] + '/tools/lib')
-from push_one_launch import launch_environment, runner_args, wall_seconds
+from push_one_launch import launch_environment, runner_args, wall_seconds, wall_config
 _, core, repo, ticket, stage, run_id, slug, base, state_dir, pytest_par, has_xdist, agent, model, effort, session, budget, fallback = sys.argv
 values = launch_environment(env=os.environ, repo=repo, ticket=ticket, stage=stage,
                             run_id=run_id, slug=slug, base=base, state_dir=state_dir,
                             pytest_par=pytest_par, has_xdist=has_xdist == '1')
 for key, value in values.items():
     print('export ' + key + '=' + shlex.quote(value))
-wall = wall_seconds(agent, fallback, os.environ)
+try:
+    wall = wall_seconds(agent, fallback, os.environ, wall_config())
+except ValueError as exc:
+    print(str(exc), file=sys.stderr)
+    sys.exit(2)
 print('AGENT_WALL_CLOCK_SECONDS=' + shlex.quote(wall))
 args = runner_args(repo=repo, agent=agent, model=model, effort=effort, wall=wall,
                    session=session, budget=budget,
                    tools=os.environ.get('CLAUDE_PUSH_TOOLS') or 'Bash,Read,Edit,Write,Grep,Glob')
 print('RUNNER_ARGS=(' + shlex.join(args) + ')')
 LAUNCH
+LAUNCH_RC=$?
+if [ "$LAUNCH_RC" -ne 0 ]; then
+    rm -f "$LAUNCH_ENV"
+    die "[push] 啟動參數組裝失敗（agent_wall_clock_seconds 等設定非法），拒絕派工"
+fi
 source "$LAUNCH_ENV"
 rm -f "$LAUNCH_ENV"
 

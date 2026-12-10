@@ -3,6 +3,15 @@
 """Pure PUSH prompt and runner assembly; filesystem checks stay at the boundary."""
 from __future__ import annotations
 
+# Tool import bootstrap: independent of cwd and migration depth.
+import sys
+from pathlib import Path
+
+_tools_dir = next(p for p in Path(__file__).resolve().parents if p.name == "tools")
+for _tool_slot in (_tools_dir, _tools_dir / "lib", _tools_dir / "internal"):
+    sys.path.insert(0, str(_tool_slot))
+# End tool import bootstrap
+
 from pathlib import Path
 from collections.abc import Mapping
 
@@ -123,10 +132,31 @@ def launch_environment(*, env: Mapping[str, str], repo: str, ticket: str,
     return values
 
 
-def wall_seconds(agent: str, fallback: str, env: Mapping[str, str]) -> str:
+WALL_DEFAULTS = {'claude': '1800', 'codex': '1800', 'agy': '900'}
+
+
+def wall_config() -> object:
+    """Raw .protocol.json agent_wall_clock_seconds (None when unset)."""
+    import protocol_config
+    return protocol_config.configured('agent_wall_clock_seconds', None)
+
+
+def wall_seconds(agent: str, fallback: str, env: Mapping[str, str], config: object = None) -> str:
+    """env var -> .protocol.json agent_wall_clock_seconds[agent] -> built-in default.
+
+    `fallback` is the raw agy env value (may be empty = unset)."""
+    if config is not None:
+        ok = isinstance(config, dict) and set(config) <= set(WALL_DEFAULTS) and all(
+            type(v) is int and v > 0 for v in config.values())
+        if not ok:
+            raise ValueError(f'agent_wall_clock_seconds invalid: {config!r}')
     key = {'claude': 'CLAUDE_PUSH_CLAUDE_WALL_CLOCK_TIMEOUT_SECONDS',
            'codex': 'CLAUDE_PUSH_CODEX_WALL_CLOCK_TIMEOUT_SECONDS'}.get(agent)
-    return (env.get(key) or '1800') if key else fallback
+    raw = env.get(key) if key else fallback
+    if raw:
+        return raw
+    configured = (config or {}).get(agent)
+    return str(configured) if configured is not None else WALL_DEFAULTS.get(agent, '900')
 
 
 
