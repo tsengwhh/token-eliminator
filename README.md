@@ -22,7 +22,6 @@ Let multiple AI coding sessions (**Claude Code, Codex, Agy**) divide work in par
   When integration hits `exit 11`, the scene is preserved and the conflicting files and a summary of the master commits are listed; in-leg self-resolution and loss-cutting follow the [integration rules](docs/agents/integration.md) (section 〈`exit 11` 衝突自解與止損〉).
 - **Multi-layer mechanical hard gates (Hooks)**: no reliance on prompt-text discipline. `Stop` / `PreToolUse` hooks and static checks forcibly block "leaving without committing", "closing a ticket without authority", "a pipeline swallowing the exit code", "accidentally deleting protected files" and "tickets lacking prerequisite verification".
 - **Zero resident core, services start and stop on demand**: files, Git and hooks alone are enough to operate manually; when you want an unattended pipeline, a single `./.protocol/tools/services.sh start` enables automatic dispatch, automatic close adjudication, post-merge verification, a live board and Telegram remote control.
-- **Cross-machine upstream reporting and an automated release loop (GitHub Issues)**: when a consumer repo on another machine hits a protocol problem, just tell the agent "**回報上游GITHUB**" ("report upstream to GitHub"), and `report_upstream.sh` files an upstream GitHub issue with version information attached. The main development side picks the ticket up with `import_issues.py`, and after the fix is closed it automatically closes the issue and cuts a release; consumers simply `git pull` to upgrade automatically.
 
 ---
 
@@ -125,36 +124,6 @@ The six process roles are `implement`, `review`, `close`, `triage`, `decider` an
 For how roles map to capability subagents, see the [glossary](docs/agents/vocabulary.md#角色相關四個概念不要混用);
 for the full layering and launch entry points, see the [architecture guide](docs/agents/architecture.md#規則角色契約程序與能力分層).
 
-### 4. Cross-machine upstream reporting and the release loop (GitHub Issues)
-
-```mermaid
-flowchart LR
-    subgraph Consumer["Consumer repo (release-version machine)"]
-        C1["Tell the agent '回報上游GITHUB'<br/>write a draft with Slug and ## 前提查證"] --> C2["./.protocol/tools/report_upstream.sh<br/>attaches hostname and protocol version SHA"]
-        C3["git pull + auto_reinstall.sh<br/>auto-switch to the new version cache"]
-    end
-
-    subgraph GitHub["GitHub (protocol upstream repo)"]
-        GH1["GitHub Issue (open)"]
-        GH2["GitHub Issue (auto-closed)<br/>+ new release commit"]
-    end
-
-    subgraph Upstream["Main development repo (the protocol itself)"]
-        U1["import_issues.py --watch<br/>collects into a local needs-triage ticket"] --> U2["PUSH implement → review → close<br/>trunk_verify green"]
-        U2 --> U3["import_issues.py auto-closes the Issue<br/>publish_release.sh cuts and pushes a release"]
-    end
-
-    C2 -- "gh issue create" --> GH1
-    GH1 --> U1
-    U3 --> GH2
-    GH2 -. "upgrade on next pull" .-> C3
-
-    style C2 fill:#fde2e4,stroke:#b5179e,color:#1f2328,stroke-width:2px
-    style GH1 fill:#fef3c7,stroke:#b45309,color:#1f2328,stroke-width:2px
-    style U2 fill:#e0e7ff,stroke:#4338ca,color:#1f2328,stroke-width:2px
-    style GH2 fill:#dcfce7,stroke:#15803d,color:#1f2328,stroke-width:2px
-```
-
 ---
 
 ## Direct Instructions for AI Sessions (read, then act)
@@ -186,7 +155,6 @@ flowchart LR
    - **Do not start background services on your own**: when finished, ask the user whether to run `./.protocol/tools/services.sh start`.
 6. **Hard boundaries (must not be violated)**:
    - Never modify the version cache that `.protocol/` points to; never run `git push` against this read-only release repo; never commit `.env.notify`.
-   - If you later hit a protocol problem in a consumer repo and the user says "**回報上游GITHUB**" ("report upstream to GitHub"), follow the report-upstream branch of `.protocol/docs/agents/skills/open-ticket/SKILL.md` to write a draft and run `./.protocol/tools/report_upstream.sh <draft file>`.
 
 ---
 
@@ -199,7 +167,6 @@ flowchart LR
   apt install util-linux coreutils rsync python3
   ```
 - **Claude Code** must be logged in first; to dispatch work to **Codex** or **Agy**, their respective CLIs must also be logged in.
-- **Upstream reporting (optional)**: to use the "回報上游GITHUB" ("report upstream to GitHub") feature from a consumer repo, install and log in to the `gh` CLI (a fine-grained PAT needs `Issues: Read and write` and `Contents: Read-only` permissions).
 
 ---
 
@@ -268,7 +235,6 @@ In a repo that has the protocol installed:
 ./.protocol/tools/close_reproduced.py <ticket>                             # check review red/green evidence in the main tree and close (L1 tickets without Review verify review_policy and rerun the mutation)
 ./.protocol/tools/close_ticket.sh <ticket>                                 # the only ticket-closing tool (updates QUEUE and archive together)
 ./.protocol/tools/cost_report.py --days 7                                  # recent cost report by model and ticket type
-./.protocol/tools/report_upstream.sh <draft file>                          # file a protocol problem as an upstream GitHub issue (tell the agent "回報上游GITHUB")
 ```
 
 The four PUSH stages first read `.protocol/docs/agents/roles/<stage>.md`; for dispatch and what to do when a contract is missing, see [dispatch](docs/agents/skills/dispatch/SKILL.md). Reproduction and landing for PUSH `close` in a linked worktree follow the [close role contract](docs/agents/roles/close.md); for each tool's usage see the [tool index](docs/agents/tools.md), and for ticket-closing criteria see [close-ticket](docs/agents/skills/close-ticket/SKILL.md).
@@ -291,7 +257,7 @@ Both manual first dispatch and automatic handoff are checked against the current
 
 ## Usage Notes
 
-- **Don't modify the version cache that `.protocol/` points to by hand**: an update switches the mount point, and multiple repos may share the same cache. To customize behavior, edit `.protocol.json`; if configuration can't do it, just tell the agent "**回報上游GITHUB**" ("report upstream to GitHub") to report it upstream via `report_upstream.sh`.
+- **Don't modify the version cache that `.protocol/` points to by hand**: an update switches the mount point, and multiple repos may share the same cache. To customize behavior, edit `.protocol.json`.
 - **Start and stop background services per repo, manually**: while developing, run `./.protocol/tools/services.sh start` in that repo and remember to `stop` when done; not starting automatically at boot is deliberate.
 - **Run services for a given repo on only one machine at a time**: the decider lock and the dispatch lock are both local to the machine; starting services for the same repo on two machines at once causes duplicate adjudication and duplicate dispatch.
 - **AI quota is shared per account**: each repo's concurrency cap is computed separately, so starting services on several repos at once consumes the same pool of Claude / Codex / Agy quota together.

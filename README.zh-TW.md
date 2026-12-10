@@ -22,7 +22,6 @@
   整合遇 `exit 11` 時會保留現場並列出衝突檔與 master commit 摘要；棒內自解與止損依 [整合規範](docs/agents/integration.md)〈`exit 11` 衝突自解與止損〉。
 - **多層機械硬閘門（Hooks）**：不靠 prompt 文字自律。透過 `Stop` / `PreToolUse` hook 與靜態檢查強制擋下「未 commit 就離開」、「越權自行結案」、「管線吃掉 exit code」、「誤刪受保護檔案」與「缺前提查證的票」。
 - **核心零常駐、服務隨開隨停**：只靠檔案、Git 與 hook 就能手動運作；需要無人值守流水線時，一行 `./.protocol/tools/services.sh start` 即可啟用自動派工、自動關票裁決、合併後驗證、即時看板與 Telegram 遠端控制。
-- **跨機器回報上游與自動發佈閉環（GitHub Issues）**：在別台機器的消費者 repo 遇到協定問題時，只要對 agent 說「**回報上游GITHUB**」，即可透過 `report_upstream.sh` 帶上版本資訊開成上游 GitHub issue；主力開發端 `import_issues.py` 收票修復結案後自動關 issue 並切版發佈，消費者 `git pull` 即自動升級。
 
 ---
 
@@ -125,36 +124,6 @@ flowchart TD
 角色與能力型 subagent 的對照見 [術語說明](docs/agents/vocabulary.md#角色相關四個概念不要混用)，
 完整分層與啟動入口見 [架構說明](docs/agents/architecture.md#規則角色契約程序與能力分層)。
 
-### 4. 跨機器回報上游與發佈閉環（GitHub Issues）
-
-```mermaid
-flowchart LR
-    subgraph Consumer["消費者 repo（發佈版機器）"]
-        C1["對 agent 說「回報上游GITHUB」<br/>寫含 Slug 與 ## 前提查證 草稿"] --> C2["./.protocol/tools/report_upstream.sh<br/>附 hostname 與協定版本 SHA"]
-        C3["git pull + auto_reinstall.sh<br/>自動切換至新版快取"]
-    end
-
-    subgraph GitHub["GitHub（協定上游 Repo）"]
-        GH1["GitHub Issue（開啟）"]
-        GH2["GitHub Issue（自動關閉）<br/>+ 新版 release commit"]
-    end
-
-    subgraph Upstream["主力開發 repo（協定本體）"]
-        U1["import_issues.py --watch<br/>收成本地 needs-triage 票"] --> U2["PUSH 實作 → 審核 → 關票<br/>trunk_verify 綠燈"]
-        U2 --> U3["import_issues.py 自動關 Issue<br/>publish_release.sh 切版推送"]
-    end
-
-    C2 -- "gh issue create" --> GH1
-    GH1 --> U1
-    U3 --> GH2
-    GH2 -. "下次拉取升級" .-> C3
-
-    style C2 fill:#fde2e4,stroke:#b5179e,color:#1f2328,stroke-width:2px
-    style GH1 fill:#fef3c7,stroke:#b45309,color:#1f2328,stroke-width:2px
-    style U2 fill:#e0e7ff,stroke:#4338ca,color:#1f2328,stroke-width:2px
-    style GH2 fill:#dcfce7,stroke:#15803d,color:#1f2328,stroke-width:2px
-```
-
 ---
 
 ## 給 AI Session 的直接指引（讀完即可動手）
@@ -186,7 +155,6 @@ flowchart LR
    - **不要擅自啟動背景服務**：完成後詢問使用者是否要執行 `./.protocol/tools/services.sh start`。
 6. **硬邊界（不可違反）**：
    - 絕不直接修改 `.protocol/` 指向的版本快取；絕不對這個唯讀發佈 repo 執行 `git push`；絕不 commit `.env.notify`。
-   - 之後若在消費者 repo 遇到協定問題且使用者說「**回報上游GITHUB**」，照 `.protocol/docs/agents/skills/open-ticket/SKILL.md` 的回報上游分支寫草稿並執行 `./.protocol/tools/report_upstream.sh <草稿檔>`。
 
 ---
 
@@ -199,7 +167,6 @@ flowchart LR
   apt install util-linux coreutils rsync python3
   ```
 - **Claude Code** 需先登入；若要派工給 **Codex** 或 **Agy**，各自的 CLI 也需先登入。
-- **回報上游（選用）**：若要從消費者 repo 使用「回報上游GITHUB」功能，需安裝並登入 `gh` CLI（使用 fine-grained PAT 時需具備 `Issues: Read and write` 與 `Contents: Read-only` 權限）。
 
 ---
 
@@ -268,7 +235,6 @@ cd ~/session-workflow && git pull
 ./.protocol/tools/close_reproduced.py <票>                                 # 在主樹檢查審票紅綠證據並關票（無 Review 的 L1 票驗 review_policy 並重跑突變）
 ./.protocol/tools/close_ticket.sh <票>                                     # 唯一的關票工具（同步更新 QUEUE 與 archive）
 ./.protocol/tools/cost_report.py --days 7                                  # 近期各模型與票類成本報表
-./.protocol/tools/report_upstream.sh <草稿檔>                              # 把協定問題開成上游 GitHub issue（對 agent 說「回報上游GITHUB」）
 ```
 
 PUSH 四階段先讀 `.protocol/docs/agents/roles/<stage>.md`，派工與缺契約時的處理見 [dispatch](docs/agents/skills/dispatch/SKILL.md)。PUSH `close` 在 linked worktree 的重現與落地依 [close 角色契約](docs/agents/roles/close.md)；各用法見 [工具索引](docs/agents/tools.md)，關票判準見 [close-ticket](docs/agents/skills/close-ticket/SKILL.md)。
@@ -291,7 +257,7 @@ PUSH 四階段先讀 `.protocol/docs/agents/roles/<stage>.md`，派工與缺契�
 
 ## 使用須知
 
-- **不要手動修改 `.protocol/` 指向的版本快取**：更新會切換掛載點，多個 repo 也可能共用同一份快取。需客製行為請改 `.protocol.json`；設定做不到的，直接對 agent 說「**回報上游GITHUB**」透過 `report_upstream.sh` 回報給上游。
+- **不要手動修改 `.protocol/` 指向的版本快取**：更新會切換掛載點，多個 repo 也可能共用同一份快取。需客製行為請改 `.protocol.json`。
 - **背景服務按 repo 手動啟停**：開發時在該 repo 執行 `./.protocol/tools/services.sh start`，用完記得 `stop`；開機不自動啟動是刻意設計。
 - **同一個 repo 一次只能在一台機器開服務**：裁決鎖與派工鎖都在本機；兩台機器同時對同一個 repo 開服務會造成重複裁決與重複派工。
 - **AI 額度是帳號共用的**：各 repo 的併發上限各自計算，同時對多個 repo 開啟服務會一起消耗同一份 Claude／Codex／Agy 額度。
