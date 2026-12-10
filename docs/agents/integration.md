@@ -72,6 +72,7 @@ PUSH 棒裡一次 pytest 收到超過 30 個測試檔，就在收集階段以 ex
 - **trunk 紅時只派修紅票**：`$XDG_STATE_HOME/claude-trunk-verify-<scope>/red` 存在時，救援、ready 與 review 續棒只考慮票頭 `Red:` 非空的票；仍須符合 `Touches:`、`After:`、容量與 agent 選擇等原有條件（`issues/389`）。派工篩選只檢查票頭是否有值，不比對 culprit；看板「有人接」的 culprit 比對與開票步驟見 [trunk-red skill](skills/trunk-red/SKILL.md)。
 - **票頭的 `Agent:` 欄位**：票的第 4 行起到第一個空行之間（header 區）若寫了 `Agent: claude|codex|agy`，就固定該 agent，但仍須符合當前階段政策；不合格時等待、不默換。留空則由 `agent_pick.py` 依角色政策與剩餘額度動態選派（見 [dispatch skill](skills/dispatch/SKILL.md)）。
 - **同時只有一個實例**：靠一把 `flock`（範圍是整個 repo），同一時間只會有一個 `--watch` 實例在跑；要停用可以用 `watcher_standdown.py` 宣告。
+- **主機健康守門**：主機高負載暫緩或跨票連續撞牆鐘熔斷時，`push_driver` 會同時暫停救援與一般派工並發去重告警；高負載回落後自動恢復，熔斷須以 `./.protocol/tools/push_driver.py --reset-health-breaker` 或冷重啟 `push_driver` 解除（源碼熱重載不清除）。開關、門檻與狀態檔見 [protocol-config.md](protocol-config.md) 與 [tools.md](tools.md#自動派工)。
 
 使用方式：
 
