@@ -20,7 +20,7 @@ description: 派工——派 PUSH 棒（push_one.sh 的 exit 碼、併發與預�
 - **`push_one.sh` 會立刻回傳 run id，棒在背景獨立執行，關掉 session 不影響它；要同步看輸出用 `--foreground`。**拒派（exit 2/3/5/9…）仍同步回傳原本的 exit 碼。agent 子行程自己的非零 exit 若撞上這些保留碼（2–6、9–11），改以 exit 12 回報，原碼留在 legs.tsv（issues/660）。
 - PUSH 棒的測試範圍、等待迴圈與程序 pattern 被 `push_suite_guard.sh` 拒絕時，依 [`integration.md`](../../integration.md)〈PUSH 棒的測試與等待守衛〉調整指令。
 - **併發上限預設 3**（`CLAUDE_PUSH_MAX_CONCURRENT` 可覆寫），超過 `exit 3`。
-- `exit 5`：implement 票缺前提查證標題；標題格式與路由時的共用閘門見 [open-ticket](../open-ticket/SKILL.md) 步驟 3。
+- `exit 5`：implement 票缺前提查證標題；標題格式與路由時的共用閘門見 [open-ticket](../open-ticket/SKILL.md) 步驟 4。
 - `exit 9`：明給的 `--agent` 與票頭 `Agent:` 不符；明說要覆寫用 `--override-agent`。
 - **driver 收到 exit 5／9**：把票交回 `needs-triage / decider`，保留 `Stage:`，票尾附「派工被拒」與原因並提交；其他非零 exit 照舊只印 log。手派只回傳拒絕碼，不會自動改票。裁決端讀拒絕原因後，依 `decide` 裁定補查證、修正標題或 Agent／明示覆寫，再路由；不要原樣重派。
 - `exit 10`：當前階段沒有可用 agent 或政策拒派；保留票等待，stderr 列出理由。人工 `--agent` 只授權當前階段越池，仍受配置錯誤、停派與額度檢查。
