@@ -203,3 +203,13 @@
 如果不是，而是那個 repo 需要**不同的行為**，它就不屬於這裡。
 因為能改變行為的設定檔，會讓兩邊的工具在同一份原始碼下做出不同的事，
 而這正是這張票要消滅的問題，只是換個地方存在而已。
+
+## 本機操作參數覆寫
+
+`.protocol.json` 進 Git，保存 repo 性質；`.protocol.local.json` 不進 Git，只保存本機操作參數。消費者請自行把 `.protocol.local.json` 加進 `.gitignore`。
+
+本機檔固定讀主樹（所有 worktree 共用），與 `.protocol.json` 按頂層鍵淺層合併，本機值整個取代同名物件，不做深層合併。沒有 `.protocol.json` 時也能覆寫預設值。本機檔不存在時靜默；非法 JSON 或頂層不是 object 時，與 `.protocol.json` 壞檔同樣處理。非白名單鍵會忽略，並在每個行程最多警告一次，不影響合法設定。
+
+白名單：`implement_agent_weights`、`review_agent_weights`、`decider_agent_weights`、`claude_implement_model`、`claude_review_model`、`claude_effort`、`codex_implement_effort`、`agent_wall_clock_seconds`、`agent_stall_seconds`、`max_concurrent`、`max_landed_legs`、`max_leg_hits`、`max_ticket_cost_usd`、`host_health_guard_enabled`、`host_load_pause_ratio`、`host_load_resume_ratio`、`host_load_alert_seconds`、`queue_stall_seconds`、`queue_stall_cooldown_seconds`、`audit_interval_days`。
+
+測試可用環境變數 `PROTOCOL_LOCAL_CONFIG_PATH` 注入本機檔路徑。

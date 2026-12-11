@@ -243,6 +243,8 @@ In a repo that has the protocol installed:
 ./.protocol/tools/cost_report.py --days 7                                  # recent cost report by model and ticket type
 ```
 
+New tickets start as `draft` with `Template: v2` and six section skeletons. Before promoting a ticket to `ready-for-agent`, follow [open-ticket](docs/agents/skills/open-ticket/SKILL.md); L2/L3 tickets require a cold read and a record of how its questions were handled. The [ticket guide](docs/agents/issue-tracker.md#章節閘門) describes the section gate; existing tickets are not backfilled.
+
 The four PUSH stages first read `.protocol/docs/agents/roles/<stage>.md`; for dispatch and what to do when a contract is missing, see [dispatch](docs/agents/skills/dispatch/SKILL.md). Reproduction and landing for PUSH `close` in a linked worktree follow the [close role contract](docs/agents/roles/close.md); for each tool's usage see the [tool index](docs/agents/tools.md), and for ticket-closing criteria see [close-ticket](docs/agents/skills/close-ticket/SKILL.md).
 
 Both manual first dispatch and automatic handoff are checked against the current stage's role policy; when a ticket header's pinned `Agent:` is ineligible, it waits. A manual `--agent` out-of-pool exception applies only to the current stage, and configuration, dispatch suspension and quota are still checked. For role weights and how to recover, see the [config guide](docs/agents/protocol-config.md#啟動前確認角色候選與權重); for first dispatch, fallback and handoff operations, see [dispatch](docs/agents/skills/dispatch/SKILL.md#派工參數).

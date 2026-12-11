@@ -5,7 +5,7 @@ description: 開票——把一件要做的事寫成實作端不必問就能做�
 
 # 開票
 
-**完成的判準：實作端只讀這張票的六塊——header、`## 問題`、`## 前提查證`、`## Decision`、`## 驗收條件`、`## 明確不要做的`——不必問任何人就能做完，而且做完會被突變驗收擋住或放行；其他章節一律選填。**
+**完成的判準：實作端只讀這張票的六塊——header、`## 問題`、`## 前提查證`、`## Decision`、`## 驗收條件`、`## 明確不要做的`——不必問任何人就能做完，而且做完會被突變驗收擋住或放行；`Level: L2`／`L3` 另須完成下方冷讀步驟並記錄於 `## 冷讀`，其餘章節選填。**
 走「回報上游GITHUB」分支時，完成的判準改為 GitHub issue 建立成功，並已把 URL 回報給使用者。
 
 ## 先問要不要開
@@ -39,7 +39,7 @@ description: 開票——把一件要做的事寫成實作端不必問就能做�
 2. header（第 1–3 行機器讀）：`Status: ready-for-agent`、`Owner:`、`Stage: implement`；接著 `Priority:`（開頭寫 `高`／`中`／`低`，driver 依它排派工順序，同級照票號；其後最多一句短語，完整「為什麼值得做」寫在 `## 問題`）、`After:`（依賴的票號；那張落地之前 driver 不派這張。Touches 只擋在飛的票，擋不住兩棒之間的）、`Touches:`、`Agent:`（使用者有指定才寫，作各階段角色池內的固定偏好；空著依當前角色政策選派，見 [dispatch](../dispatch/SKILL.md#派工參數)）、`Level:`（**必填**，定義只看 [issue-tracker 的 Level 表](../../issue-tracker.md)；`L4`（應拆解）不得直接 `ready-for-agent`；開票後跑 `ticket_preflight.py`，它會印唯讀的估算等級，與票頭不符或估算 L4 時先考慮拆票；不可留空或寫中文「小／中」，避免成本報表落入 `L?`）、`Risk:`。
 3. **問題**：以行首 `## 問題` 作標題，2–5 句白話寫發生什麼事、誰會撞到、不修的代價、做完要達到什麼；不寫檔名與行號。
 4. **前提查證**：以行首 `## 前提查證` 作標題（後面可加日期），寫你親手查過的事實——檔名與行號、現在的行為、實際輸出。實作端不會再查一次，這裡錯了整張票錯。凡 Decision 會引用既有 class 欄位（如 dataclass／NamedTuple）或函式簽名時，必須先讀定義行並寫明實際欄位名，不得憑印象填寫（`issues/617`、`620`）。
-   `check_queue.py` 對 `ready-for-agent / push / implement` 與 `push_one.sh implement` 共用 `.protocol/tools/premise_gate.py` 的標題判準；其他標題如「獨立查證」不算。閘門檢查 `Template: v2` 票的六塊存在且非空、Decision 末行 `未裁事項：無`、明確不要做的不是單獨的「無」，以及 L2／L3 的 `## 冷讀` 非空；只擋形式，不評內容。
+   `check_queue.py` 對 `ready-for-agent / push / implement` 與 `push_one.sh implement` 共用 `.protocol/tools/premise_gate.py` 的標題判準；其他標題如「獨立查證」不算。`check_queue.py` 對所有 `ready-for-agent` 的 `Template: v2` 票檢查五個內文章節（問題、前提查證、Decision、驗收條件、明確不要做的）存在且非空、Decision 末行 `未裁事項：無`、明確不要做的不是單獨的「無」，以及 L2／L3 的 `## 冷讀` 非空；只擋形式，不評內容。
 5. **Decision**：每一個設計選擇都在這裡裁掉。實作端還要選的東西，就是會變成 `escalate` 的東西。
    **票要加守衛時，先回答：它擋的是性質，還是寫法？** 性質是有上限的量（時間、成本、負載、資源）；寫法是列舉出來的幾種指令或字串。
    只擋寫法的守衛，Decision 裡要另外有一個以性質為界的兜底，或者寫明為什麼不需要——下一種沒列到的寫法照樣會過。

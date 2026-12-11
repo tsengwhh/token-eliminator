@@ -15,6 +15,9 @@ for _tool_slot in (_tools_dir, _tools_dir / "lib", _tools_dir / "internal"):
 
 
 import json
+import os
+import subprocess
+from functools import lru_cache
 from dataclasses import dataclass
 import re
 import sys
@@ -25,6 +28,33 @@ from protocol_roots import repo_root  # noqa: E402
 ROOT = repo_root()
 
 CONFIG_NAME = '.protocol.json'
+LOCAL_CONFIG_NAME = '.protocol.local.json'
+LOCAL_OVERRIDE_KEYS = (
+    'implement_agent_weights', 'review_agent_weights', 'decider_agent_weights',
+    'claude_implement_model', 'claude_review_model', 'claude_effort',
+    'codex_implement_effort', 'agent_wall_clock_seconds', 'agent_stall_seconds',
+    'max_concurrent', 'max_landed_legs', 'max_leg_hits', 'max_ticket_cost_usd',
+    'host_health_guard_enabled', 'host_load_pause_ratio', 'host_load_resume_ratio',
+    'host_load_alert_seconds', 'queue_stall_seconds', 'queue_stall_cooldown_seconds',
+    'audit_interval_days',
+)
+_local_warning_printed = False
+
+
+@lru_cache(maxsize=None)
+def _main_tree(root: Path) -> Path:
+    result = subprocess.run(
+        ['git', '-C', str(root), 'rev-parse', '--path-format=absolute', '--git-common-dir'],
+        capture_output=True, text=True,
+    )
+    return Path(result.stdout.strip()).parent if result.returncode == 0 else root
+
+
+def local_config_path() -> Path:
+    """Locate operator overrides shared by every worktree."""
+    override = os.environ.get('PROTOCOL_LOCAL_CONFIG_PATH')
+    return Path(override) if override else _main_tree(ROOT) / LOCAL_CONFIG_NAME
+
 
 
 DEFAULT_MIN_QUOTA_PERCENT = 1
@@ -37,53 +67,56 @@ class ConfigError(Exception):
 
 _cache: dict[str, Any] | None = None
 _cache_doc: dict[str, Any] | None = None
-_cache_key: tuple[Path, int, int] | tuple[Path, None] | None = None
+_cache_key: tuple | None = None
 _error: str | None = None
 
 
-def _document(*, refresh: bool = False) -> dict[str, Any]:
-    global _cache, _cache_doc, _cache_key, _error
-    if _cache is not None and _cache is not _cache_doc:
-        return _cache
-    path = ROOT / CONFIG_NAME
+def _file_key(path: Path) -> tuple:
     try:
         st = path.stat()
     except FileNotFoundError:
-        key: tuple[Path, int, int] | tuple[Path, None] = (path, None)
-    else:
-        key = (path, st.st_mtime_ns, st.st_size)
-    if not refresh and _cache is not None and _cache_key == key:
-        return _cache
-    if key == (path, None):
-        _cache = {}
-        _cache_doc = _cache
-        _cache_key = key
-        _error = None
-        return _cache
+        return (path, None)
+    return (path, st.st_mtime_ns, st.st_size)
+
+
+def _read_document(path: Path, name: str) -> dict[str, Any]:
     try:
         text = path.read_text(encoding='utf-8')
     except FileNotFoundError:
-        _cache = {}
-        _cache_doc = _cache
-        _cache_key = (path, None)
-        _error = None
-        return _cache
+        return {}
     try:
         parsed = json.loads(text)
     except json.JSONDecodeError as exc:
-        _cache = None
-        _cache_doc = None
-        _cache_key = None
-        raise ConfigError(f'{CONFIG_NAME} is not valid JSON: {exc}') from exc
+        raise ConfigError(f'{name} is not valid JSON: {exc}') from exc
     if not isinstance(parsed, dict):
-        _cache = None
-        _cache_doc = None
-        _cache_key = None
         raise ConfigError(
-            f'{CONFIG_NAME} must be a JSON object at the top level, '
+            f'{name} must be a JSON object at the top level, '
             f'got {type(parsed).__name__}'
         )
-    _cache, _cache_key, _error = parsed, key, None
+    return parsed
+
+
+def _document(*, refresh: bool = False) -> dict[str, Any]:
+    global _cache, _cache_doc, _cache_key, _error, _local_warning_printed
+    if _cache is not None and _cache is not _cache_doc:
+        return _cache
+    path, local_path = ROOT / CONFIG_NAME, local_config_path()
+    key = (_file_key(path), _file_key(local_path))
+    if not refresh and _cache is not None and _cache_key == key:
+        return _cache
+    try:
+        merged = _read_document(path, CONFIG_NAME)
+        local = _read_document(local_path, LOCAL_CONFIG_NAME)
+    except ConfigError:
+        _cache = _cache_doc = _cache_key = None
+        raise
+    unknown = [k for k in local if k not in LOCAL_OVERRIDE_KEYS]
+    if unknown and not _local_warning_printed:
+        print(f'protocol_config.py: .protocol.local.json 的 {",".join(unknown)} '
+              '不在本機覆寫白名單，已忽略（見 protocol-config.md）', file=sys.stderr)
+        _local_warning_printed = True
+    merged.update({k: v for k, v in local.items() if k in LOCAL_OVERRIDE_KEYS})
+    _cache, _cache_key, _error = merged, key, None
     _cache_doc = _cache
     return _cache
 
@@ -308,3 +341,12 @@ if __name__ == '__main__':
         raise
     except Exception:
         raise SystemExit(0)
+
+
+def config_snapshot(repo: Path) -> str:
+    config = repo / '.protocol.json'
+    snapshot = config.read_text(encoding='utf-8') if config.exists() else '走預設值'
+    local = local_config_path()
+    if local.exists():
+        snapshot += f'\n.protocol.local.json（本機覆寫，{local}）：\n{local.read_text(encoding="utf-8")}'
+    return snapshot

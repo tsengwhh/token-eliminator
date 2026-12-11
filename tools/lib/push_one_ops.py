@@ -78,12 +78,17 @@ def _parse_int(raw: object, default: int) -> int:
         return default
 
 
-def _config_stat(repo: Path) -> tuple[int, int] | None:
-    try:
-        st = (repo / '.protocol.json').stat()
-        return (st.st_mtime_ns, st.st_size)
-    except OSError:
-        return None
+def _config_stat(repo: Path) -> tuple:
+    import protocol_config
+
+    def stat(path: Path) -> tuple | None:
+        try:
+            st = path.stat()
+            return (path, st.st_mtime_ns, st.st_size)
+        except OSError:
+            return None
+
+    return (stat(repo / '.protocol.json'), stat(protocol_config.local_config_path()))
 
 
 def _read_level_choice(key: str, protocol_config, level: str) -> tuple[bool, str]:

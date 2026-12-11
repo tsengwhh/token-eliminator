@@ -340,7 +340,7 @@ def _route_to_decider(ticket: str, *, repo: Path = REPO) -> None:
     """`session-workflow/issues/168`〈Decision〉: a ticket that has hit"""
     path = repo / ticket
     original = path.read_text(encoding='utf-8')
-    bounce_capped = _bounces(_parse_header(original)) >= 2
+    bounce_capped = _bounce_capped(_parse_header(original))
     updates = {'Status': 'needs-triage', 'Owner': 'decider', 'Stage': 'close'}
     stage = _current_stage(original)
     if not bounce_capped and stage in ('implement', 'review'):
@@ -395,6 +395,10 @@ def _route_refusal_to_decider(ticket: str, code: int, *, repo: Path = REPO) -> N
          '--', ticket], check=True)
 
 
+def _bounce_capped(header: dict[str, str]) -> bool:
+    return _bounces(header) >= 2
+
+
 def _leg_hit_limit_reached(ticket: str, stage: str, header: dict[str, str]) -> bool:
     """`issues/168`〈Decision 二〉①②: the judge reads the ticket's own"""
     if 'Hits' in header:
@@ -421,7 +425,7 @@ def _dispatchable_unclaimed(items: list[tuple[str, str]], header_reader,
     for item in items:
         ticket, stage = item
         header = header_reader(ticket)
-        if _bounces(header) >= 2:
+        if _bounce_capped(header):
             route_ticket(ticket)
             continue
         if _leg_hit_limit_reached(ticket, stage, header):
@@ -461,6 +465,9 @@ def run_one(records: list[board_model.PushRecord],
             route_ticket=_route_to_decider) -> int:
     for record in records:
         header = header_reader(record.ticket)
+        if _bounce_capped(header):
+            route_ticket(record.ticket)
+            return 0
         if _leg_hit_limit_reached(record.ticket, record.stage, header):
             route_ticket(record.ticket)
             return 0
@@ -766,6 +773,9 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
     def try_rescue(record, *, allow_overlap: bool) -> bool:
         rel, stage = record.ticket, record.stage
         header = header_of(rel)
+        if _bounce_capped(header):
+            _route_to_decider(rel, repo=repo)
+            return False
         if _leg_hit_limit_reached(rel, stage, header):
             _route_to_decider(rel, repo=repo)
             return False
@@ -839,6 +849,9 @@ def dispatch_ready(*, repo: Path = REPO, runs=_UNSET, cap: int | None = None,
         if plan.red and not board_model.header_value(texts.get(rel, ''), 'Red'):
             return False
         ticket_header = header_of(rel)
+        if _bounce_capped(ticket_header):
+            _route_to_decider(ticket=rel, repo=repo)
+            return False
         if _leg_hit_limit_reached(rel, stage, ticket_header):
             _route_to_decider(ticket=rel, repo=repo)
             return False

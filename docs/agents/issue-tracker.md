@@ -72,11 +72,11 @@ DECIDER log 會列出原因。內文提到欄位不會啟用此機制。
 
 `owner` 只能是 `decider`（預設）或 `push`，**整個地址空間就這兩個**。
 這支工具只設定 `Owner:`；**每一張新票都以 `Status: draft` 建立**，並在 stderr 印出接下來該升成什麼狀態。
-新票帶 `Template: v2` 與六個 `##` 骨架（含 `## 問題`、`## 冷讀`），v2 的 L2／L3 票冷讀非空才過 `check_queue.py`。
+新票帶 `Template: v2` 與六個 `##` 骨架（含 `## 問題`、`## 冷讀`），v2 的 L2／L3 票冷讀非空才過 `check_queue.py`；升格前依 [open-ticket 的冷讀步驟](skills/open-ticket/SKILL.md#步驟) 派讀並記錄處理結果，L1 可刪除冷讀骨架。
 
 ### 章節閘門
 
-`Template: v2` 票升 `ready-for-agent` 時 `check_queue.py` 檢查六塊存在且非空（空＝去掉 `<!-- … -->` 與空白行後無內容）、Decision 末行 `未裁事項：無`、明確不要做的不是單獨「無」（L2／L3 另驗 `## 冷讀` 非空），報 `ready-ticket-spec-incomplete`；舊票只警告、不回補。
+`Template: v2` 票升 `ready-for-agent` 時 `check_queue.py` 檢查問題、前提查證、Decision、驗收條件、明確不要做的五個內文章節存在且非空（空＝去掉 `<!-- … -->` 與空白行後無內容）、Decision 末行 `未裁事項：無`、明確不要做的不是單獨「無」（L2／L3 另驗 `## 冷讀` 非空），報 `ready-ticket-spec-incomplete`；舊票只警告、不回補。
 
 ### 為什麼要一個路由不到任何人的狀態
 

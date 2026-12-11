@@ -41,7 +41,7 @@ description: 遠端（Telegram）對話 turn 用：判斷意圖、確認寫入�
 
 1. 訊息是「<票號> <字母>」（字母不分大小寫，票號前可帶 #），到該票最後一節 `## 待裁` 找該字母的選項；Decision 逐字引用使用者原文並寫出該選項全文。字母對不到選項就用 notify.sh 回問，不改票。
 2. 視為使用者已經裁了，依下節規則先認領票，再加一節 `## Decision（使用者 Telegram 裁示，<日期>）`，逐字引用原文，照裁示路由：
-   - 要做事 → `Status: ready-for-agent / Owner: push / Stage: implement`。票缺 `## 前提查證` 或「明確不要做的」時（`Template: v2` 票另須滿足六塊非空、Decision 末行 `未裁事項：無`、「明確不要做的」非單獨「無」，L2／L3 含非空 `## 冷讀`），依票內既有內容與裁示補上；補不出來就用 notify.sh 回問，不改票。
+   - 要做事 → `Status: ready-for-agent / Owner: push / Stage: implement`。票缺 `## 前提查證` 或「明確不要做的」時（`Template: v2` 票的必填內文章節依 [票務章節閘門](../../issue-tracker.md#章節閘門) 補齊、Decision 末行 `未裁事項：無`、「明確不要做的」非單獨「無」，L2／L3 依 [open-ticket 的冷讀步驟](../open-ticket/SKILL.md#步驟) 完成派讀與記錄），依票內既有內容與裁示補上；補不出來就用 notify.sh 回問，不改票。
    - 不做 → `Status: needs-triage / Owner: decider`，用 notify.sh 回覆「已記下不做，交裁決端關成 wontfix」。
 3. 執行 `.venv/bin/python .protocol/tools/check_queue.py`，通過才 git commit；用 notify.sh 回報新狀態。
 

@@ -32,6 +32,7 @@ BACKTICK_RE = re.compile(r'`([^`]+)`')
 BARE_NAME_SEARCH_DIRS = ('tools', 'docs/agents', '.scratch')
 
 NAMED_FALSE_POSITIVES: dict[str, str] = {
+    '.protocol.local.json': 'operator-local, gitignored, never in the tree',
     '.protocol.json': 'consumer-only config file; this repo intentionally has none (MANIFEST excludes it)',
     '.protocol/tools/.protocol-version': "written only on a consumer's tree, never on the protocol's own",
     '.scratch/merge.lock': 'runtime artifact -- exists only while the merge lock is held',

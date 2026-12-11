@@ -763,8 +763,7 @@ def maybe_start_periodic_audit(*, trunk_red: bool, inbox_nonempty: bool) -> None
     if audit_started_date == today or not _audit_due(REPO, interval_days=interval_days, now=now):
         return
     report = f'.scratch/session-workflow/audits/{today}-audit.md'
-    config = REPO / '.protocol.json'
-    snapshot = config.read_text(encoding='utf-8') if config.exists() else '走預設值'
+    snapshot = protocol_config.config_snapshot(REPO)
     prompt = (f'事件：定期協定健康檢核（最近 {interval_days} 天）\n'
               '依 skill `cost-audit`（.protocol/docs/agents/skills/cost-audit/SKILL.md）執行：\n'
               f'./.protocol/tools/cost_report.py --days {interval_days}\n'
