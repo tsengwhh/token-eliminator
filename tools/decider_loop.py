@@ -32,6 +32,11 @@ _PRE_IMPORT_FINGERPRINTS = source_snapshot.snapshot_tools_tree(Path(__file__).re
 
 import decider_red
 from close_ticket import SHARED_BLOCKERS
+import decider_budget
+from decider_budget import (
+    CLOSE_TURNS_PER_TICKET_PER_DAY, DEFAULT_MAX_TURNS_PER_HOUR,
+    DEFER_NOTIFY_AFTER_SECONDS, HOURLY_WINDOW_SECONDS,
+)
 import decider_close
 import decider_select
 import decider_delivery
@@ -62,6 +67,23 @@ EVENT_RETRY_SECONDS = 60
 EVENT_MAX_FAILURES = 3
 DRAIN_SECONDS = 1800
 _red_wait_since: dict[str, float] = {}
+_close_turns_today: dict[tuple[str, str], int] = {}
+_turn_window: list[tuple[float, str]] = []
+_hourly_budget_notified = False
+
+
+def _record_started_turn(prefix: str, subject: str | None = None) -> None:
+    _turn_window.append((time.monotonic(), prefix))
+    if prefix == 'close-' and subject:
+        key = (decider_budget.today_str(), subject)
+        _close_turns_today[key] = _close_turns_today.get(key, 0) + 1
+
+
+def _hourly_budget_exceeded(now: float | None = None) -> int | None:
+    global _hourly_budget_notified
+    limit, _hourly_budget_notified = decider_budget.hourly_budget_exceeded(
+        _turn_window, time.monotonic() if now is None else now, _hourly_budget_notified, _notify)
+    return limit
 
 
 def _dirty_notify_after() -> int:
@@ -173,6 +195,11 @@ _last_turn_deferred = False
 def start_turn(prefix: str, content: str) -> bool:
     global _last_turn_deferred
     _last_turn_deferred = False
+    budget_limit = _hourly_budget_exceeded()
+    if budget_limit is not None:
+        print(f'延後 {prefix} subject=None：每小時回合上限 {budget_limit}，已等 0 分', flush=True)
+        _last_turn_deferred = True
+        return False
     event_path = _write_event(prefix, content)
     turn_bin = os.environ.get('DECIDER_LOOP_TURN_BIN') or str(CORE / 'tools/decider_turn.sh')  # mount-literal
     agent = _pick_agent(event_path)
@@ -180,6 +207,7 @@ def start_turn(prefix: str, content: str) -> bool:
         _last_turn_deferred = True
         return False
     print(f'起 turn（{agent}）：事件 {event_path}', flush=True)
+    _record_started_turn(prefix, None)
     try:
         turn = subprocess.run([turn_bin, agent, event_path], cwd=REPO)
     except OSError as error:
@@ -229,6 +257,12 @@ class Scheduler:
                       UPKEEP: int(os.environ.get('DECIDER_LOOP_UPKEEP_SLOTS', '1'))}
         self.claims_dir = runtime_dir() / 'claims'
         self._leases: dict[str, worktree_lease.WorktreeLease] = {}
+        self._deferred_since: dict[tuple, float] = {}
+        self._deferred_notified: set[tuple] = set()
+
+    def _record_defer(self, prefix: str, subject: str | None, lane: str, reason: str) -> None:
+        decider_budget.record_defer(self._deferred_since, self._deferred_notified,
+                                    prefix, subject, lane, reason, time.monotonic(), _notify)
 
     def _release_lease(self, name: str) -> None:
         lease = self._leases.pop(name, None)
@@ -270,7 +304,18 @@ class Scheduler:
                                        DEFERRED, EVENT_RETRY_SECONDS, EVENT_MAX_FAILURES)
 
     def _submit(self, prefix, content, subject, lane, on_success=None, undo=None, on_failure=None) -> str:
-        if self.running_in(lane) >= self.slots[lane]:
+        running = self.running_in(lane)
+        slot_limit = self.slots[lane]
+        if running >= slot_limit:
+            occupants = '、'.join(
+                f'{getattr(t, "prefix", "")}{t.subject or t.owner}'
+                for t in self.turns if t.proc is not None and t.lane == lane
+            )
+            self._record_defer(prefix, subject, lane, f'{lane} 名額 {running}/{slot_limit} 被 {occupants} 佔用')
+            return self._defer(prefix, content, subject, lane, on_success, undo, on_failure)
+        budget_limit = _hourly_budget_exceeded()
+        if budget_limit is not None:
+            self._record_defer(prefix, subject, lane, f'每小時回合上限 {budget_limit}')
             return self._defer(prefix, content, subject, lane, on_success, undo, on_failure)
         name = f'dl-{prefix}{time.time_ns()}'
         owner = name
@@ -355,8 +400,13 @@ class Scheduler:
                     if on_failure is not None:
                         on_failure()
                     return FAILED
-            self.turns.append(Turn(proc, lane, subject, tree, claims, snapshot, owner, on_success, undo, on_failure,
-                                   record=record))
+            turn = Turn(proc, lane, subject, tree, claims, snapshot, owner, on_success, undo, on_failure,
+                        record=record)
+            turn.prefix = prefix
+            self.turns.append(turn)
+            self._deferred_since.pop((prefix, subject, lane), None)
+            self._deferred_notified.discard((prefix, subject, lane))
+            _record_started_turn(prefix, subject)
             started = True
             return STARTED
         finally:
@@ -417,82 +467,11 @@ class Scheduler:
             self._release_lease(turn.tree.name)
 
     def _flush_record(self, turn: Turn, outcome: str) -> None:
-        if turn.record is None or not turn.record.exists():
-            return
-        try:
-            lines = turn.record.read_text(encoding='utf-8').splitlines()
-        except OSError as error:
-            print(f'裁決記錄無法讀取：{error}', file=sys.stderr, flush=True)
-            return
-        finally:
-            turn.record.unlink(missing_ok=True)
-        clean = outcome.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ')
-        updated = []
-        for line in lines:
-            if not line:
-                continue
-            cols = line.split('\t')
-            replaced = False
-            for idx, col in enumerate(cols):
-                if col.startswith('outcome='):
-                    cols[idx] = f'outcome={clean}'
-                    replaced = True
-                    break
-            if not replaced:
-                cols.append(f'outcome={clean}')
-            updated.append('\t'.join(cols) + '\n')
-        if not updated:
-            return
-        try:
-            log = legs_tsv_path()
-            log.parent.mkdir(parents=True, exist_ok=True)
-            with log.open('a', encoding='utf-8') as handle:
-                handle.writelines(updated)
-        except OSError as error:
-            print(f'裁決記錄無法寫入：{error}', file=sys.stderr, flush=True)
+        decider_budget.flush_record(turn.record, outcome, legs_tsv_path)
 
     def _maybe_close_on_master(self, subject: str) -> None:
-        ticket_path = REPO / subject
-        try:
-            text = ticket_path.read_text(encoding='utf-8')
-            lines = text.splitlines()
-        except OSError:
-            return
-        if ticket_header.status(text) != 'needs-close':
-            return
-        if not any(line.startswith('## 關票') for line in lines):
-            return
-        lock_path = (Path(os.environ.get('XDG_RUNTIME_DIR') or '/tmp')
-                     / f'claude-integration-queue-{repo_scope_id(REPO)}' / 'queue.lock')
-        lock_path.parent.mkdir(parents=True, exist_ok=True)
-        with lock_path.open('w') as lock_handle:
-            fcntl.flock(lock_handle, fcntl.LOCK_EX)
-            try:
-                current = ticket_path.read_text(encoding='utf-8')
-            except OSError:
-                return
-            if ticket_header.status(current) != 'needs-close':
-                return
-            close_ticket_bin = _tool_bin('DECIDER_LOOP_CLOSE_TICKET_BIN', 'close_ticket.sh')
-            res = subprocess.run([close_ticket_bin, subject], cwd=REPO, capture_output=True, text=True)
-            if res.returncode != 0:
-                msg = f'主樹關票失敗（{subject}，exit {res.returncode}）：{(res.stderr or res.stdout).strip()[-200:]}'
-                print(msg, flush=True)
-                _notify(msg)
-                return
-            paths = [p for p in (subject, '.scratch/QUEUE.md', '.scratch/QUEUE-archive.md') if (REPO / p).exists()]
-            add = subprocess.run(['git', 'add', '--', *paths], cwd=REPO, capture_output=True, text=True)
-            if add.returncode != 0:
-                msg = f'主樹關票 git add 失敗（{subject}）：{add.stderr.strip()[-200:]}'
-                print(msg, flush=True)
-                _notify(msg)
-                return
-            commit = subprocess.run(['git', 'commit', '-m', f'docs: close {subject}', '--only', '--', *paths],
-                                    cwd=REPO, capture_output=True, text=True)
-            if commit.returncode != 0:
-                msg = f'主樹關票 git commit 失敗（{subject}）：{(commit.stderr or commit.stdout).strip()[-200:]}'
-                print(msg, flush=True)
-                _notify(msg)
+        decider_budget.maybe_close_on_master(
+            REPO, subject, _tool_bin('DECIDER_LOOP_CLOSE_TICKET_BIN', 'close_ticket.sh'), ticket_header, _notify)
 
     def _land(self, turn: Turn) -> None:
         land_bin = os.environ.get('DECIDER_LOOP_LAND_BIN') or str(CORE / 'tools/land.sh')  # mount-literal
@@ -553,11 +532,17 @@ def _run_serial_turn(prefix, content, subject, lane, succeeded, pending, failed)
     global _last_turn_deferred
     _last_turn_deferred = False
     if start_turn(prefix, content):
+        if prefix == 'close-' and subject:
+            key = (decider_budget.today_str(), subject)
+            _close_turns_today[key] = _close_turns_today.get(key, 0) + 1
         succeeded()
         return STARTED
     if _last_turn_deferred:
         pending()
         return FAILED
+    if prefix == 'close-' and subject:
+        key = (decider_budget.today_str(), subject)
+        _close_turns_today[key] = _close_turns_today.get(key, 0) + 1
     failed()
     return FAILED
 
@@ -927,9 +912,12 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
                     failed_closes.pop(line, None)
                 print(f'關票 {ticket}：exit {rc}', flush=True)
                 if rc != 0:
-                    start_event('close-', f'票：{ticket}\nclose_reproduced.py exit: {rc}\n'
-                                f'{CLOSE_TURN_BOUNDARY}\n'
-                                f'stdout:\n{stdout}\nstderr:\n{stderr}\n來源版本：{fingerprint}\n', subject=ticket)
+                    if _close_turns_today.get((decider_budget.today_str(), ticket), 0) >= CLOSE_TURNS_PER_TICKET_PER_DAY:
+                        decider_budget.park_close_capped_ticket(REPO, ticket, rc, stderr, CLOSE_TURNS_PER_TICKET_PER_DAY, _notify)
+                    else:
+                        start_event('close-', f'票：{ticket}\nclose_reproduced.py exit: {rc}\n'
+                                    f'{CLOSE_TURN_BOUNDARY}\n'
+                                    f'stdout:\n{stdout}\nstderr:\n{stderr}\n來源版本：{fingerprint}\n', subject=ticket)
                 elif process_change:
                     start_event('skills-', f'事件：流程變更的票已關，做一次技能維護\n票：{ticket}\n'
                                 '照 skill `skill-upkeep`（.protocol/docs/agents/skills/skill-upkeep/SKILL.md）。\n'

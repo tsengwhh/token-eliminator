@@ -100,6 +100,10 @@
    "category": "operational",
    "default": 7
   },
+  "decider_max_turns_per_hour": {
+   "category": "operational",
+   "default": 20
+  },
   "decider_agent_weights": {
    "category": "operational",
    "default": {

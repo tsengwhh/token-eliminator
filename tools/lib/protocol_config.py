@@ -36,7 +36,7 @@ LOCAL_OVERRIDE_KEYS = (
     'max_concurrent', 'max_landed_legs', 'max_leg_hits', 'max_ticket_cost_usd',
     'host_health_guard_enabled', 'host_load_pause_ratio', 'host_load_resume_ratio',
     'host_load_alert_seconds', 'queue_stall_seconds', 'queue_stall_cooldown_seconds',
-    'audit_interval_days',
+    'audit_interval_days', 'decider_max_turns_per_hour',
 )
 _local_warning_printed = False
 
