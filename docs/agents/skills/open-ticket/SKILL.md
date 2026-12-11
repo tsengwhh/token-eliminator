@@ -54,7 +54,7 @@ description: 開票——把一件要做的事寫成實作端不必問就能做�
    - 覆蓋測試檔：只列**這張票自己的**測試檔（與突變）。相關測試不寫進驗收、不要求棒手跑：`integrate.sh` 整合時依同一來源（`related_tests`，即 `ticket_preflight.py` 列的那份）自動跑，印出 `相關測試：N 個檔，M 秒`；實作棒把那一行（或「先跑前 N 個高優先檔，其餘 M 個延後」連同逐行的 `延後：<檔名>`、或沒有需要加跑的那行）貼進 `## Resolution`（審票棒引用它，見 skill `review-ticket`）。只有消費者把 `premerge_related_tests` 設成 `false` 時，才在驗收列出要手跑的相關測試。
 7. **前端視覺的票**：版面或元素開始複雜時，先照 skill `svg-mockup` 畫設計稿、給使用者確認，把路徑寫進 Decision。
 8. **明確不要做的**：實作端會順手做的事，具名寫出來。沒有可越界範圍時寫「無：<理由>」，不可只寫「無」。沒有這一節就還不是 `ready-for-agent`。
-9. `./.protocol/tools/ticket_preflight.py <票檔>`：照它列的守衛（usage 字串、tools.md、MANIFEST、+x）補進 Decision；它警告相關測試超過合併前上限（只跑前 N 檔）時，拆票或在驗收點名關鍵測試。
+9. `./.protocol/tools/ticket_preflight.py <票檔>`：照它列的守衛（usage 字串、tools.md、MANIFEST、+x）補進 Decision；它警告相關測試超過合併前上限（只跑前 N 檔）時，拆票或在驗收點名關鍵測試；「文件漂移提示」有命中時，把它列的 `architecture.md` 章節同步寫進 Decision 與 `Touches:`（改的是拓樸就照 skill `arch-diagram`）。
 10. **冷讀（`Level: L2`／`L3` 必做，L1 免）**：
     - 派法：`Agent({subagent_type: 'general-purpose', model: 'sonnet', prompt: <下列提示詞，路徑換成票檔絕對路徑>})`，不帶任何其他說明。Sonnet 就是 build-to-spec 實際接手的模型。
     - 提示詞：`你是接手這張票的實作端。只讀這個檔案：<票檔絕對路徑>；不要讀對話紀錄，也沒有人會回答你。列出開工前你還需要問的每一個問題，每題一行，開頭標明卡在哪一節（前提查證／Decision／驗收條件／明確不要做的／header）；沒有就只回「無」。不要開始實作，不要改任何檔案。`

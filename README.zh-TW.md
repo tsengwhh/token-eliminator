@@ -17,7 +17,7 @@
 
 - **Git 即狀態機，票即單一真相**：每張工作票就是 `.scratch/<feature>/issues/NN-<slug>.md`，前 3 行（`Status:` / `Owner:` / `Stage:`）驅動整條流水線。零資料庫、零外部 broker、零訊息佇列。
 - **無狀態一次性 PUSH 棒＋多模型混跑**：每個階段在獨立 `git worktree` 啟動全新 session，做完即 commit 交棒並退出。依各家額度與權重動態在 **Claude / Codex / Agy** 間派工，且審票棒預設跨模型互審。
-- **三權分立＋反向突變驗收（`mutate.sh`）**：實作、審查、關票永遠是**三個獨立的 context**。驗收不只看測試綠燈，必須把缺陷塞回程式碼確認測試真的變紅（殺掉突變），審票棒獨立重現並貼紅綠輸出，關票端透過 `close_reproduced.py` 檢查證據後放行（不重跑突變）；L1 且不在例外清單的票實作後可直送 `needs-close`，由關票端驗 `review_policy` 並於隔離樹重跑 Resolution 的突變。
+- **三權分立＋反向突變驗收（`mutate.sh`）**：實作、審查、關票永遠是**三個獨立的 context**（已知例外：互動 session 當場做完的快車道票預設自審自關）。驗收不只看測試綠燈，必須把缺陷塞回程式碼確認測試真的變紅（殺掉突變），審票棒獨立重現並貼紅綠輸出，關票端透過 `close_reproduced.py` 檢查證據後放行（不重跑突變）；L1 且不在例外清單的票實作後可直送 `needs-close`，由關票端驗 `review_policy` 並於隔離樹重跑 Resolution 的突變。
 - **合併後驗證（Post-Merge Verification）＋自動 Bisect**：單棒只需通過覆蓋測試與相關測試即可經 `integrate.sh --post-merge` 快速落地；背景 `trunk_verify.sh --watch` 非同步跑全套 `make verify`，綠燈推進 `verified`，紅燈自動 `git bisect` 抓出 culprit。
   整合遇 `exit 11` 時會保留現場並列出衝突檔與 master commit 摘要；棒內自解與止損依 [整合規範](docs/agents/integration.md)〈`exit 11` 衝突自解與止損〉。
 - **多層機械硬閘門（Hooks）**：不靠 prompt 文字自律。透過 `Stop` / `PreToolUse` hook 與靜態檢查強制擋下「未 commit 就離開」、「越權自行結案」、「管線吃掉 exit code」、「誤刪受保護檔案」與「缺前提查證的票」。
@@ -50,7 +50,8 @@ flowchart TD
     E -- "遇規格落差（只列不裁）" --> C
     E -- "L2+ 或例外清單" --> G["needs-review / push / review"]
     E -- "L1 且不在例外清單" --> I
-    FT --> G
+    FT -- "預設：自審自關（work-ticket 步驟 5）" --> L
+    FT -- "改到例外路徑或使用者要求獨立審" --> G
 
     G -- "跨模型獨立第二雙眼睛" --> R["一次性 review 棒<br/>重跑覆蓋測試 + 重現突變寫 重現：行"]
     R -- "退回（Bounces +1，< 2）" --> D
