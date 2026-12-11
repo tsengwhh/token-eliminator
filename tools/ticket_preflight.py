@@ -25,6 +25,14 @@ from touches import declared
 from protocol_roots import repo_root  # noqa: E402
 ROOT = repo_root()
 
+ARCHITECTURE_SECTIONS: dict[str, str] = {
+    'premise_gate': '§4',
+    'review_policy': '§1、§2',
+    'push_driver': '§0、§1、§3、§6、§7',
+    'close_reproduced': '§0、§1、§2、§3、§4、§7',
+    'trunk_verify': '§0、§1、§3、§7、§11',
+}
+
 
 def _test_file_limit() -> int:
     sys.path.insert(0, str(Path(__file__).resolve().parent / 'hooks'))
@@ -70,6 +78,16 @@ def preflight(ticket: Path, root: Path = ROOT) -> int:
     if len(tests) > limit:
         print(f'警告：相關測試共 {len(tests)} 檔超過合併前上限 {limit}，'
               f'合併前僅跑前 {limit} 檔，建議拆票或於驗收點名關鍵測試')
+    drift_hints = [
+        (path, ARCHITECTURE_SECTIONS[Path(path).stem])
+        for path in paths
+        if Path(path).stem in ARCHITECTURE_SECTIONS
+    ]
+    print('\n文件漂移提示（只提示，不阻擋）')
+    for path, sections in drift_hints:
+        print(f'{path}：同步檢查 .protocol/docs/agents/architecture.md 的 {sections}')
+    if not drift_hints:
+        print('（無）')
     print('\n與「明確不要做的」衝突')
     for name in conflicts:
         print(f'衝突：{name}')
