@@ -72,6 +72,7 @@ DECIDER log 會列出原因。內文提到欄位不會啟用此機制。
 
 `owner` 只能是 `decider`（預設）或 `push`，**整個地址空間就這兩個**。
 這支工具只設定 `Owner:`；**每一張新票都以 `Status: draft` 建立**，並在 stderr 印出接下來該升成什麼狀態。
+新票帶 `Template: v2` 與六個 `##` 骨架（含 `## 問題`、`## 冷讀`），v2 的 L2／L3 票冷讀非空才過 `check_queue.py`。
 
 ### 章節閘門
 

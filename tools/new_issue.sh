@@ -118,8 +118,28 @@ TICKET="$DIR/$(printf '%02d' "$NEXT")-$SLUG.md"
     echo 'Touches:'
     echo 'Agent:'
     echo 'Level:'
+    echo 'Template: v2'
     echo
     echo "# ${SLUG//-/ }"
+    echo
+    echo '## 問題'
+    echo '<!-- 2–5 句白話：發生什麼、誰會撞到、不修的代價、做完要達到什麼；不寫檔名行號；Priority: 只寫等級＋短語，完整描述寫這裡 -->'
+    echo
+    echo '## 前提查證'
+    echo '<!-- 親手查過的事實：檔名、行號、現在的行為與實際輸出 -->'
+    echo
+    echo '## Decision'
+    echo '<!-- 裁掉每個設計選擇；最後一行寫 未裁事項：無 -->'
+    echo
+    echo '## 驗收條件'
+    echo '<!-- 具體測試 nodeid 或可執行指令＋期望輸出，以及反向突變 -->'
+    echo
+    echo '## 明確不要做的'
+    echo '<!-- 具名列出不要做的事；不接受單獨的「無」，要寫「無：<理由>」 -->'
+    echo
+    echo '## 冷讀'
+    echo '<!-- L2／L3 必填，L1 可刪 -->'
+    echo
 } > "$TICKET" || exit 1
 flock -u 9
 

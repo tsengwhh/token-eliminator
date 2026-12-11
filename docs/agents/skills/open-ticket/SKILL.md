@@ -54,4 +54,8 @@ description: 開票——把一件要做的事寫成實作端不必問就能做�
 7. **前端視覺的票**：版面或元素開始複雜時，先照 skill `svg-mockup` 畫設計稿、給使用者確認，把路徑寫進 Decision。
 8. **明確不要做的**：實作端會順手做的事，具名寫出來。沒有這一節就還不是 `ready-for-agent`。
 9. `./.protocol/tools/ticket_preflight.py <票檔>`：照它列的守衛（usage 字串、tools.md、MANIFEST、+x）補進 Decision；它警告相關測試超過合併前上限（只跑前 N 檔）時，拆票或在驗收點名關鍵測試。
-10. 提交：`.venv/bin/python .protocol/tools/check_queue.py && git add <票> && git commit ...`（用 `&&`，不要 `;`）。
+10. **冷讀（`Level: L2`／`L3` 必做，L1 免）**：
+    - 派法：`Agent({subagent_type: 'general-purpose', model: 'sonnet', prompt: <下列提示詞，路徑換成票檔絕對路徑>})`，不帶任何其他說明。Sonnet 就是 build-to-spec 實際接手的模型。
+    - 提示詞：`你是接手這張票的實作端。只讀這個檔案：<票檔絕對路徑>；不要讀對話紀錄，也沒有人會回答你。列出開工前你還需要問的每一個問題，每題一行，開頭標明卡在哪一節（前提查證／Decision／驗收條件／明確不要做的／header）；沒有就只回「無」。不要開始實作，不要改任何檔案。`
+    - 記錄：票內 `## 冷讀` 寫「日期、模型」，然後每一題一行「問題 → 處理（改了哪一節／為什麼不改）」；沒有提問寫「無提問」。有提問就先改票再升 `ready-for-agent`。
+11. 提交：`.venv/bin/python .protocol/tools/check_queue.py && git add <票> && git commit ...`（用 `&&`，不要 `;`）。
