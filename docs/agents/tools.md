@@ -146,6 +146,8 @@
 
 `decider_turn.sh` 與 `remote_chat_turn.sh` 在啟動 CLI 前檢查各自的角色契約；缺檔或不可讀時，stderr 列出契約路徑並 exit 2。確認使用的協定版本含有契約檔且掛載可讀，再重試 turn。
 
+`decider_loop.py` 的紅燈等待上限由環境變數 `CLAUDE_DECIDER_RED_WAIT_SECONDS` 設定（秒，預設 `1800`）；未設、空字串或無法轉成浮點數時使用預設值，設 `0` 即不等。這不是 `.protocol.json` 的設定鍵；等待與開票條件見 [整合規則](integration.md)〈master 紅了〉。
+
 **開第二個常駐 session 時，要給它 `SESSION_ROLE=implementer`**：
 
 ```bash

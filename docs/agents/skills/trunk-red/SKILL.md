@@ -14,6 +14,7 @@ description: trunk 紅（trunk_verify 報紅、看板「✗ trunk 紅」、使�
 ## 步驟
 
 1. **查表**：驗證者已自動確認的 `trunk flake` 走綠燈分支，機制與紀錄見 [`integration.md`](../../integration.md)〈預設路徑〉，單跑設定見 [`protocol-config.md`](../../protocol-config.md) 的 `trunk_flake_rerun`。確認未通過或未啟用時仍可能報紅，收到紅燈才繼續本程序。
+   若 `decider_loop` 印「等驗證完成再決定開不開票」，先交給它的有界等待，開票時機見 [`integration.md`](../../integration.md)〈master 紅了〉；收到 `red-` 事件就繼續以下查表，不另起一輪等待。
    跑 `./.protocol/tools/trunk_red_report.py`——印出 culprit、紅的測試、失敗輸出的區段、culprit 動了哪些檔，以及紅的測試單跑 3 次的 exit code（`--reruns N` 改次數）。若印「沒有紅」，直接到第 4 步確認驗證者存活。
 2. **判定**：
    - culprit 只動文件與票 → 先懷疑 flake（bisect 只停在第一個紅的 commit，不代表那個 commit 弄壞了什麼）。

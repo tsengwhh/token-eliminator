@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import ticket_header  # noqa: E402
 
-from premise_gate import has_premise  # noqa: E402
+from premise_gate import has_premise, spec_problems, template_version  # noqa: E402
 from rule_hit import record  # noqa: E402
 from session_role import OWNER_VALUES, STAGES, STATUS_TO_STAGE  # noqa: E402
 from touches import declared as declared_touches  # noqa: E402
@@ -467,6 +467,18 @@ def main() -> int:
                 'bad-owner',
                 f'`Owner: {owner}` is not an address ({", ".join(OWNER_VALUES)}) -> {rel}',
             )
+
+    for path in ISSUES:
+        if ticket_status(path) == 'ready-for-agent':
+            text = path.read_text(encoding='utf-8')
+            issues = spec_problems(text)
+            if issues:
+                rel = str(path.relative_to(REPO / '.scratch'))
+                joined = '；'.join(issues)
+                if template_version(text) == 'v2':
+                    problem('ready-ticket-spec-incomplete', f'ready-ticket-spec-incomplete: {rel}：{joined}')
+                else:
+                    print(f'warning: 舊票規格章節不全（無 Template: v2，只警告）：{rel}：{joined}')
 
     for path in ISSUES:
         if (ticket_status(path) == 'ready-for-agent'
