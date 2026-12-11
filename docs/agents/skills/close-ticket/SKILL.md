@@ -16,7 +16,8 @@ description: 關票——裁決端收到 needs-close 的票時，確認可以關
 
 1. **有沒有待裁的東西**：讀最後一個 Review 的「只列不擋」與 Resolution。有「只列不裁」或沒人裁過的事 → 不關，拆成新票或整張留 `needs-triage`。
 2. **改動已經驗過**：含程式碼的 commit 要在 `verified` 之內——`git merge-base --is-ancestor <改動的 commit> verified`。trunk 紅的期間不關（先處理紅，skill `trunk-red`）。
-3. **關**：拆分母票先走下節「母票證據承接」，其餘四條路擇一：
+3. **關**：拆分母票先走下節「母票證據承接」，其餘路徑擇一：
+   - **驗證轉綠自動送結案的未開工 `Red:` 票**：路由條件見 [整合規則](../../integration.md)〈master 紅了〉。先獨立核對 trunk 仍綠、`git merge-base --is-ancestor <Red 值> verified` 成功，再逐項讀 Decision／驗收，判斷 culprit 以外是否還有待做事項。有就改回 `ready-for-agent / push / implement`；沒有才寫 `## 關票`，列出核對的 verified SHA、culprit 與各項已無須實作的理由。這類票未實作，不套無 Review 的 L1 突變重跑分支；在 loop 工作樹內維持 `needs-close / decider / close` 並 commit，交排程器落地後在主樹執行 `close_ticket.sh`。無 loop 時才由裁決端直接用 `close_ticket.sh` 關票。
    - **審票棒貼了 `重現：` 行**（一般情況）：`./.protocol/tools/close_reproduced.py <票檔>`。它**不重跑突變**：只檢查最後一個 Review 有 `重現：` 行且附「突變被殺：紅 -> 綠」輸出，通過就關，**自己寫 `## 關票` 段並 commit**——之後不要再追加關票段。
    - **沒有任何 `## Review（…）` 段（L1 直送關票）**：同一條 `close_reproduced.py <票檔>`，改讀最後一個 `## Resolution` 段的 `重現：` 行，且**關票端會自己重跑**——在 master 的臨時 detached 樹逐行執行，任一行非 0 就不關票（exit 1，交給 `close-` 回合）；重跑前先查 `review_policy.review_required`（票頭與估算（`ticket_level.estimate`）皆須為 L1），任一非 L1 或 Touches 命中例外清單（`.protocol/tools/lib/review_policy.py`）就拒絕（「這張票需要審票棒」，exit 1）；`--check`／`--replay-only` 仍只解析不重跑。
    - **快車道（subagent 做、沒有獨立審票棒）**：自己重跑那一發突變（skill `reverse-mutation`，一票一發），票頭改 `needs-close / decider / close`，追加 `## 關票` 段寫明「審的人不是獨立棒」與你重跑的那一發，然後 `./.protocol/tools/close_ticket.sh <票檔>`。

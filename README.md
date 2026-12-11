@@ -44,6 +44,7 @@ flowchart TD
     C -- "Needs a human decision" --> H["ready-for-human / parked"]
     C -- "Decision made" --> D
 
+    D -- "Unstarted Red ticket: trunk green and verified contains culprit<br/>decider_loop routes for close adjudication" --> I
     D -- "Standard PUSH chain<br/>push_driver.py picks a model and dispatches a leg" --> E["One-shot implement leg<br/>implement in worktree + mutate.sh mutation<br/>integrate.sh --post-merge merges back to master"]
     D -- "Fast lane (finished on the spot, interactively)<br/>subagent_brief.sh" --> FT["build-to-spec subagent<br/>implement in worktree + caller integrates"]
 
@@ -62,6 +63,8 @@ flowchart TD
 
     I --> K["Third context: decider_loop / decider side<br/>close_reproduced.py checks evidence (L1 reruns the mutation)"]
     K -- "Evidence complete and verified" --> L["close_ticket.sh<br/>resolved / closed"]
+    K -- "Unstarted Red ticket has no remaining work" --> L
+    K -- "Unstarted Red ticket still has pending work" --> D
     K -- "Evidence missing or gap found" --> C
 
     style E fill:#fde2e4,stroke:#b5179e,color:#1f2328,stroke-width:2px
@@ -70,6 +73,8 @@ flowchart TD
     style K fill:#dbeafe,stroke:#1d4ed8,color:#1f2328,stroke-width:2px
     style L fill:#dcfce7,stroke:#15803d,color:#1f2328,stroke-width:2px
 ```
+
+Unstarted red tickets can also enter the close lane after verification turns green; eligibility is defined in the [integration rules](docs/agents/integration.md#master-紅了只有驗證者報只有裁決端開票). The [close-ticket procedure](docs/agents/skills/close-ticket/SKILL.md) checks for remaining work before closure.
 
 ### 2. System architecture and division of background services
 

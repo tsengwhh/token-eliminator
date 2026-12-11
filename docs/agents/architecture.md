@@ -77,6 +77,7 @@ flowchart TD
     H1 --> D
     C -- "裁完可做" --> D["ready-for-agent / push / implement"]
 
+    D -- "未開工 Red 票：trunk 綠且 verified 含 culprit<br/>decider_loop 送結案判斷" --> I
     D -- "標準路徑：push_driver.py<br/>依額度選 claude / codex / agy" --> E["一次性 implement 棒<br/>worktree 實作 + mutate.sh 突變<br/>integrate.sh --post-merge 併回 master"]
     D -- "快車道（當場做完）<br/>take_ticket.sh + subagent_brief.sh" --> FT["build-to-spec subagent<br/>worktree 實作 + 呼叫者整合"]
 
@@ -95,6 +96,8 @@ flowchart TD
 
     I --> K["第三個 context：decider_loop / 裁決端<br/>close_reproduced.py 檢查審票證據（L1 驗 review_policy 並重跑突變）"]
     K -- "證據齊備且在 verified 內" --> L["close_ticket.sh<br/>resolved / closed"]
+    K -- "未開工 Red 票已無待做事項" --> L
+    K -- "未開工 Red 票仍有待做事項" --> D
     K -- "證據缺項或發現落差" --> C
 
     style E fill:#fde2e4,stroke:#b5179e,color:#1f2328,stroke-width:2px
@@ -103,6 +106,8 @@ flowchart TD
     style K fill:#dbeafe,stroke:#1d4ed8,color:#1f2328,stroke-width:2px
     style L fill:#dcfce7,stroke:#15803d,color:#1f2328,stroke-width:2px
 ```
+
+未開工修紅票的自動退場條件見 [整合規則](integration.md#master-紅了只有驗證者報只有裁決端開票)，關票回合的逐項判斷見 [close-ticket](skills/close-ticket/SKILL.md)。
 
 **圖中四個核心迴圈**：
 - **粉紅／藍紫（PUSH 執行鏈）**：`implement` 與 `review` 各自是獨立的一次性 session，跨模型互審（預設不同於實作棒的 CLI），彼此不共享對話記憶。
@@ -161,6 +166,7 @@ stateDiagram-v2
     needs_info --> ready_for_agent: 條件成立升格
     ready_for_agent --> needs_review: implement 棒或快車道完成
     ready_for_agent --> needs_close: L1 implement 且不在例外清單
+    ready_for_agent --> needs_close: 未開工 Red 票且 trunk 綠、verified 含 culprit
     ready_for_agent --> needs_triage: 實作遇規格落差
     ready_for_agent --> wontfix: 決定不做
     needs_review --> needs_close: 審過通過（含 重現： 行）

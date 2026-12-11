@@ -832,7 +832,7 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
                       '等驗證完成再決定開不開票', flush=True)
             else:
                 red_processed.add(culprit)
-                start_event('red-', decider_red.red_prompt(trunk, culprit),
+                start_event('red-', decider_red.red_prompt(trunk, culprit, origin=decider_red.culprit_origin_ticket(REPO, culprit)),
                            lane=URGENT, undo=lambda: red_processed.discard(culprit))
         print('trunk 紅，只處理 Red: 待裁／審核票', flush=True)
     handle_flake_alerts()

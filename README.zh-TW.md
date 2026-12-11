@@ -43,6 +43,7 @@ flowchart TD
     C -- "需要人決定" --> H["ready-for-human / parked"]
     C -- "裁決完成" --> D
 
+    D -- "未開工 Red 票：trunk 綠且 verified 含 culprit<br/>decider_loop 送結案判斷" --> I
     D -- "標準 PUSH 鏈<br/>push_driver.py 自動選模型派棒" --> E["一次性 implement 棒<br/>worktree 實作 + mutate.sh 突變<br/>integrate.sh --post-merge 併回 master"]
     D -- "快車道（互動當場做完）<br/>subagent_brief.sh" --> FT["build-to-spec subagent<br/>worktree 實作 + 呼叫者整合"]
 
@@ -61,6 +62,8 @@ flowchart TD
 
     I --> K["第三個 context：decider_loop / 裁決端<br/>close_reproduced.py 檢查證據（L1 重跑突變）"]
     K -- "證據齊備且已驗證" --> L["close_ticket.sh<br/>resolved / closed"]
+    K -- "未開工 Red 票已無待做事項" --> L
+    K -- "未開工 Red 票仍有待做事項" --> D
     K -- "證據缺項或發現落差" --> C
 
     style E fill:#fde2e4,stroke:#b5179e,color:#1f2328,stroke-width:2px
@@ -69,6 +72,8 @@ flowchart TD
     style K fill:#dbeafe,stroke:#1d4ed8,color:#1f2328,stroke-width:2px
     style L fill:#dcfce7,stroke:#15803d,color:#1f2328,stroke-width:2px
 ```
+
+驗證轉綠後，未開工修紅票也可送結案；條件見 [整合規則](docs/agents/integration.md#master-紅了只有驗證者報只有裁決端開票)，關票前依 [close-ticket](docs/agents/skills/close-ticket/SKILL.md) 判斷是否仍有待做事項。
 
 ### 2. 系統架構與背景服務分工
 

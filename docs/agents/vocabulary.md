@@ -43,7 +43,7 @@ header 各欄位的說明在 [`issue-tracker.md`](issue-tracker.md)。
 | `needs-info` | **等一個還不存在的事實。** 說不出「該由誰回答」：等的是資料或另一張票，不是人 |
 | `ready-for-agent` | **寫清楚了，可以派實作。** 驗收條件寫在票上 |
 | `needs-review` | **有人改完了，請審這份改動。** 只有這一個意思 |
-| `needs-close` | **審過了（或 L1 實作棒直送），等關票。** 只有裁決端能關 |
+| `needs-close` | **等裁決端判斷關票。** 來源含審過、L1 實作棒直送，或驗證轉綠的未開工修紅票（見 [整合規則](integration.md#master-紅了只有驗證者報只有裁決端開票)） |
 | `ready-for-human` | **要人親自動手。** 這也是收尾閘門的正式出口 |
 | `resolved` / `wontfix` | **已經關了。** 一個是做了，一個是不做 |
 

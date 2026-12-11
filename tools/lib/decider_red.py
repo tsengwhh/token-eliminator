@@ -12,6 +12,7 @@ for _tool_slot in (_tools_dir, _tools_dir / "lib", _tools_dir / "internal"):
 from datetime import datetime
 import fcntl
 import os
+import re
 import subprocess
 
 from board_model import header_value
@@ -47,13 +48,87 @@ def is_red_ticket(repo: Path, ticket: str) -> bool:
     return bool(header_value(text, 'Red'))
 
 
-def red_prompt(trunk: dict, culprit: str) -> str:
-    return ('事件：trunk 紅，沒有票指名 culprit\n'
-                       f"culprit: {culprit} {trunk['culprit_subject']}\n"
-                       + '\n'.join(trunk['red_tests']) + '\n'
-                       '依 .protocol/docs/agents/integration.md〈master 紅了〉開票指名 culprit 前 7 碼；\n'
-                       '開的票票頭要有 Red: <culprit 前 7 碼>（看板與派工器只認這個）。\n'
-                       '開完跑 ./.protocol/tools/services.sh start 讓驗證者重新驗。\n')
+def ticket_by_number(repo: Path, feature: str | None, number: int) -> str | None:
+    """Repo-relative ticket path for issues/<number>, unique across the features searched."""
+    pattern = f'.scratch/{feature}/issues/*.md' if feature else '.scratch/*/issues/*.md'
+    matches = sorted(
+        p.relative_to(repo).as_posix()
+        for p in repo.glob(pattern)
+        if (m := re.match(r'(\d+)-', p.name)) and int(m[1]) == number
+    )
+    return matches[0] if len(matches) == 1 else None
+
+
+def culprit_origin_ticket(repo: Path, culprit: str) -> str | None:
+    """`issues/880`: the ticket whose work introduced `culprit`, from (i) the commit message, else (ii) a push-leg merge."""
+    try:
+        msg_proc = subprocess.run(
+            ['git', 'log', '-1', '--format=%B', culprit],
+            cwd=repo, capture_output=True, text=True,
+        )
+    except OSError:
+        return None
+    if msg_proc.returncode == 0:
+        m = re.search(r'(?<![\w/-])(?:([a-z0-9]+(?:-[a-z0-9]+)*)/)?issues/0*(\d+)(?!\d)', msg_proc.stdout)
+        if m:
+            found = ticket_by_number(repo, m.group(1), int(m.group(2)))
+            if found is not None:
+                return found
+    try:
+        merges_proc = subprocess.run(
+            ['git', 'log', '--all', '--merges', '--format=%H%x09%P%x09%s'],
+            cwd=repo, capture_output=True, text=True,
+        )
+    except OSError:
+        return None
+    if merges_proc.returncode != 0:
+        return None
+    for line in merges_proc.stdout.splitlines():
+        parts = line.split('\t', 2)
+        if len(parts) != 3:
+            continue
+        _sha, parents_str, subject = parts
+        parents = parents_str.split()
+        if len(parents) != 2:
+            continue
+        sm = re.match(r'^Merge master \([0-9a-f]+\) into push/(\S+)$', subject)
+        if not sm:
+            continue
+        branch_first = sm.group(1).split('/', 1)[0]
+        bm = re.match(r'^-scratch-(.+?)-issues-(\d+)-', branch_first)
+        if not bm:
+            continue
+        p1, p2 = parents
+        try:
+            in_p1 = subprocess.run(
+                ['git', 'merge-base', '--is-ancestor', culprit, p1],
+                cwd=repo, capture_output=True,
+            ).returncode == 0
+            in_p2 = subprocess.run(
+                ['git', 'merge-base', '--is-ancestor', culprit, p2],
+                cwd=repo, capture_output=True,
+            ).returncode == 0
+        except OSError:
+            return None
+        if in_p1 and not in_p2:
+            found = ticket_by_number(repo, bm.group(1), int(bm.group(2)))
+            if found is not None:
+                return found
+    return None
+
+
+def red_prompt(trunk: dict, culprit: str, origin: str | None = None) -> str:
+    base = ('事件：trunk 紅，沒有票指名 culprit\n'
+            f"culprit: {culprit} {trunk['culprit_subject']}\n"
+            + '\n'.join(trunk['red_tests']) + '\n'
+            '依 .protocol/docs/agents/integration.md〈master 紅了〉開票指名 culprit 前 7 碼；\n'
+            '開的票票頭要有 Red: <culprit 前 7 碼>（看板與派工器只認這個）。\n'
+            '開完跑 ./.protocol/tools/services.sh start 讓驗證者重新驗。\n')
+    if origin:
+        return (base
+                + f'原票：{origin}\n'
+                + f'在原票票尾追加一行「- <YYYY-MM-DD> trunk 紅：本票的 commit {culprit[:7]} 被二分為 culprit，修紅票 <新票路徑>」（先 ./.protocol/tools/claim_ticket.sh 領原票，領不到就寫進新票的〈只列不擋〉）；新開的修紅票內文寫明原票路徑。\n')
+    return base + '原票：查無（commit 訊息沒有 issues/NNN，也不在任何 push 棒的 Merge master 合併裡）\n'
 
 
 def _unstarted_red_culprit(text: str, rel: str, busy: set[str], scheduler) -> str | None:
