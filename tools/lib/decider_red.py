@@ -9,9 +9,15 @@ for _tool_slot in (_tools_dir, _tools_dir / "lib", _tools_dir / "internal"):
     sys.path.insert(0, str(_tool_slot))
 # End tool import bootstrap
 
+from datetime import datetime
+import fcntl
 import os
+import subprocess
 
 from board_model import header_value
+from repo_scope import repo_scope_id
+import run_state
+import ticket_header
 
 RED_WAIT_SECONDS_DEFAULT = 1800
 
@@ -48,3 +54,88 @@ def red_prompt(trunk: dict, culprit: str) -> str:
                        '依 .protocol/docs/agents/integration.md〈master 紅了〉開票指名 culprit 前 7 碼；\n'
                        '開的票票頭要有 Red: <culprit 前 7 碼>（看板與派工器只認這個）。\n'
                        '開完跑 ./.protocol/tools/services.sh start 讓驗證者重新驗。\n')
+
+
+def _unstarted_red_culprit(text: str, rel: str, busy: set[str], scheduler) -> str | None:
+    red = ticket_header.field(text, 'Red')
+    if not red or ticket_header.status(text) != 'ready-for-agent':
+        return None
+    if ticket_header.field(text, 'Actor'):
+        return None
+    if rel in busy:
+        return None
+    if scheduler is not None and getattr(scheduler, 'is_claimed', None) and scheduler.is_claimed(rel):
+        return None
+    return red
+
+
+def _route_cleared_red_ticket(repo: Path, path: Path, rel: str, verified: str, *, scheduler, notify) -> bool:
+    lock_path = (Path(os.environ.get('XDG_RUNTIME_DIR') or '/tmp')
+                 / f'claude-integration-queue-{repo_scope_id(repo)}' / 'queue.lock')
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open('w') as lock_handle:
+        fcntl.flock(lock_handle, fcntl.LOCK_EX)
+        state = run_state.in_flight(repo)
+        if not state.known:
+            return False
+        busy = run_state.in_flight_ticket_paths(list(state.runs))
+        try:
+            current = path.read_text(encoding='utf-8')
+        except OSError:
+            return False
+        red = _unstarted_red_culprit(current, rel, busy, scheduler)
+        if not red:
+            return False
+        updated = ticket_header.set_header(current, status='needs-close', owner='decider', stage='close')
+        today = datetime.now().strftime('%Y-%m-%d')
+        section = (
+            f'\n## 驗證轉綠，自動送結案（{today}）\n\n'
+            f'- verified `{verified[:12]}` 已包含 culprit `{red}`，trunk 綠；本票沒有 Actor:、沒有在飛棒，尚未開工。\n'
+            '- decider_loop 依 issues/879 送結案路由；關票端若判斷本票還有 culprit 以外的待做事項，改回 ready-for-agent。\n'
+        )
+        if not updated.endswith('\n'):
+            updated += '\n'
+        path.write_text(updated + section, encoding='utf-8')
+        add = subprocess.run(['git', 'add', '--', rel], cwd=repo, capture_output=True, text=True)
+        if add.returncode != 0:
+            msg = f'主樹退場修紅票 git add 失敗（{rel}）：{add.stderr.strip()[-200:]}'
+            print(msg, flush=True)
+            if notify:
+                notify(msg)
+            return False
+        commit = subprocess.run(
+            ['git', 'commit', '-m', f'docs: route cleared red ticket {rel} to close (issues/879)', '--only', '--', rel],
+            cwd=repo, capture_output=True, text=True,
+        )
+        if commit.returncode != 0:
+            msg = f'主樹退場修紅票 git commit 失敗（{rel}）：{(commit.stderr or commit.stdout).strip()[-200:]}'
+            print(msg, flush=True)
+            if notify:
+                notify(msg)
+            return False
+        return True
+
+
+def retire_cleared_red_tickets(repo: Path, verified: str, *, scheduler=None, notify=None) -> list[str]:
+    """`issues/879`: trunk is green and `verified` contains the culprit -- route
+    never-started `Red:` tickets to the close lane instead of leaving them ready."""
+    state = run_state.in_flight(repo)
+    if not state.known:
+        return []
+    busy = run_state.in_flight_ticket_paths(list(state.runs))
+    routed = []
+    for path in sorted(repo.glob('.scratch/*/issues/*.md')):
+        rel = path.relative_to(repo).as_posix()
+        try:
+            text = path.read_text(encoding='utf-8')
+        except OSError:
+            continue
+        red = _unstarted_red_culprit(text, rel, busy, scheduler)
+        if not red:
+            continue
+        if subprocess.run(['git', 'merge-base', '--is-ancestor', red, verified],
+                          cwd=repo, capture_output=True).returncode != 0:
+            continue
+        if _route_cleared_red_ticket(repo, path, rel, verified, scheduler=scheduler, notify=notify):
+            routed.append(rel)
+    return routed

@@ -734,6 +734,7 @@ def _inbox_key(line: str) -> InboxKey:
 
 def _is_red_ticket(ticket: str) -> bool:
     return decider_red.is_red_ticket(REPO, ticket)
+def _retire_cleared_red_tickets(verified: str) -> list[str]: return decider_red.retire_cleared_red_tickets(REPO, verified, scheduler=_scheduler, notify=_notify)
 
 def _audit_due(repo: Path, *, interval_days: int, now: datetime | None = None) -> bool:
     if interval_days <= 0:
@@ -840,6 +841,9 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
         _red_wait_since.clear()
         decider_delivery.forget(_active_delivery(), 'red-')
         recheck_info(info_checks if info_checks is not None else {}, trunk.get('verified'))
+        if trunk.get('verified'):
+            for rel in _retire_cleared_red_tickets(trunk['verified']):
+                print(f'修紅票 {rel}：verified 已含 culprit、尚未開工，送結案路由', flush=True)
     current = hits()
     keys = {line: _inbox_key(line) for line in current}
     processed.intersection_update(keys.values())
