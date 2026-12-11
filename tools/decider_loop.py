@@ -199,7 +199,7 @@ CLOSE_TURN_BOUNDARY = (
     '若不能關，依既有規則改票頭並 commit。'
 )
 STARTED, DEFERRED, FAILED = 'started', 'deferred', 'failed'
-URGENT, GENERAL = 'urgent', 'general'
+URGENT, GENERAL, UPKEEP = 'urgent', 'general', 'upkeep'
 
 
 def _read_master_status(subject: str | None) -> str:
@@ -226,7 +226,8 @@ class Scheduler:
         self.backlog: list[tuple] = []
         self.deliveries: dict[str, dict] = {}
         self.slots = {URGENT: int(os.environ.get('DECIDER_LOOP_URGENT_SLOTS', '1')),
-                      GENERAL: int(os.environ.get('DECIDER_LOOP_GENERAL_SLOTS', '2'))}
+                      GENERAL: int(os.environ.get('DECIDER_LOOP_GENERAL_SLOTS', '2')),
+                      UPKEEP: int(os.environ.get('DECIDER_LOOP_UPKEEP_SLOTS', '1'))}
         self.claims_dir = runtime_dir() / 'claims'
         self._leases: dict[str, worktree_lease.WorktreeLease] = {}
 
@@ -783,7 +784,7 @@ def maybe_start_periodic_audit(*, trunk_red: bool, inbox_nonempty: bool) -> None
             audit_started_date = None
 
     audit_started_date = today
-    start_event('audit-', prompt, lane=GENERAL, undo=undo)
+    start_event('audit-', prompt, lane=UPKEEP, undo=undo)
 
 
 def _lease_stale_idle(now: float) -> tuple[float, float] | None:
@@ -933,7 +934,7 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
                 elif process_change:
                     start_event('skills-', f'事件：流程變更的票已關，做一次技能維護\n票：{ticket}\n'
                                 '照 skill `skill-upkeep`（.protocol/docs/agents/skills/skill-upkeep/SKILL.md）。\n'
-                                f'來源版本：{fingerprint}\n', subject=ticket)
+                                f'來源版本：{fingerprint}\n', subject=ticket, lane=UPKEEP)
                     print(f'技能維護 {ticket}：已排一個回合', flush=True)
 
             if _scheduler is not None:
