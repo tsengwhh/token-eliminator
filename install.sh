@@ -204,7 +204,7 @@ target = Path(sys.argv[1])
 dry_run = sys.argv[2] == '1'
 ignore = target / '.gitignore'
 original = ignore.read_bytes() if ignore.exists() else b''
-required = [b'.scratch/rule-hits.log', b'.env.notify', b'/.protocol']
+required = [b'.scratch/rule-hits.log', b'.env.notify', b'/.protocol', b'.protocol.local.json']
 missing = [line for line in required if line not in original.split(b'\n')]
 if missing:
     if not dry_run:
@@ -284,7 +284,7 @@ if [ "$DRY_RUN" -eq 0 ]; then
     done
 fi
 
-SETTINGS_HOOKS_REL='docs/agents/settings-hooks.json'; SKELETON_REL='docs/agents/protocol-config.skeleton.json'  # mount-literal
+SETTINGS_HOOKS_REL='docs/agents/settings-hooks.json'; SKELETON_REL='docs/agents/protocol-config.skeleton.json'; FIELDS_REL='docs/agents/protocol-config.fields.json'  # mount-literal
 
 merge_settings() {
     "$1" -S - "$TARGET" "$HERE" "$DRY_RUN" "$UPSTREAM_SHA" "$SETTINGS_HOOKS_REL" <<'PYEOF'
@@ -382,6 +382,67 @@ elif [ -e "$TARGET/.protocol.json" ]; then
     printf '\n.protocol.json 已經在了，沒有動它。**設定是你的，不是上游的。**\n'
 fi
 
+python3 -S - "$TARGET" "$HERE" "$UPSTREAM_SHA" "$FIELDS_REL" "$SKELETON_REL" "$DRY_RUN" <<'PYFIELDS'
+import json, subprocess, sys
+target, here, sha, fields_rel, skeleton_rel, dry_run = sys.argv[1:7]
+
+
+def git_show(rel):
+    return subprocess.run(['git', '-C', here, 'show', f'{sha}:{rel}'], capture_output=True)
+
+
+def load_object(raw):
+    value = json.loads(raw)
+    if not isinstance(value, dict):
+        raise ValueError('頂層不是物件')
+    return value
+
+
+try:
+    shown = git_show(fields_rel)
+    fields = load_object(shown.stdout)['fields'] if shown.returncode == 0 else None
+    if not isinstance(fields, dict):
+        fields = None
+except (ValueError, KeyError):
+    fields = None
+if fields is None:
+    print('這個版本沒有欄位登記，略過欄位比對。')
+    sys.exit(0)
+cfg_path = target + '/.protocol.json'
+try:
+    try:
+        raw = open(cfg_path, 'rb').read()
+    except FileNotFoundError:
+        shown = git_show(skeleton_rel)
+        raw = shown.stdout if shown.returncode == 0 else b'{}'
+    cfg = load_object(raw)
+except (ValueError, OSError) as exc:
+    print(f'無法解析 .protocol.json，略過欄位比對：{exc}')
+    sys.exit(0)
+local = {}
+try:
+    local = load_object(open(target + '/.protocol.local.json', 'rb').read())
+except FileNotFoundError:
+    pass
+except (ValueError, OSError):
+    print('無法解析 .protocol.local.json，比對時當作沒有這個檔')
+written = set(cfg) | set(local)
+missing = [key for key, field in fields.items() if field['category'] != 'retired' and key not in written]
+if missing:
+    print()
+    print('新版有、你還沒寫的欄位（走內建預設；install 不會寫進你的檔案，鍵表見 .protocol/docs/agents/protocol-config.md）：')
+    for key in missing:
+        field = fields[key]
+        label = '操作參數，可放 .protocol.local.json' if field['category'] == 'operational' else 'repo 性質'
+        shown_default = json.dumps(field['default'], ensure_ascii=False) if 'default' in field else field.get('default_note', '')
+        print(f'  {key} [{label}] 預設：{shown_default}')
+for name, document in (('.protocol.json', cfg), ('.protocol.local.json', local)):
+    for key, field in fields.items():
+        if field['category'] == 'retired' and key in document:
+            tail = '（目前仍當相容別名讀取）' if field.get('still_read') else ''
+            print(f"警告：{name} 的 {key} 已退場，請改用 {field['replacement']}{tail}")
+PYFIELDS
+[ $? -eq 0 ] || die '無法比對 .protocol.json 欄位'
 
 for queue_file in QUEUE.md QUEUE-archive.md; do
     [ ! -e "$TARGET/.scratch/$queue_file" ] || continue

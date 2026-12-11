@@ -75,6 +75,11 @@
 | `queue_stall_cooldown_seconds` | `push_driver.py` | `push_driver` 全域 queue 停滯通知的冷卻秒數，避免連續洗版（`issues/609`） | `3600` |
 | `touches_mode` | `push_driver.py`、`push_one.sh` | `Touches:` 重疊派工模式；合法值為 `"soft"`（優先錯開不重疊票，有空槽時每條重疊路徑在飛＋本輪已選合計最多 2 棒）或 `"strict"`（任一重疊即擋，最多 1 棒）；非法值退回預設。`After:` 與空 `Touches:` 在兩種模式皆維持硬擋 | `"soft"` |
 
+欄位登記 `.protocol/docs/agents/protocol-config.fields.json` 是列表用的登記（鍵 → 類別 → 內建預設），**不是執行期來源**，工具不讀它。
+類別：`repo`（repo 性質，寫進 `.protocol.json`）、`operational`（操作參數，可放 `.protocol.local.json`）、`retired`（已退場，附替代鍵）。
+`install.sh` 首裝與升級時會印出「新版有、你還沒寫的欄位」與退場欄位警告，**不改你的任何檔案**；
+它也會把 `.protocol.local.json` 加進消費端 `.gitignore`。
+
 ## 啟動前確認角色候選與權重
 
 三組角色權重由 `protocol_config.resolve_role_policies()` 從同一份設定快照解析，三角色皆走權重制。缺省實作與 decider 均使用 Codex1/Claude1（可能用到 Claude）；review 缺省／空物件沿用實作；實作新舊鍵與 decider 的空物件 `{}` 均屬非法值，不能冒充缺省。已退場的 `decider_agents` 鍵不可留存，出現即拒絕裁決端派工。

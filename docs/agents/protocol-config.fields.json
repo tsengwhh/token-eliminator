@@ -1,0 +1,242 @@
+{
+ "fields": {
+  "implement_agent_weights": {
+   "category": "operational",
+   "default": {
+    "codex": 1,
+    "claude": 1
+   }
+  },
+  "push_agent_weights": {
+   "category": "retired",
+   "default": {
+    "codex": 1,
+    "claude": 1
+   },
+   "replacement": "implement_agent_weights",
+   "still_read": true
+  },
+  "claude_implement_model": {
+   "category": "operational",
+   "default_note": "留空／未設走原預設：L0/L1 為 claude-haiku-5-5，其餘 sonnet"
+  },
+  "agy_implement_model": {
+   "category": "repo",
+   "default_note": "留空／未設走原預設 gemini-4-neon-medium"
+  },
+  "codex_implement_effort": {
+   "category": "operational",
+   "default_note": "留空／未設不帶 effort"
+  },
+  "claude_review_model": {
+   "category": "operational",
+   "default_note": "留空／未設走原預設 opus"
+  },
+  "claude_effort": {
+   "category": "operational",
+   "default": {
+    "opus": "medium",
+    "sonnet": "low",
+    "haiku": "low"
+   }
+  },
+  "agent_wall_clock_seconds": {
+   "category": "operational",
+   "default": {
+    "claude": 1800,
+    "codex": 1800,
+    "agy": 1800
+   }
+  },
+  "agent_stall_seconds": {
+   "category": "operational",
+   "default": {
+    "claude": 660,
+    "codex": 660,
+    "agy": 660
+   }
+  },
+  "host_health_guard_enabled": {
+   "category": "operational",
+   "default": true
+  },
+  "host_load_pause_ratio": {
+   "category": "operational",
+   "default": 0.85
+  },
+  "host_load_resume_ratio": {
+   "category": "operational",
+   "default": 0.6
+  },
+  "host_load_alert_seconds": {
+   "category": "operational",
+   "default": 120.0
+  },
+  "wall_clock_breaker_limit": {
+   "category": "repo",
+   "default": 2
+  },
+  "level_modules": {
+   "category": "repo",
+   "default": {}
+  },
+  "level_thresholds": {
+   "category": "repo",
+   "default": {}
+  },
+  "agy_fallback_model": {
+   "category": "repo",
+   "default": "claude-sonnet-5-5-medium"
+  },
+  "review_agent_weights": {
+   "category": "operational",
+   "default": {}
+  },
+  "review_cross_agent": {
+   "category": "repo",
+   "default": true
+  },
+  "audit_interval_days": {
+   "category": "operational",
+   "default": 7
+  },
+  "decider_agent_weights": {
+   "category": "operational",
+   "default": {
+    "codex": 1,
+    "claude": 1
+   }
+  },
+  "agent_min_quota_percent": {
+   "category": "repo",
+   "default": 1
+  },
+  "decider_min_quota_percent": {
+   "category": "retired",
+   "default": 1,
+   "replacement": "agent_min_quota_percent",
+   "still_read": true
+  },
+  "protected_paths": {
+   "category": "repo",
+   "default": []
+  },
+  "protected_paths_reason": {
+   "category": "repo",
+   "default": "這個指令會寫入受保護路徑，已擋下（.protocol/tools/hooks/kill_guard.py）：{form}\n\n此路徑在 .protocol.json 的 protected_paths 清單中，禁止在除錯、手動驗證或臨時腳本裡直接寫入或刪除。\n若需測試，請先複製到臨時位置操作；真的需要修改時，請由使用者在自己的終端機執行。"
+  },
+  "document_exemptions": {
+   "category": "repo",
+   "default": [
+    ".scratch/",
+    "docs/",
+    "CLAUDE.md"
+   ]
+  },
+  "protocol_features": {
+   "category": "repo",
+   "default": [
+    "session-workflow",
+    "push-lifecycle",
+    "two-clients"
+   ]
+  },
+  "product_features": {
+   "category": "repo",
+   "default": []
+  },
+  "verify_prefilter_words": {
+   "category": "repo",
+   "default": [
+    "verify",
+    "test-backend",
+    "merge",
+    "pytest",
+    "npm",
+    "needs_reverify",
+    "close_ticket",
+    "push_one"
+   ]
+  },
+  "exit_code_commands": {
+   "category": "repo",
+   "default": {
+    "make": [
+     "verify",
+     "test-backend"
+    ],
+    "git": [
+     "merge"
+    ],
+    "npm": [
+     "test"
+    ],
+    "bare": [
+     "pytest"
+    ],
+    "scripts": [
+     "needs_reverify.sh",
+     "close_ticket.sh",
+     "push_one.sh"
+    ]
+   }
+  },
+  "worktree_links": {
+   "category": "repo",
+   "default_note": ".venv"
+  },
+  "domain_doc_note": {
+   "category": "repo",
+   "default_note": "空字串（不印領域提示句）"
+  },
+  "trunk_flake_rerun": {
+   "category": "repo",
+   "default_note": "env -u PYTEST_ADDOPTS .venv/bin/python -m pytest -q -p no:xdist"
+  },
+  "premerge_fast_checks": {
+   "category": "repo",
+   "default_note": "無（空清單，行為不變）"
+  },
+  "premerge_related_tests": {
+   "category": "repo",
+   "default": true
+  },
+  "push_pytest_addopts": {
+   "category": "repo",
+   "default_note": "-n max(1, 核心數//3)，只在 .venv 能 import xdist 時才設"
+  },
+  "max_concurrent": {
+   "category": "operational",
+   "default": 3
+  },
+  "max_landed_legs": {
+   "category": "operational",
+   "default": 6
+  },
+  "max_leg_hits": {
+   "category": "operational",
+   "default": 2
+  },
+  "max_ticket_cost_usd": {
+   "category": "operational",
+   "default": 30.0
+  },
+  "queue_stall_seconds": {
+   "category": "operational",
+   "default": 1800
+  },
+  "queue_stall_cooldown_seconds": {
+   "category": "operational",
+   "default": 3600
+  },
+  "touches_mode": {
+   "category": "repo",
+   "default": "soft"
+  },
+  "decider_agents": {
+   "category": "retired",
+   "replacement": "decider_agent_weights",
+   "still_read": false
+  }
+ }
+}
