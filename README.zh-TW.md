@@ -66,6 +66,11 @@ flowchart TD
     K -- "未開工 Red 票已無待做事項" --> L
     K -- "未開工 Red 票仍有待做事項" --> D
     K -- "證據缺項或發現落差" --> C
+    K -- "共用守衛 exit 6" --> CF["凍結關票路徑<br/>保留 needs-close；其他事件照常"]
+    CF -- "無同名未結 Blocker 票" --> BF["一個 blocker- 回合<br/>開 Blocker + Origin 修復票"]
+    BF --> D
+    TV -. "verified 前進：重查共用守衛" .-> CF
+    CF -- "守衛轉綠：解凍重試被擋票" --> I
 
     style E fill:#fde2e4,stroke:#b5179e,color:#1f2328,stroke-width:2px
     style R fill:#e0e7ff,stroke:#4338ca,color:#1f2328,stroke-width:2px

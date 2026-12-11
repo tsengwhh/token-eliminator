@@ -31,7 +31,7 @@ description: 派工——派 PUSH 棒（push_one.sh 的 exit 碼、併發與預�
 - 鏈的續棒不受上限限制。
 - driver（`--watch`／`--dispatch-ready`）救援只有 started、沒有 finished 且無人持鎖、票頭 `Owner: push` 且 `Stage:` 仍等於原棒階段的 candidates，再將 ready 與 unclaimed（needs-review）合併排序派工。救援與合併佇列共用容量與 `touches_mode` 限制；candidate 達 `max_leg_hits` 就路由 decider，否則非同步重跑原階段，branch 存在才用 `CLAUDE_PUSH_PREVIOUS_BRANCH` 交接。即使 branch 已有 hand-off commit，仍由下一棒接續，watch 不另做 integrate。`--run-one` 維持同步。
 - L1 實作棒完成後直送 `needs-close / decider / close`、不派審票棒，關票端重跑 Resolution 的突變；Touches 命中例外清單（`.protocol/tools/lib/review_policy.py`），或票頭 `Level`／估算等級（`ticket_level.estimate`）非 L1 的票仍須審票棒，`close_reproduced.py` 會拒絕。
-- ready 與 review 合併排序：依 `Priority:` 高→中→低，認不出來當中；同級 review 先於 implement，再照票路徑排序。任何階段的 `After:` 都要等指名的票落地才派（看板「等 N 落地」）。
+- ready 與 review 合併排序：先 `Red:` 票，再 `Blocker:` 票，最後其他票；各組內依 `Priority:` 高→中→低，認不出來當中，同級 review 先於 implement，再照票路徑排序。任何階段的 `After:` 都要等指名的票落地才派（看板「等 N 落地」）。
 - `push_driver` 第一輪依序處理救援與 ready/review 合併佇列，優先選與在飛及本輪已選票完全不重疊的候選；再依 `touches_mode` 決定是否用重疊候選補空槽，同輪仍先救援。模式、上限與啟動器限制見 [protocol-config.md](../../protocol-config.md) 的 `touches_mode`。`After:` 與空 `Touches:` 在救援、implement、review 都硬擋。因重疊暫緩的票留給下一輪重試，**不要手動停成 `parked` 等人放行。**
 - **trunk 紅時**：救援、ready 與 review 續棒共用的 `Red:` 篩選及其他派工條件見 [`integration.md`](../../integration.md)〈自動派工〉；開修紅票照 [trunk-red](../trunk-red/SKILL.md)。
 - **主機健康守門**：`push_driver` 派工前會檢查主機 `load1m / nproc` 遲滯暫緩與跨票連續撞牆鐘熔斷，任一觸發時同時擋住救援與一般待派票並發去重告警（附 top 5 CPU `comm`）。高負載在負載回落至恢復門檻以下後自動解除；熔斷不自動恢復，須執行 `./.protocol/tools/push_driver.py --reset-health-breaker` 或冷重啟 `push_driver`（源碼熱重載不清除）。開關與門檻見 [protocol-config.md](../../protocol-config.md)（`host_health_guard_enabled`、`host_load_*`、`wall_clock_breaker_limit`），旗標與狀態檔位置見 [tools.md](../../tools.md#自動派工)。

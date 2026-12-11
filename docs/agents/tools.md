@@ -25,7 +25,7 @@
 | 開一棵 worktree（多個 session 併行時一律用它） | `new_worktree.sh fix-<票號> --branch` |
 | 反向突變：確認測試真的量得到那個值 | `mutate.sh <檔案> <old> <new> [--expect-red <測試>] [--record <票檔>] -- <測試指令>` |
 | 把一棵 worktree 整合回主線，連同驗證與清理 | `integrate.sh <worktree\|run-id>` |
-| 文件類改動（票、`docs/`、`CLAUDE.md`、skills）從 worktree 落地到 master：同一把排隊鎖、路徑白名單、認領／票頭快照／`Red:`／`Origin:` 唯一檢查；不收程式碼、不碰 `QUEUE.md` | `land.sh <worktree> [--claims <檔>] [--snapshot <檔>]` |
+| 文件類改動（票、`docs/`、`CLAUDE.md`、skills）從 worktree 落地到 master：同一把排隊鎖、路徑白名單、認領／票頭快照／`Red:`／`Origin:`／`Blocker:` 同值未結票去重（exit 8）；不收程式碼、不碰 `QUEUE.md` | `land.sh <worktree> [--claims <檔>] [--snapshot <檔>]` |
 | 清掉已經併入、也沒人持有的舊 worktree | `integrate.sh --prune`（預設只預覽，要加 `--yes`） |
 | 排隊整合：先取排隊鎖、再取讓路鎖；逾時及重試規則見 [integration.md](integration.md)〈整合與 trunk 驗證互相讓路〉；整合後由 `trunk_verify.sh` 驗 master | `integrate.sh --post-merge <worktree> [-- <測試指令...>]` |
 | 整合遇 `exit 11`：保留衝突現場，stderr 列衝突檔與 master commit 摘要；自解、重試與止損依 [integration.md](integration.md)〈`exit 11` 衝突自解與止損〉 | `integrate.sh`（一般與 `--post-merge` 模式） |
@@ -36,7 +36,7 @@
 | 原子領回 ready implement 票給互動快車道，建 worktree 並印提示 | `take_ticket.sh <票檔>` |
 | 記錄快車道的成本與作動時間（重現突變後、關票或送審前） | `python3 ./.protocol/tools/lib/record_fastlane.py <票檔> [--now <ISO>]` |
 | 印出派 fast-lane subagent 用的固定提示（只印，不建樹、也不派 agent） | `subagent_brief.sh <票檔> [--worktree <名>]` |
-| 關票（票檔、佇列、封存三個檔案一起改） | `close_ticket.sh <票檔>` |
+| 關票（票檔、佇列、封存三個檔案一起改）；共用守衛失敗 exit 6 並還原，`close_reproduced.py` 同樣傳回 6，處理見 [關票共用阻塞](integration.md#關票共用阻塞) | `close_ticket.sh <票檔>` |
 | 在主樹檢查最後一輪 Review 的 `重現：` 行與紅綠輸出（不重跑突變；票頭 `Mutation: none` 且 Review 僅有 `重現：不適用 — <理由>` 時免突變），或無 Review 時驗 `review_policy`（僅放行票頭與估算皆為 L1 且不在例外清單）並於隔離樹重跑 Resolution 突變，通過才關票並提交 | `close_reproduced.py <票檔>` |
 | 只在指定 worktree 檢查 Review（無 Review 時為 Resolution）的 `重現：` 行與紅綠輸出（不重跑突變），不關票、不修改主樹；PUSH close 的後續落地依 [close 角色契約](roles/close.md) | `close_reproduced.py --replay-only --tree <worktree> <票檔>` |
 
@@ -126,7 +126,7 @@
 
 **自動派工**（`--dispatch-ready` / `--watch`）的救援、ready/review 合併排序、兩輪選擇與 branch 交接見 [dispatch skill](skills/dispatch/SKILL.md)。
 - `Owner: push`，有宣告 `Touches:`；重疊候選依 [protocol-config.md](protocol-config.md) 的 `touches_mode` 篩選，啟動器限制亦見該處
-- ready 票沿用看板的 `Priority:` 排序與 `After:` 阻擋
+- ready/review 合併佇列排序見上方 dispatch skill；`After:` 仍阻擋未落地依賴
 - trunk 紅時只派有 `Red:` 的票
 - agent 的票頭優先、實作繼承與審核重選規則見 [dispatch skill](skills/dispatch/SKILL.md#派工參數)；固定票頭不可用時等待，自動備援限當前角色池
 
@@ -136,7 +136,7 @@
 |---|---|
 | 依角色政策選派；close／triage 委派裁決選派器，`--launch` 重讀入場政策，`--manual` 僅供當次人工例外（見 [dispatch](skills/dispatch/SKILL.md)） | `agent_pick.py [--stage implement\|review\|close\|triage] [--exclude <agent>] [--launch] [--preferred <agent>] [--manual] [--json]` |
 | 依設定的權重和剩餘額度挑出裁決端，並列出每個被排除的理由 | `decider_select.py` |
-| 無互動裁決端時自動關掉 D0 交回（`close_reproduced.py`）；關不掉、trunk 紅（`red-`）、累積 flake（`flake-`）、`needs-info` 重查或定期健康檢核（`audit-`）時起裁決 turn | `decider_loop.py --once`／`--watch [--interval N] [--for SECONDS]` |
+| 無互動裁決端時自動關掉 D0 交回（`close_reproduced.py`）；共用阻塞 exit 6 走 [關票熔斷](integration.md#關票共用阻塞) 與 `blocker-` 修復開票回合，其餘關不掉、trunk 紅（`red-`）、累積 flake（`flake-`）、`needs-info` 重查或定期健康檢核（`audit-`）時起裁決 turn | `decider_loop.py --once`／`--watch [--interval N] [--for SECONDS]` |
 | Telegram 訊息的唯一消費者：在固定的 `.worktrees/remote-chat` 跑 turn，改動經 `land.sh` 落地；不看裁決租約（`issues/485`） | `remote_chat.py --once`／`--watch [--interval N] [--for SECONDS]` |
 | 一次性的遠端對話 turn（角色 `remote`、固定 claude、不給 Agent），先讀 [remote 角色契約](roles/remote.md)，再依其引用的 skill 判斷意圖與確認寫入 | `remote_chat_turn.sh <tree> <event-file> <session-id> new|resume` |
 | 起一次性的 headless 裁決 turn（支援 claude／codex／agy），先讀 [decider 角色契約](roles/decider.md)，依事件選 skill；`--tree` 讓它在指定 worktree 跑 | `decider_turn.sh [--tree <worktree>] <agent> <event-file>` |

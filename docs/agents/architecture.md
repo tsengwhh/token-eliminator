@@ -100,6 +100,11 @@ flowchart TD
     K -- "未開工 Red 票已無待做事項" --> L
     K -- "未開工 Red 票仍有待做事項" --> D
     K -- "證據缺項或發現落差" --> C
+    K -- "共用守衛 exit 6" --> CF["凍結關票路徑<br/>保留 needs-close；其他事件照常"]
+    CF -- "無同名未結 Blocker 票" --> BF["一個 blocker- 回合<br/>開 Blocker + Origin 修復票"]
+    BF --> D
+    TV -. "verified 前進：重查共用守衛" .-> CF
+    CF -- "守衛轉綠：解凍重試被擋票" --> I
 
     style E fill:#fde2e4,stroke:#b5179e,color:#1f2328,stroke-width:2px
     style R fill:#e0e7ff,stroke:#4338ca,color:#1f2328,stroke-width:2px
@@ -187,6 +192,7 @@ stateDiagram-v2
     note right of needs_close
         關票的是第三個 context
         寫的人、審的人都不行
+        共用阻塞凍結關票，票頭仍為 needs-close
     end note
 ```
 
@@ -238,7 +244,18 @@ sequenceDiagram
 
     DL->>Git: 偵測 needs-close / decider 且改動已在 verified 內
     DL->>DL: 主樹 preflight → --check 審票紅綠證據（不建隔離樹、不佔車道）
-    DL->>Git: --close-only：寫 ## 關票 + close_ticket.sh + commit（resolved）
+    alt 共用守衛失敗（exit 6）
+        DL->>DL: 還原關票檔案、凍結整條關票路徑、通知一次
+        opt 無同名未結 Blocker 票
+            DL->>Git: 一個 blocker- 回合開修復票（Blocker + Origin）
+        end
+        D->>P: ready/review 排序 Red → Blocker → 其他
+        TV->>Git: 修復落地並驗綠，推進 verified
+        DL->>Git: verified 前進才重跑共用守衛
+        DL->>DL: 守衛轉綠：解凍、通知一次、恢復被擋票關票
+    else 共用守衛通過
+        DL->>Git: --close-only：寫 ## 關票 + close_ticket.sh + commit（resolved）
+    end
 ```
 
 **四個關鍵機制**：

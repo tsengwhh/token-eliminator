@@ -67,6 +67,11 @@ flowchart TD
     K -- "Unstarted Red ticket has no remaining work" --> L
     K -- "Unstarted Red ticket still has pending work" --> D
     K -- "Evidence missing or gap found" --> C
+    K -- "Shared guard exit 6" --> CF["Freeze the close lane<br/>keep needs-close; other events continue"]
+    CF -- "No open ticket for this Blocker" --> BF["One blocker- turn<br/>open Blocker + Origin repair ticket"]
+    BF --> D
+    TV -. "verified advances: recheck shared guard" .-> CF
+    CF -- "Guard green: unfreeze and retry blocked tickets" --> I
 
     style E fill:#fde2e4,stroke:#b5179e,color:#1f2328,stroke-width:2px
     style R fill:#e0e7ff,stroke:#4338ca,color:#1f2328,stroke-width:2px

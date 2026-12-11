@@ -157,6 +157,6 @@ trunk 開一輪之前會先等 1 分鐘平均負載降到核心數的 75% 以下
 
 ## 關票共用阻塞
 
-關票 exit 6 會凍結整條關票路徑，只起一個 `blocker-` 回合開 `Blocker:` 修復票；其他事件照常處理。
-`verified` 每次前進只重跑該守衛，轉綠即解凍；通知只在凍結與解凍各發一次。
-分類、去重與驗收見 session-workflow/issues/894。
+`close_ticket.sh`／`close_reproduced.py` 在共用守衛失敗時還原檔案並回傳 exit 6（目前為 `archive-guard`）；本票 `check_queue --ticket` 失敗仍回傳 1。
+`decider_loop` 收到 6 會凍結整條關票路徑，保留待關票狀態；已有同名未結 `Blocker:` 票就沿用，否則只起一個 `blocker-` 回合，依 [open-ticket](skills/open-ticket/SKILL.md#關票共用阻塞) 開修復票。其他事件照常處理。
+熔斷期間只有 `verified` 前進才在主樹重跑該守衛，轉綠即解凍並恢復所有被擋票（含修復票）的關票；不以修復票結案作解凍條件，也不計時重試。通知只在凍結與解凍各發一次。

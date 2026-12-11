@@ -11,6 +11,7 @@
 依事件類型或情境載入對應 skill：
 - 一般裁決、`info-*`、`review-*`：`.protocol/docs/agents/skills/decide/SKILL.md`
 - `close-*`：`.protocol/docs/agents/skills/close-ticket/SKILL.md`
+- `blocker-*`：依 `.protocol/docs/agents/skills/open-ticket/SKILL.md`〈關票共用阻塞〉開修復票
 - 開票或拆票：`.protocol/docs/agents/skills/open-ticket/SKILL.md`
 - `red-*`、`flake-*`：`.protocol/docs/agents/skills/trunk-red/SKILL.md`
 - 暫停或重啟 trunk 驗證者：`.protocol/docs/agents/skills/trunk-pause/SKILL.md`
