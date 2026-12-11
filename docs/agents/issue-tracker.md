@@ -85,8 +85,8 @@ DECIDER log 會列出原因。內文提到欄位不會啟用此機制。
 ### `Priority:` 不是排名，而名字是它唯一的問題
 
 每張票在這個欄位放的，其實是**一句「為什麼值得做」**。對冷啟動的實作端來說，
-那是整個檔案裡第一句有用的話。**`tools/` 底下沒有任何東西讀這個欄位**；
-工作順序寫在 `.scratch/QUEUE.md` 那張手寫的表裡。
+那是整個檔案裡第一句有用的話。`push_driver.py` 依它排派工順序（開頭 `高`／`high` 先、`低`／`low` 後、其他當「中」，同級照票號），
+看板依它排序，`check_queue.py` 對認不出的開頭發警告；欄位其餘部分仍是一句「為什麼值得做」。
 
 **這個欄位不會改名**：改名得動到每一張票，只為了澄清一個一句話就講得清楚的誤會。
 
@@ -146,7 +146,7 @@ DECIDER log 會列出原因。內文提到欄位不會啟用此機制。
 （agent 直接 `Write` 一個檔案就成了），**假裝擋得住，只會讓下一個人相信一個不存在的保證**。
 真正的安全網是 `check_queue.py` 的重號檢查；這支工具只是移除了造成過每一次撞號的那個 race。
 
-### `Level:`／`Risk:` 是可選欄位，只給計分卡分組用
+### `Level:` 新票必填，`Risk:` 選填
 
 票頭可以寫 `Level: L0..L4`（任務等級）和 `Risk: R0..R3`（風險），定義如下。
 
@@ -167,7 +167,7 @@ DECIDER log 會列出原因。內文提到欄位不會啟用此機制。
 
 `Level` 描述的是複雜度和可以自主修改的範圍，**不等於風險**：一個 20 行的改動可以是 `L1`，同時是 `R3`。
 `.protocol/tools/lib/ticket_level.py` 依 `Touches:`、驗收條數、突變數**唯讀估算**等級（`ticket_preflight.py`、`check_queue.py` 印警告，不阻擋派工；`issues/682`，門檻與 `.protocol.json` 的 `level_modules`／`level_thresholds` 見 [protocol-config.md](protocol-config.md)）。人工 `Level:` 照舊是準的。
-**兩個欄位都是選填，舊票不補**；沒寫 `Level:` 的票，在 `./.protocol/tools/agent_scorecard.py` 裡歸到 `L?`。
+`Level:` 新票必填（`ready-for-agent` 時 `check_queue.py` 擋 `L0`–`L3` 以外的值，`L4` 不得 `ready-for-agent`）；`Risk:` 選填；舊票不補，沒寫 `Level:` 的舊票在計分卡歸到 `L?`。
 等級估算只計首個 `## 驗收條件` 區段（到下一個同級標題），起始為驗收模式。
 只有獨立行 `反向突變：`／`反向突變:`／`突變：`／`突變:`，或
 `### 反向突變`／`### 突變` 才切到突變模式；標籤忽略外側空白，普通敘述不切換。
