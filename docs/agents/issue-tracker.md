@@ -102,6 +102,12 @@ DECIDER log 會列出原因。內文提到欄位不會啟用此機制。
 **兩邊都有宣告才會比對**：沒寫的票不擋別人，也不會被擋；續棒不擋；`check_queue.py` 不檢查這個欄位。
 其他退出碼與拒派後的交回程序見 [dispatch skill](skills/dispatch/SKILL.md)。
 
+### `Mutation: none` 是可選欄位，授權無反向突變的票
+
+純文件或實機演練等驗收明定無反向突變的票，由裁決端開票時在票頭寫 `Mutation: none`（不分大小寫）。
+最後一個 `## Review（…）` 段改寫唯一一行 `重現：不適用 — <非空理由>`（不可與其他 `重現：` 行並存）時，`close_reproduced.py` 與 `.protocol/tools/hooks/push_stop_gate.sh` 放行且關票不跑突變；不適用於無 Review 的 `## Resolution`（L1 直送）。
+只有裁決端可寫此欄位：implement／review 棒自行新增 `Mutation: none` 會被 `.protocol/tools/hooks/push_stop_gate.sh` 擋下。
+
 ### `Model:` 是可選欄位，只決定 implement 那一棒的模型
 
 票頭寫了 `Model: claude-haiku-5-5` 時，**只有 implement 棒**會用它；review、close 照各自的預設（opus；review 可由 `.protocol.json` 的 `claude_review_model` 覆寫，見 [protocol-config.md](protocol-config.md)）。
