@@ -20,6 +20,7 @@ import re
 import statistics
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -59,12 +60,50 @@ def git(repo: Path, *args: str) -> str | None:
     return r.stdout if r.returncode == 0 else None
 
 
-def header(repo: Path, rel: str) -> dict[str, str] | None:
+SPEC_GAP_SECTIONS = ('前提查證', 'Decision', '驗收條件', '明確不要做的', 'header')
+SPEC_GAP_RE = re.compile(r'^(?:[-*]\s+)?規格缺口：(.*)')
+
+
+def spec_gaps(text: str) -> list[str]:
+    out: list[str] = []
+    for line in text.splitlines():
+        m = SPEC_GAP_RE.match(line)
+        if not m:
+            continue
+        section, sep, _ = m.group(1).partition('｜')
+        out.append(section if sep and section in SPEC_GAP_SECTIONS else '格式不符')
+    return out
+
+
+@dataclass(frozen=True)
+class FirstPassFacts:
+    bounces: int
+    verdict: str | None
+    spec_gaps: tuple[str, ...]
+
+
+FIRST_PASS_RULES: tuple[tuple[str, Callable[[FirstPassFacts], bool]], ...] = (
+    ('bounced', lambda f: f.bounces != 0),
+    ('not-passed', lambda f: f.verdict != 'pass'),
+    ('spec-gap', lambda f: bool(f.spec_gaps)),
+)
+
+
+def first_pass_misses(facts: FirstPassFacts) -> list[str]:
+    """Sole definition of right-first-pass via FIRST_PASS_RULES; extend FirstPassFacts and rules, not build()."""
+    return [name for name, pred in FIRST_PASS_RULES if pred(facts)]
+
+
+def _ticket_text(repo: Path, rel: str) -> str | None:
     try:
-        text = (repo / rel).read_text(encoding='utf-8', errors='replace')
+        return (repo / rel).read_text(encoding='utf-8', errors='replace')
     except OSError:
         return None
-    return ticket_header.fields(text)
+
+
+def header(repo: Path, rel: str) -> dict[str, str] | None:
+    text = _ticket_text(repo, rel)
+    return None if text is None else ticket_header.fields(text)
 
 
 @dataclass
@@ -74,12 +113,14 @@ class Row:
     level: str
     tickets: int = 0
     first_pass: float = 0.0
+    right_first: float = 0.0
     reds: int = 0
     out_of_scope_code: int = 0
     out_of_scope_tests: int = 0
     cost_median: float | None = None
     wall_median: float | None = None
     _firsts: list[bool] = field(default_factory=list, repr=False)
+    _rights: list[bool] = field(default_factory=list, repr=False)
     _costs: list[float] = field(default_factory=list, repr=False)
     _walls: list[float] = field(default_factory=list, repr=False)
 
@@ -224,9 +265,10 @@ def build(repo: Path, legs: Path, red_history: Path, *, days: int = 0, now: date
     doc_exempt_pattern = _doc_exempt_pattern(repo)
     groups: dict[tuple[str, str, str], Row] = {}
     for ticket, by_run in runs.items():
-        head = header(repo, ticket)
-        if head is None:
+        text = _ticket_text(repo, ticket)
+        if text is None:
             continue
+        head = ticket_header.fields(text)
         fin, commits = _implement_run(by_run, commits_of)
         if fin is None:
             continue
@@ -237,8 +279,10 @@ def build(repo: Path, legs: Path, red_history: Path, *, days: int = 0, now: date
         row = groups.setdefault((agent, model, level), Row(agent, model, level))
         row.tickets += 1
         bounces = head.get('Bounces', '0')
-        row._firsts.append((int(bounces) if bounces.isdigit() else 0) == 0
-                           and verdict.get(ticket) == 'pass')
+        bounces_int = int(bounces) if bounces.isdigit() else 0
+        row._firsts.append(bounces_int == 0 and verdict.get(ticket) == 'pass')
+        facts = FirstPassFacts(bounces=bounces_int, verdict=verdict.get(ticket), spec_gaps=tuple(spec_gaps(text)))
+        row._rights.append(not first_pass_misses(facts))
         hit = _ticket_red(repo, ticket, commits, culprits, ctx.own_msgs)
         row.reds += hit
         decl = touches.declared(repo, ticket)
@@ -259,18 +303,19 @@ def build(repo: Path, legs: Path, red_history: Path, *, days: int = 0, now: date
     rows = sorted(groups.values(), key=lambda r: (r.agent, r.model, r.level))
     for r in rows:
         r.first_pass = sum(r._firsts) / len(r._firsts) if r._firsts else 0.0
+        r.right_first = sum(r._rights) / len(r._rights) if r._rights else 0.0
         r.cost_median = statistics.median(r._costs) if r._costs else None
         r.wall_median = statistics.median(r._walls) if r._walls else None
     return rows
 
 
 def render(rows: list[Row]) -> str:
-    head = ['agent', 'model', 'Level', '票數', '一次過', '弄紅trunk', '越界程式', '越界測試', '成本中位數', '牆鐘中位數']
+    head = ['agent', 'model', 'Level', '票數', '一次過', '一次做對', '弄紅trunk', '越界程式', '越界測試', '成本中位數', '牆鐘中位數']
     out = ['\t'.join(head)]
     for r in rows:
         cost = '—' if r.cost_median is None else f'${r.cost_median:.2f}'
         wall = '—' if r.wall_median is None else f'{r.wall_median:.0f}s'
-        line = '\t'.join([r.agent, r.model, r.level, str(r.tickets), f'{r.first_pass:.0%}',
+        line = '\t'.join([r.agent, r.model, r.level, str(r.tickets), f'{r.first_pass:.0%}', f'{r.right_first:.0%}',
                           str(r.reds), str(r.out_of_scope_code), str(r.out_of_scope_tests), cost, wall])
         out.append(line + ('（樣本不足）' if r.tickets < MIN_SAMPLES else ''))
     return '\n'.join(out)
@@ -451,6 +496,30 @@ def render_decider(rows: list[DeciderRow]) -> str:
     return '\n'.join(out)
 
 
+def build_spec_gaps(repo: Path, legs: Path, red_history: Path, *, days: int = 0,
+                    now: datetime | None = None, ctx: Ctx | None = None) -> list[tuple[str, int]]:
+    repo = Path(repo)
+    tickets: set[str] = set()
+    for leg in _window_rows(legs, days, now):
+        if leg.stage == 'implement' and leg.event == 'finished' and leg.kv.get('run'):
+            tickets.add(leg.run)
+    counts: dict[str, int] = {}
+    for ticket in tickets:
+        text = _ticket_text(repo, ticket)
+        if text is None:
+            continue
+        for sec in set(spec_gaps(text)):
+            counts[sec] = counts.get(sec, 0) + 1
+    return [(sec, counts.get(sec, 0)) for sec in (*SPEC_GAP_SECTIONS, '格式不符')]
+
+
+def render_spec_gaps(rows: list[tuple[str, int]]) -> str:
+    out = ['章節\t票數']
+    for sec, n in rows:
+        out.append(f'{sec}\t{n}')
+    return '\n'.join(out)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument('--repo', default=str(repo_root()))
@@ -477,6 +546,9 @@ def main() -> int:
     print()
     print('裁決端（decider-turn／decider-close）')
     print(render_decider(build_decider(legs, days=a.days, now=now)))
+    print()
+    print('規格缺口（按章節）')
+    print(render_spec_gaps(build_spec_gaps(repo, legs, red, days=a.days, now=now, ctx=ctx)))
     return 0
 
 
