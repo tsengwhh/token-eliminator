@@ -172,6 +172,7 @@ fi
 fi
 
 TRUNK_RED=""
+TRUNK_RED_HANDLER=""
 if [ -f "$PROTOCOL_CORE_ROOT/tools/lib/repo_lock_scope.sh" ] \
    && git rev-parse -q --verify refs/heads/verified >/dev/null 2>&1; then
     # shellcheck source=./repo_lock_scope.sh
@@ -183,8 +184,14 @@ if [ -f "$PROTOCOL_CORE_ROOT/tools/lib/repo_lock_scope.sh" ] \
         TR_NOTE="$(cut -f4 "$TR_FILE" | head -1)"
         TR_SUBJECT="$(git log -1 --format=%s "$TR_CULPRIT" 2>/dev/null || printf '?')"
         TRUNK_RED="  ${TR_CULPRIT:0:12} $TR_SUBJECT$TR_NOTE"
+        TRUNK_RED_HANDLER="$("$PY" "$PROTOCOL_CORE_ROOT/tools/board.py" --red-handler "$TR_CULPRIT" 2>/dev/null)" || TRUNK_RED_HANDLER=""
     fi
 fi
+
+CLOSE_BLOCKED=""
+[ "$(git rev-parse --path-format=absolute --git-dir 2>/dev/null)" = "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" ] || CLOSE_BLOCKED="不在主樹"
+[ -z "$TRUNK_RED" ] || CLOSE_BLOCKED="${CLOSE_BLOCKED:-trunk 紅}"
+[ -z "$CLOSE_BLOCKED" ] || PENDING="$(printf '%s\n' "$PENDING" | grep -vF '| Status: needs-close |' || true)"
 
 TICKET_ROWS="$(printf '%s\n' "$PENDING" | sed '/^$/d' | sed 's/^/pending\t/' | sed '/^$/d')"
 TURN_ARGS=()
@@ -202,7 +209,7 @@ PENDING="$(printf '%s\n' "$NEW_TICKETS" | sed -n 's/^pending\t//p')"
 UNCOMMITTED="$("$PY" "$PROTOCOL_CORE_ROOT/tools/lib/protocol_ref.py" --uncommitted 2>/dev/null)"
 UNCOMMITTED="$(printf '%s' "$UNCOMMITTED" | sed '/^$/d')"
 
-[ -n "$PENDING" ] || [ -n "$MISSING" ] || [ -n "$UNCOMMITTED" ] || [ -n "$TRUNK_RED" ] || exit 0
+[ -n "$PENDING" ] || [ -n "$MISSING" ] || [ -n "$UNCOMMITTED" ] || { [ -n "$TRUNK_RED" ] && [ -z "$TRUNK_RED_HANDLER" ]; } || exit 0
 
 if [ "$STOP_HOOK_ACTIVE" = 1 ] && {
     [ "$TURN_TRACKING" = 0 ] || [ -z "$PENDING" ]
@@ -212,12 +219,19 @@ fi
 
 REASON=".protocol/tools/hooks/stop_gate.sh："
 if [ -n "$TRUNK_RED" ]; then
-    "$PY" "$PROTOCOL_CORE_ROOT/tools/lib/rule_hit.py" stop_gate.sh trunk-red 2>/dev/null || true
-    REASON="$REASON
+    if [ -z "$TRUNK_RED_HANDLER" ]; then
+        "$PY" "$PROTOCOL_CORE_ROOT/tools/lib/rule_hit.py" stop_gate.sh trunk-red 2>/dev/null || true
+        REASON="$REASON
 **trunk 紅了**（\`trunk_verify.sh\` 二分出的第一個紅 commit）：
 $TRUNK_RED
 先開票指名它、修好或 revert（.protocol/docs/agents/integration.md〈master 紅了〉）。
 **綠之前不要關票、不要派棒**——那些都建立在一個沒驗過的 master 上。"
+    else
+        REASON="$REASON
+**trunk 紅了**（\`trunk_verify.sh\` 二分出的第一個紅 commit）：
+$TRUNK_RED
+已有接手票：$TRUNK_RED_HANDLER。**綠之前不要關票、不要派棒**——那些都建立在一個沒驗過的 master 上。"
+    fi
 fi
 if [ -n "$MISSING" ]; then
     "$PY" "$PROTOCOL_CORE_ROOT/tools/lib/rule_hit.py" stop_gate.sh watcher-missing 2>/dev/null || true

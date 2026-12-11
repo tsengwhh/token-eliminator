@@ -15,18 +15,9 @@ for _tool_slot in (_tools_dir, _tools_dir / "lib", _tools_dir / "internal"):
 # End tool import bootstrap
 
 
-import argparse
-import json
-import os
-import re
-import statistics
-import subprocess
-import sys
-import time
-import unicodedata
+import argparse, json, os, re, statistics, subprocess, time, unicodedata
 from dataclasses import dataclass
 from datetime import datetime
-from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -830,14 +821,21 @@ def main() -> int:
                         help='印 snapshot() 的 JSON')
     parser.add_argument('--in-flight-tickets', action='store_true',
                         help='印目前有 PUSH run 在飛的票路徑，一行一個（給 stop_gate.sh 過濾用）')
+    parser.add_argument('--red-handler', metavar='CULPRIT',
+                        help='印接手指定 culprit 的未結 Red: 票（主樹優先，其次未落地分支）；沒有就 exit 1')
     args = parser.parse_args()
-
     if args.in_flight_tickets:
         runs = push_runs()
         if runs is None:
             return 2
         print('\n'.join(sorted(_in_flight_ticket_paths(runs))))
         return 0
+    if args.red_handler is not None:
+        handler = board_model.red_handler(REPO, args.red_handler) or board_model.pending_red_handler(REPO, args.red_handler)
+        if handler:
+            print(handler)
+            return 0
+        return 1
 
     if args.stats:
         started = time.monotonic()

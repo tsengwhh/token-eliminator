@@ -1412,6 +1412,56 @@ def red_handler(repo: Path, culprit: str) -> str | None:
     return merged[0][1] if merged else None
 
 
+def pending_red_handler(repo: Path, culprit: str) -> str | None:
+    """Lowest-numbered open ticket on an unlanded local branch whose `Red:` names `culprit`."""
+    if not culprit:
+        return None
+
+    def git_stdout(*args: str) -> str | None:
+        try:
+            done = subprocess.run(['git', '-C', str(repo), *args], capture_output=True, text=True)
+        except OSError:
+            return None
+        return done.stdout if done.returncode == 0 else None
+
+    def is_ancestor(ancestor: str, descendant: str) -> bool:
+        try:
+            return subprocess.run(
+                ['git', '-C', str(repo), 'merge-base', '--is-ancestor', ancestor, descendant],
+                capture_output=True,
+            ).returncode == 0
+        except OSError:
+            return False
+
+    refs = git_stdout('for-each-ref', '--format=%(refname:short)', 'refs/heads')
+    if not refs:
+        return None
+
+    candidates: list[tuple[int, str, str]] = []
+    for raw_branch in refs.splitlines():
+        branch = raw_branch.strip()
+        if not branch or branch == 'master' or is_ancestor(branch, 'master'):
+            continue
+        diff = git_stdout('diff', '--name-only', '--diff-filter=AM', f'master...{branch}', '--', '.scratch')
+        if not diff:
+            continue
+        for raw_rel in diff.splitlines():
+            rel = raw_rel.strip()
+            parts = Path(rel).parts
+            if len(parts) != 4 or parts[0] != '.scratch' or parts[2] != 'issues' or not parts[3].endswith('.md'):
+                continue
+            number = re.match(r'(\d+)', parts[3])
+            if not number:
+                continue
+            text = git_stdout('show', f'{branch}:{rel}')
+            if not text or _header_status(text) in CLOSED:
+                continue
+            red = header_value(text, 'Red')
+            if red and (culprit.startswith(red) or red.startswith(culprit)):
+                candidates.append((int(number[1]), branch, f'{branch}:{rel}'))
+    return min(candidates)[2] if candidates else None
+
+
 def trunk_state_dir(repo: Path, state: Path | None = None) -> Path:
     """Persistent verifier state shared by the board and decider loop."""
     state = state or Path(os.environ.get('XDG_STATE_HOME')
