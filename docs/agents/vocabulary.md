@@ -91,7 +91,7 @@ resolved/wontfix → closed
 
 | 詞 | 白話 | 機械定義／在哪裡 |
 |---|---|---|
-| **一次做對** | 第一棒實作後就審過，票面也沒有缺口 | 第一棒 implement 後 review `verdict=pass`（`Bounces` 為 0），且票面沒有 `規格缺口：` 行；計算在 `agent_scorecard.py` 的「一次做對」欄，定義只由 `FIRST_PASS_RULES` 決定（#874）。 |
+| **一次做對** | 第一棒實作後就審過，票面沒有缺口，也沒弄紅 trunk | 第一棒 implement 後 review `verdict=pass`（`Bounces` 為 0），票面沒有 `規格缺口：` 行，且這張票沒有弄紅 trunk；計算在 `agent_scorecard.py` 的「一次做對」欄，定義只由 `FIRST_PASS_RULES` 決定（#874）。 |
 | **規格缺口** | 票面資訊不足，讓實作或審票無法繼續 | 實作／審票因票面不足而 escalate 或退回時，在 Resolution／Review 寫的獨立一行，格式 `規格缺口：<章節>｜<缺了什麼>`；章節只能是 前提查證／Decision／驗收條件／明確不要做的／header（#874）。 |
 | **未裁事項** | Decision 裡還沒裁掉的選擇 | Decision 最後一行固定寫 `未裁事項：無`；有未裁事項的票留 `needs-triage`，不得升 `ready-for-agent`（`Template: v2` 票由 `check_queue.py` 強制擋）。 |
 | **冷讀** | 用全新 context 找出票面還缺什麼 | L2／L3 票升格前，派一個只拿到票檔路徑的全新 context subagent 回答「開工前你還需要問什麼」；提問與處理記在票內 `## 冷讀`；派法與記錄格式見 [open-ticket](skills/open-ticket/SKILL.md#步驟)。 |

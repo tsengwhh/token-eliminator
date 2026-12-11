@@ -186,5 +186,5 @@ DECIDER log 會列出原因。內文提到欄位不會啟用此機制。
 fenced code block 與巢狀子項不計條數，也不改模式；後續 Resolution／Review 不納入計算。
 
 `Level: L0`／`L1` 另外還會決定 claude implement 棒的預設模型（`issues/290`）；`claude_implement_model`、`claude_review_model`、`agy_implement_model`、`codex_implement_effort` 設成按 `Level:` 分派的物件時，`Level:` 也決定對應棒的模型或強度（見 [protocol-config.md](protocol-config.md)）；`Risk:` 目前沒有任何工具會讀。
-`agent_scorecard.py` 是唯讀的：依 `(agent, model, Level)` 分組，印出票數、一次過、一次做對（無 bounce、審核 pass 且無 `規格缺口：` 標記）、弄紅 trunk、越界、成本與牆鐘的中位數，另於表尾附「規格缺口（按章節）」統計各章節出現缺口的票數；
+`agent_scorecard.py` 是唯讀的：依 `(agent, model, Level)` 分組，印出票數、一次過、一次做對（無 bounce、審核 pass、無 `規格缺口：` 標記且未弄紅 trunk）、弄紅 trunk、越界、成本與牆鐘的中位數，另於表尾附「規格缺口（按章節）」統計各章節出現缺口的票數；
 不到 5 張的組會標「（樣本不足）」（`issues/287`）。
