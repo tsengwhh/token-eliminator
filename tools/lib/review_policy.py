@@ -18,14 +18,18 @@ import touches
 EXCEPTIONS = ('tools/push_one.sh', 'tools/push_driver.py', 'tools/decider_loop.py',
               'tools/integrate.sh', 'tools/trunk_verify.sh', 'tools/hooks/')
 
+LEVEL_RANK = {'L0': 0, 'L1': 1, 'L2': 2, 'L3': 3, 'L4': 4}
+
 
 def _normalize(path: str) -> str:
     path = path.strip().removeprefix('./')
     return path.removeprefix('.protocol/')
 
 
-def review_required(level: str, touches_paths: list[str]) -> bool:
+def review_required(level: str, touches_paths: list[str], estimated: str = '') -> bool:
     if (level or '').strip().upper() != 'L1':
+        return True
+    if LEVEL_RANK.get((estimated or '').strip().upper(), 1) > 1:
         return True
     return any(touches.overlaps(_normalize(path), exempt)
                for path in touches_paths for exempt in EXCEPTIONS)
