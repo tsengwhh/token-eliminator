@@ -38,6 +38,10 @@ class Refused(Exception):
     """A closing precondition did not hold."""
 
 
+class SharedBlocker(Refused):
+    """The close transaction hit a repository-wide guard."""
+
+
 class DirtyTree(Refused):
     """The master worktree has pending changes; closing can be retried."""
 
@@ -328,6 +332,8 @@ def close_reproduced(spec: str, close_only: bool = False) -> None:
     print(result.stderr, end='', file=sys.stderr)
     if result.returncode != 0:
         restore_files()
+        if result.returncode == 6:
+            raise SharedBlocker('close_ticket.sh 共用阻塞，已還原關票前的檔案。')
         raise Refused('close_ticket.sh 失敗，已還原關票前的檔案。')
 
     git('add', '--', *(str(path.relative_to(REPO)) for path in files))
@@ -374,6 +380,9 @@ def main() -> int:
             replay_only(args.ticket, args.tree)
         else:
             close_reproduced(args.ticket, close_only=args.close_only)
+    except SharedBlocker as error:
+        print(f'拒絕：{error}', file=sys.stderr)
+        return 6
     except Unparsable as error:
         print(f'拒絕：{error}', file=sys.stderr)
         return 2

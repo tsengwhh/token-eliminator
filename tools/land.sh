@@ -71,7 +71,7 @@ while IFS=$'\t' read -r st path; do
         fi
         continue
     fi
-    for key in Red Origin; do
+    for key in Red Origin Blocker; do
         val="$(git -C "$WT" show "HEAD:$path" | head -n 15 | sed -n "s/^$key: *//p" | head -n 1)"
         [ -n "$val" ] || continue
         while IFS= read -r hit; do

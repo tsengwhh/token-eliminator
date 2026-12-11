@@ -154,3 +154,9 @@ trunk 開一輪之前會先等 1 分鐘平均負載降到核心數的 75% 以下
 - **裁決端收到紅燈**：開一張票指名 culprit，票頭要有 `Red: <culprit 前 7 碼>`（看板與派工器只認這個，內文提到不算；紅的期間只派有 `Red:` 的票）。要修還是 revert，由那張票決定。**各棒不要自己去修別人的紅。** master 已前進過驗證者最後驗紅的 tip、驗證者又活著時，`decider_loop` 先等驗證結果；驗完仍紅或同一 culprit 的等待達上限才開票，驗完轉綠則不開。驗證者未啟動或沒有待驗提交時立即開票；等待上限的環境變數與預設值見 [工具索引](tools.md) 的 `CLAUDE_DECIDER_RED_WAIT_SECONDS`。驗證轉綠、`verified` 已含 culprit 時，`decider_loop` 把尚未開工（`ready-for-agent`、無 `Actor:`、無在飛棒、未被裁決回合認領）的 `Red:` 票改成 `needs-close / decider / close`，在飛狀態讀不到時保守不動；由關票回合依 [close-ticket](skills/close-ticket/SKILL.md) 判斷是否仍有待做事項。
 - **紅燈期間 master 前進**：紅的節點 1–`RED_NODES_MAX`（200）條、culprit 仍是新 tip 的祖先時，先在新 tip 單跑那幾條：仍紅就沿用 culprit、**不跑全套**、不重發通知（log 印 `沿用 culprit …不跑全套`）；轉綠才跑全套。全套紅了，失敗集合沒有超出上次就沿用 culprit、不重新二分；出現新的失敗才重新二分（issues/472）。代價：紅燈期間別的 commit 帶進的新紅，要等原本紅的節點轉綠、那次全套才會發現。
 - 裁決端自己往 master 提交的東西，同樣要走 `--post-merge` 跑覆蓋測試；全套交給驗證者。
+
+## 關票共用阻塞
+
+關票 exit 6 會凍結整條關票路徑，只起一個 `blocker-` 回合開 `Blocker:` 修復票；其他事件照常處理。
+`verified` 每次前進只重跑該守衛，轉綠即解凍；通知只在凍結與解凍各發一次。
+分類、去重與驗收見 session-workflow/issues/894。

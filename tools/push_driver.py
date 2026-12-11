@@ -691,6 +691,8 @@ def _dispatch_queue(rows, unclaimed_items, texts, *, allow_clash: bool = False) 
              and getattr(row.ticket, 'status', 'ready-for-agent') == 'ready-for-agent']
     items.extend(unclaimed_items)
     return sorted(items, key=lambda item: (
+        0 if board_model.header_value(texts.get(item[0], ''), 'Red') else
+        1 if board_model.header_value(texts.get(item[0], ''), 'Blocker') else 2,
         board_model.priority_rank(board_model.header_value(texts.get(item[0], ''), 'Priority')),
         0 if item[1] == 'review' else 1,
         item[0],

@@ -335,6 +335,7 @@ def close(spec: str, *, commit: str | None = None, wontfix: bool = False,
 
 
 ARCHIVE_GUARD = Path('tests') / 'test_queue_archive_stays_an_index.py'
+SHARED_BLOCKERS = {'archive-guard': ['-m', 'pytest', '-q', str(ARCHIVE_GUARD)]}
 
 
 def run_checks(repo: Path = REPO, ticket: str | None = None) -> int:
@@ -348,7 +349,7 @@ def run_checks(repo: Path = REPO, ticket: str | None = None) -> int:
     ]
     archive_guard = repo / ARCHIVE_GUARD
     if archive_guard.is_file():
-        checks.append(('archive guard', [python, '-m', 'pytest', '-q', str(archive_guard)]))
+        checks.extend((name, [python, *command]) for name, command in SHARED_BLOCKERS.items())
     else:
         print(f'   archive guard: skipped ({ARCHIVE_GUARD} is not shipped to this tree -- '
               'MANIFEST deliberately excludes tests/, see its own comment)')
@@ -356,7 +357,11 @@ def run_checks(repo: Path = REPO, ticket: str | None = None) -> int:
         result = subprocess.run(argv, cwd=repo, capture_output=True, text=True,
                                 env={**os.environ, 'PROTOCOL_REPO_ROOT': str(repo)})
         if result.returncode != 0:
-            failures += 1
+            if label in SHARED_BLOCKERS:
+                failures = 6
+                print(f'共用阻塞：{label}', file=sys.stderr)
+            elif failures != 6:
+                failures = 1
             print(f'\n!! {label} exited {result.returncode} -- the close is not clean:',
                   file=sys.stderr)
             print((result.stdout + result.stderr).strip(), file=sys.stderr)
@@ -438,7 +443,7 @@ def main(argv: list[str] | None = None) -> int:
         print('Not committed and not staged on purpose: write the `## 關票` section into')
         print('the ticket first -- it belongs in this commit. Then:')
         print(f'  git add {result["ticket"]} .scratch/QUEUE.md .scratch/QUEUE-archive.md')
-    return 1 if failures else 0
+    return failures
 
 
 if __name__ == '__main__':

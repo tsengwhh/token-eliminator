@@ -31,6 +31,8 @@ import source_snapshot  # noqa: E402
 _PRE_IMPORT_FINGERPRINTS = source_snapshot.snapshot_tools_tree(Path(__file__).resolve().parent)
 
 import decider_red
+from close_ticket import SHARED_BLOCKERS
+import decider_close
 import decider_select
 import decider_delivery
 from decider_delivery import Turn
@@ -125,8 +127,6 @@ def in_flight_marker(ticket: str):
         _close_running_marker(marker)
 
 
-
-
 def _notify(message: str) -> None:
     notify_bin = os.environ.get('DECIDER_LOOP_NOTIFY_BIN') or str(CORE / 'tools/notify.sh')  # mount-literal
     try:
@@ -187,7 +187,6 @@ def start_turn(prefix: str, content: str) -> bool:
         return False
     print(f'turn 結束：事件 {event_path}，exit {turn.returncode}', flush=True)
     return turn.returncode == 0
-
 
 
 ORIGIN_NOTE = '新開的票，票頭要寫一行 Origin: {event}（落地時用來擋重複處理）。\n'
@@ -605,20 +604,7 @@ TELEGRAM_BOUNDARY = (
 
 
 def record_close(ticket: str, rc: int, wall: float = 0) -> None:
-    try:
-        first = (REPO / ticket).read_text(encoding='utf-8').splitlines()[0]
-        outcome = first.removeprefix('Status:').strip() if first.startswith('Status:') else ''
-    except (OSError, IndexError):
-        outcome = ''
-    fields = [datetime.now().astimezone().isoformat(), '-', 'decider-close', 'finished',
-              f'exit={rc}', 'agent=script', f'ticket={ticket}', f'outcome={outcome}', f'wall={int(wall)}']
-    try:
-        log = legs_tsv_path()
-        log.parent.mkdir(parents=True, exist_ok=True)
-        with log.open('a', encoding='utf-8') as handle:
-            handle.write('\t'.join(value.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ') for value in fields) + '\n')
-    except OSError as error:
-        print(f'裁決記錄無法寫入：{error}', file=sys.stderr, flush=True)
+    decider_close.record_close(REPO, ticket, rc, wall, legs_tsv_path)
 
 
 _lease_held = False
@@ -801,10 +787,13 @@ def _lease_stale_idle(now: float) -> tuple[float, float] | None:
     return (idle, threshold) if idle >= threshold else None
 
 
+_close_freeze: dict | None = None
+
+
 def run_round(processed: set[InboxKey], red_processed: set[str],
               failed_closes: dict[str, tuple[str, float]],
               info_checks: dict[str, tuple[str, float]] | None = None) -> None:
-    global _lease_held
+    global _lease_held, _close_freeze
     if _scheduler is not None:
         _scheduler.reap()
     else:
@@ -844,6 +833,7 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
         if trunk.get('verified'):
             for rel in _retire_cleared_red_tickets(trunk['verified']):
                 print(f'修紅票 {rel}：verified 已含 culprit、尚未開工，送結案路由', flush=True)
+    _close_freeze = decider_close.recheck(REPO, _close_freeze, trunk.get('verified'), processed, failed_closes, _notify)
     current = hits()
     keys = {line: _inbox_key(line) for line in current}
     processed.intersection_update(keys.values())
@@ -859,6 +849,9 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
     for line in current:
         retry = line in failed_closes
         ticket = line.split(' | ', 1)[0]
+        if _close_freeze is not None and '| Status: needs-close |' in line:
+            _close_freeze['blocked'].add(ticket)
+            continue
         if trunk_red:
             if '| Status: needs-close |' in line or not _is_red_ticket(ticket):
                 continue
@@ -894,6 +887,12 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
 
             def finish(rc, stdout, stderr, wall, line=line, ticket=ticket, retry=retry,
                        fingerprint=fingerprint, attempted_at=attempted_at, process_change=process_change):
+                global _close_freeze
+                if rc == 6:
+                    processed.discard(line)
+                    failed_closes.pop(line, None)
+                    _close_freeze = decider_close.freeze(REPO, _close_freeze, ticket, stderr, stdout, trunk.get('verified'), _notify, start_event)
+                    return
                 if rc == 3:
                     if '工作樹不乾淨' in stderr:
                         count, _ = _dirty_closes.get(ticket, (0, 0.0))
