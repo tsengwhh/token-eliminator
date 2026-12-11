@@ -618,8 +618,14 @@ def _record_finished(args: argparse.Namespace, payload: dict, committed_status: 
         except ValueError:
             verify_wait = 0
 
+    import push_agent_policy
+    import run_state
+    same_agent = push_agent_policy.same_agent_as_implement(
+        args.ticket, args.agent, run_state.push_records(state_dir)
+    )
     line, messages = finished_record(args, payload, committed_status, verify_wait,
-                                     datetime.now().astimezone().isoformat(timespec='seconds'))
+                                     datetime.now().astimezone().isoformat(timespec='seconds'),
+                                     same_agent=same_agent)
     _err(*messages)
     _append_text(state_dir / f'{run_key}.record', line)
     legs_file = legs_tsv.legs_path(Path(args.repo).resolve())

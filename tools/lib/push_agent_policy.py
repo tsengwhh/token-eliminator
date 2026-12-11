@@ -22,6 +22,15 @@ def review_exclusion(ticket, records):
     return (latest.agent,) if latest and latest.agent else ()
 
 
+def same_agent_as_implement(ticket: str, agent: str, records) -> bool:
+    impl_matches = [record for record in records.values()
+                    if record.ticket == ticket and record.stage == 'implement']
+    if not impl_matches:
+        return False
+    latest = max(impl_matches, key=lambda record: record.started_at or 0)
+    return bool(agent) and latest.agent == agent
+
+
 def agent_for(ticket: str, records: dict[str, board_model.PushRecord],
                header: dict[str, str], *, stage: str = 'implement',
                quotas: dict | None = None, fast_fail) -> str | None:

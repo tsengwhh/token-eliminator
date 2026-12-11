@@ -33,7 +33,7 @@ def parse_runner_output(raw: bytes, rc: int) -> tuple[bool, dict, bytes]:
 
 
 def finished_record(args: argparse.Namespace, payload: dict, committed_status: str,
-                    verify_wait: int, stamp: str) -> tuple[str, tuple[str, ...]]:
+                    verify_wait: int, stamp: str, *, same_agent: bool = False) -> tuple[str, tuple[str, ...]]:
     messages: list[str] = []
 
     def emit(*lines: str) -> None:
@@ -70,11 +70,12 @@ def finished_record(args: argparse.Namespace, payload: dict, committed_status: s
     terminal_field = f'terminal_reason={args.terminal_reason}' if args.terminal_reason else ''
     verdict_map = {'needs-close': 'verdict=pass', 'ready-for-agent': 'verdict=bounce', 'needs-triage': 'verdict=escalate'}
     verdict_field = verdict_map.get(committed_status, 'verdict=unknown') if args.stage == 'review' else ''
+    same_agent_field = '\t' + 'same_agent=1' if args.stage == 'review' and same_agent else ''
 
     line = (
         f'{stamp}\t{args.ticket}\t{args.stage}\tfinished\trun={args.run_id}\t'
         f'exit={args.rc}\twall={args.wall}\tverify_wait={verify_wait}\tagent={args.agent}\t'
-        f'{terminal_field}\t{fields}\t{verdict_field}\t{ctx_fields}\tcost_source={cost_source}\n'
+        f'{terminal_field}\t{fields}\t{verdict_field}{same_agent_field}\t{ctx_fields}\tcost_source={cost_source}\n'
     )
     return line, tuple(messages)
 
