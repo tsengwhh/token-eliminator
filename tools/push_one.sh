@@ -180,7 +180,7 @@ unset CLAUDE_PUSH_DETACHED_RUN_ID
 LAUNCH_ENV="$(mktemp)"
 "$PY" -S "$PROTOCOL_CORE_ROOT/tools/lib/push_one_launch.py" \
     --core "$PROTOCOL_CORE_ROOT" --repo "$REPO" --ticket "$TICKET" --stage "$STAGE" \
-    --run-id "$RUN_ID" --slug="$SLUG" > "$LAUNCH_ENV"
+    --run-id "$RUN_ID" --slug="$SLUG" --agent "$AGENT" > "$LAUNCH_ENV"
 LAUNCH_RC=$?
 if [ "$LAUNCH_RC" -ne 0 ]; then
     rm -f "$LAUNCH_ENV"
