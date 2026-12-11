@@ -170,7 +170,7 @@ DECIDER log 會列出原因。內文提到欄位不會啟用此機制。
 | `R3` | 有資料遺失、安全或服務中斷的風險；一律要人類核准，不自動合併 |
 
 `Level` 描述的是複雜度和可以自主修改的範圍，**不等於風險**：一個 20 行的改動可以是 `L1`，同時是 `R3`。
-`.protocol/tools/lib/ticket_level.py` 依 `Touches:`、驗收條數、突變數**唯讀估算**等級（`ticket_preflight.py`、`check_queue.py` 印警告，不阻擋派工；`issues/682`，門檻與 `.protocol.json` 的 `level_modules`／`level_thresholds` 見 [protocol-config.md](protocol-config.md)）。人工 `Level:` 照舊是準的。
+`.protocol/tools/lib/ticket_level.py` 依 `Touches:`、驗收條數、突變數**唯讀估算**等級（`ticket_preflight.py`、`check_queue.py` 印警告，不阻擋派工；無 Review 的 L1 直送關票另由 `close_reproduced.py` 驗票頭與估算皆須為 L1；`issues/682`，門檻與 `.protocol.json` 的 `level_modules`／`level_thresholds` 見 [protocol-config.md](protocol-config.md)）。派工與計分卡仍以人工 `Level:` 為準。
 `Level:` 新票必填（`ready-for-agent` 時 `check_queue.py` 擋 `L0`–`L3` 以外的值，`L4` 不得 `ready-for-agent`）；`Risk:` 選填；舊票不補，沒寫 `Level:` 的舊票在計分卡歸到 `L?`。
 等級估算只計首個 `## 驗收條件` 區段（到下一個同級標題），起始為驗收模式。
 只有獨立行 `反向突變：`／`反向突變:`／`突變：`／`突變:`，或

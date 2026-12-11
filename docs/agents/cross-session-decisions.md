@@ -74,7 +74,7 @@
 `needs-review / push / review`，同一個行程 `exec` 接第二棒；
 `review` 棒審完改成 `needs-close / decider / close`，**鏈到此為止**
 （`push_one.sh` 讀 committed header，發現 `Owner` 不再是 `push` 就停）。
-L1 且 `Touches:` 不在 `.protocol/tools/lib/review_policy.py` 例外清單的實作棒，可直接改為
+票頭與估算（`ticket_level.estimate`）皆為 L1 且 `Touches:` 不在 `.protocol/tools/lib/review_policy.py` 例外清單的實作棒，可直接改為
 `needs-close / decider / close`（Resolution 附 `重現：` 行與紅綠輸出），由關票端驗規則並重跑突變，鏈到此為止。
 
 理由見稽核：[第二輪拆分 04：① 路由](../refs/cross-session-decisions-audit.md#second-split-04)。

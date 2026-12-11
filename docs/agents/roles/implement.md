@@ -27,9 +27,9 @@
 | 結果 | Status | Owner | Stage |
 |---|---|---|---|
 | 實作交審 | `needs-review` | `push` | `review` |
-| L1 且 Touches 不在例外清單（`.protocol/tools/lib/review_policy.py`）| `needs-close` | `decider` | `close` |
+| 票頭與估算皆為 L1 且 Touches 不在例外清單（`.protocol/tools/lib/review_policy.py`）| `needs-close` | `decider` | `close` |
 | 需要裁決 | `needs-triage` | `decider` | `close` |
 
-L1 直送關票時，Resolution 必須有 `重現：` 行與紅綠輸出（建議 `mutate.sh --record`）；關票端會重跑，Level 不是 L1 或 Touches 命中例外清單會被 `close_reproduced.py` 拒絕。
+L1 直送關票時，Resolution 必須有 `重現：` 行與紅綠輸出（建議 `mutate.sh --record`）；關票端會重跑，票頭 `Level` 或估算等級（`ticket_level.estimate`）非 L1，或 Touches 命中例外清單會被 `close_reproduced.py` 拒絕。
 
 所有路由都要 commit。

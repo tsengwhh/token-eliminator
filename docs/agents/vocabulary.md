@@ -101,7 +101,7 @@ resolved/wontfix → closed
 | 我剛做的事 | 寫 |
 |---|---|
 | 實作完成 | `needs-review` / `push`（在鏈上時）或 `decider` |
-| 實作完成（L1 且不在 `.protocol/tools/lib/review_policy.py` 例外清單） | `needs-close` / `decider`（Resolution 附 `重現：` 行與紅綠輸出） |
+| 實作完成（票頭與估算皆為 L1 且不在 `.protocol/tools/lib/review_policy.py` 例外清單） | `needs-close` / `decider`（Resolution 附 `重現：` 行與紅綠輸出） |
 | 審過、沒問題 | `needs-close` / `decider` |
 | 審完要退回 | `ready-for-agent` / `push`，`Bounces` +1 |
 | 審完發現票上有沒裁的事 | `needs-triage` / `decider` |

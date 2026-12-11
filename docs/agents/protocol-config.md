@@ -45,7 +45,7 @@
 | `host_load_alert_seconds` | `host_health.py` | 暫緩且無已知工作（無在飛棒、`trunk_verify` 沒在跑）持續滿此秒數，發一次不明高負載告警；須 `>= 0` | `120.0` |
 | `wall_clock_breaker_limit` | `host_health.py` | 跨票連續牆鐘超時達此次數即熔斷派工，不自動恢復（`push_driver.py --reset-health-breaker` 或重啟 push_driver 解除）；`<= 0` 關閉 | `2` |
 | `level_modules` | `ticket_level.py` | `Touches:` 路徑如何歸到模組與語言（唯讀等級估算，`issues/682`）：物件，鍵是路徑前綴或 glob，值 `{"module": "名稱", "lang": "語言"}`；沒命中的路徑用預設切法（程式路徑前兩段，依副檔名分語言） | `{}` <!-- default: {} --> |
-| `level_thresholds` | `ticket_level.py` | 唯讀等級估算的門檻覆寫：物件，只寫要改的鍵（`l4_mod`、`l4_lang`、`l4_acceptance`、`l4_mutations`、`l3_mod`、`l3_acceptance`、`l3_mutations`、`l1_files`、`l1_acceptance`、`l1_mutations`）。估算只印警告，不阻擋派工 | `{}`（空物件＝全用 `ticket_level.py` 的 `DEFAULT_THRESHOLDS`）<!-- default: {} --> |
+| `level_thresholds` | `ticket_level.py` | 唯讀等級估算的門檻覆寫：物件，只寫要改的鍵（`l4_mod`、`l4_lang`、`l4_acceptance`、`l4_mutations`、`l3_mod`、`l3_acceptance`、`l3_mutations`、`l1_files`、`l1_acceptance`、`l1_mutations`）。估算在派工前只印警告、不阻擋派工；無 Review 的 L1 直送關票由 `close_reproduced.py` 驗票頭與估算皆須為 L1 | `{}`（空物件＝全用 `ticket_level.py` 的 `DEFAULT_THRESHOLDS`）<!-- default: {} --> |
 | `agy_fallback_model` | `agent_pick.py`、`push_driver.py` | agy Gemini 額度不足時 implement 棒使用的第三方池模型；空字串關閉。review、裁決端與票頭指定 Model 的棒不啟用。 | `"claude-sonnet-5-5-medium"` |
 | `review_agent_weights` | `agent_pick.py` | `review` 階段專用權重（非負整數）；缺省或空物件 `{}` 沿用有效 implement 政策，非空物件不回退 implement 池 | `{}` |
 | `review_cross_agent` | `agent_pick.py` | 布林值。`review` 選派時是否軟排除實作端 agent（其他家皆不可用時仍會退回實作端，不因此卡票） | `true` |
