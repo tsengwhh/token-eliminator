@@ -30,6 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import source_snapshot  # noqa: E402
 _PRE_IMPORT_FINGERPRINTS = source_snapshot.snapshot_tools_tree(Path(__file__).resolve().parent)
 
+import decider_red
 import decider_select
 import decider_delivery
 from decider_delivery import Turn
@@ -58,6 +59,7 @@ INFO_RECHECK_SECONDS = 1800
 EVENT_RETRY_SECONDS = 60
 EVENT_MAX_FAILURES = 3
 DRAIN_SECONDS = 1800
+_red_wait_since: dict[str, float] = {}
 
 
 def _dirty_notify_after() -> int:
@@ -731,12 +733,7 @@ def _inbox_key(line: str) -> InboxKey:
 
 
 def _is_red_ticket(ticket: str) -> bool:
-    try:
-        text = (REPO / ticket).read_text(encoding='utf-8')
-    except OSError:
-        return False
-    return bool(header_value(text, 'Red'))
-
+    return decider_red.is_red_ticket(REPO, ticket)
 
 def _audit_due(repo: Path, *, interval_days: int, now: datetime | None = None) -> bool:
     if interval_days <= 0:
@@ -829,19 +826,18 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
     if trunk_red:
         culprit = trunk['culprit']
         if trunk['red_handler'] is None and culprit not in red_processed:
-            red_processed.add(culprit)
-            start_event('red-',
-                       '事件：trunk 紅，沒有票指名 culprit\n'
-                       f"culprit: {culprit} {trunk['culprit_subject']}\n"
-                       + '\n'.join(trunk['red_tests']) + '\n'
-                       '依 .protocol/docs/agents/integration.md〈master 紅了〉開票指名 culprit 前 7 碼；\n'
-                       '開的票票頭要有 Red: <culprit 前 7 碼>（看板與派工器只認這個）。\n'
-                       '開完跑 ./.protocol/tools/services.sh start 讓驗證者重新驗。\n',
-                       lane=URGENT, undo=lambda: red_processed.discard(culprit))
+            if decider_red.red_open_deferred(trunk, culprit, time.monotonic(), _red_wait_since):
+                print(f"trunk 紅，但 master 比驗證者上次驗紅的 tip 多 {trunk.get('red_ahead')} 個 commit，"
+                      '等驗證完成再決定開不開票', flush=True)
+            else:
+                red_processed.add(culprit)
+                start_event('red-', decider_red.red_prompt(trunk, culprit),
+                           lane=URGENT, undo=lambda: red_processed.discard(culprit))
         print('trunk 紅，只處理 Red: 待裁／審核票', flush=True)
     handle_flake_alerts()
     if not trunk_red:
         red_processed.clear()
+        _red_wait_since.clear()
         decider_delivery.forget(_active_delivery(), 'red-')
         recheck_info(info_checks if info_checks is not None else {}, trunk.get('verified'))
     current = hits()

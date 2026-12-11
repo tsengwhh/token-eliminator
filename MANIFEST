@@ -42,6 +42,7 @@ tools/decider_loop.py
 tools/decider_select.py
 tools/lib/decider_messages.py
 tools/lib/decider_delivery.py
+tools/lib/decider_red.py
 tools/lib/quota_cache.py
 tools/decider_turn.sh
 tools/remote_chat.py
