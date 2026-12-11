@@ -122,7 +122,7 @@ flowchart TD
 ```mermaid
 flowchart LR
     subgraph Consumer["消費者 repo（發佈版機器）"]
-        C1["對 agent 說「回報上游GITHUB」<br/>產出含 Slug 與 ## 前提查證 草稿"] --> C2["./.protocol/tools/report_upstream.sh<br/>附 hostname 與協定版本 SHA"]
+        C1["對 agent 說「回報上游GITHUB」<br/>產出含 Slug、## 問題 與 ## 前提查證 草稿"] --> C2["./.protocol/tools/report_upstream.sh<br/>附 hostname 與協定版本 SHA"]
         C3["git pull + auto_reinstall.sh<br/>自動切換至新版快取"]
     end
 
