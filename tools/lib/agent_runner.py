@@ -382,7 +382,6 @@ class AgyAdapter:
         output_path: Path | str,
         *,
         model_hint: str | None = None,
-        subtract_cached: bool = True,
         exit_code: int = 0,
     ) -> dict[str, Any]:
         payload = json.loads(Path(output_path).read_text(encoding='utf-8'))
@@ -391,18 +390,13 @@ class AgyAdapter:
             usage = {}
         cached_raw = usage.get(
             'cache_read_input_tokens',
-            usage.get('cached_input_tokens', usage.get('cache_read_tokens', 0 if subtract_cached else '?')),
+            usage.get('cached_input_tokens', usage.get('cache_read_tokens', '?')),
         )
         raw_in = usage.get('input_tokens')
         raw_out = usage.get('output_tokens')
-        if subtract_cached:
-            input_tokens: Any = max(0, usage['input_tokens'] - cached_raw)
-            output_tokens: Any = usage['output_tokens']
-            cache_write: Any = 0
-        else:
-            input_tokens = raw_in if raw_in is not None else '?'
-            output_tokens = raw_out if raw_out is not None else '?'
-            cache_write = usage.get('cache_creation_input_tokens', usage.get('cache_write_input_tokens', '?'))
+        input_tokens: Any = raw_in if raw_in is not None else '?'
+        output_tokens: Any = raw_out if raw_out is not None else '?'
+        cache_write: Any = usage.get('cache_creation_input_tokens', usage.get('cache_write_input_tokens', '?'))
         fields = _default_usage()
         fields.update(
             input_tokens=input_tokens,
@@ -661,7 +655,6 @@ def run(req: RunRequest) -> RunResult:
             usage = adapter.parse_usage(
                 output_path,
                 model_hint=req.model,
-                subtract_cached=not is_push,
                 exit_code=exit_code,
             )
         else:
