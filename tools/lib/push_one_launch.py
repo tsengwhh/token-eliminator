@@ -40,7 +40,7 @@ PROMPT_TEMPLATE = '''__MARKER__
 先讀並遵守本階段角色契約（唯一真相來源）：`__ROLE_CONTRACT__`。
 __STAGE_NOTE__
 
-冷啟動入口照 .scratch/QUEUE.md 的「冷啟動接手」段走；票只讀 header、所有 `## Decision`、
+冷啟動入口照 .scratch/QUEUE.md 的「冷啟動接手」段走；票只讀 header、`## 問題`、`## 前提查證`（如果有）、所有 `## Decision`、
 所有 `## 已否證`（如果有）、最後一次 `## Resolution`／`## Review`，以及驗收條件與「明確不要做的」。
 CLAUDE.md 照舊整份讀。`.protocol/docs/agents/cross-session-decisions.md` 只讀以下標題開頭的節：
 
