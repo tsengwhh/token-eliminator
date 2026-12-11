@@ -47,7 +47,7 @@ description: 開票——把一件要做的事寫成實作端不必問就能做�
    - 實作端必須遵守的規則，不論出自 CLAUDE.md、skill 或角色契約，都要把**規則本文**寫進票內；連結只作出處，不能只放連結。
 6. **驗收條件**：
    - 每一條驗收（a、b、c…）都要對應具體測試 nodeid（`tests/檔.py::函式`）或可執行指令＋期望輸出；不接受「行為正確」「符合預期」「正常運作」這類敘述。純文件票用可執行的檢查指令，例如 `grep -c '<字串>' <檔>` 期望 `1`。測試既有資料型別（dataclass／NamedTuple）時，必須實例化正式型別，禁止用 `SimpleNamespace`／`dict` 假冒真實型別，避免欄位錯誤被假物件掩蓋（`issues/617`、`620`）。
-   - **反向突變**：**一票一發**——打在本票新增的判斷上，`--expect-red` 指名單一 nodeid、`-n 0`；寫改什麼、哪一條會紅（見 skill `reverse-mutation`）。有審票棒時由審票重現、關票不重跑；L1 直送關票則由關票端於隔離樹重跑 Resolution 的突變。純文件可以不要突變，但要寫明。
+   - **反向突變**：**一票一發**——打在本票新增的判斷上，`--expect-red` 指名單一 nodeid、`-n 0`；寫改什麼、哪一條會紅（見 skill `reverse-mutation`）。有審票棒時由審票重現、關票不重跑；L1 直送關票則由關票端於隔離樹重跑 Resolution 的突變。純文件可以不要突變，但要寫明。這種票在票頭加 `Mutation: none`（只有裁決端可寫；push 棒新增會被 push_stop_gate 擋），審票段改寫 `重現：不適用 — <理由>`。
    - **效能／成本優化票**（結論是「變快了」「變便宜了」）：在驗收條件點名實作端與審票端逐項過 `.protocol/docs/agents/checklists/benchmark-checklist.md`；它不是 skill，不點名就沒有人會讀。
    - **`Level: L2`／`L3` 或高風險的票**：同樣在驗收條件點名實作端自檢、審票端對照 `.protocol/docs/agents/checklists/l2-l3-quality-checklist.md`；清單裡的精簡／結構建議只能進「只列不擋」，不是新的退回理由。
    - 覆蓋測試檔：只列**這張票自己的**測試檔（與突變）。相關測試不寫進驗收、不要求棒手跑：`integrate.sh` 整合時依同一來源（`related_tests`，即 `ticket_preflight.py` 列的那份）自動跑，印出 `相關測試：N 個檔，M 秒`；實作棒把那一行（或「先跑前 N 個高優先檔，其餘 M 個延後」連同逐行的 `延後：<檔名>`、或沒有需要加跑的那行）貼進 `## Resolution`（審票棒引用它，見 skill `review-ticket`）。只有消費者把 `premerge_related_tests` 設成 `false` 時，才在驗收列出要手跑的相關測試。

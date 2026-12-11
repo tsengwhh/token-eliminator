@@ -81,6 +81,15 @@ def backslash_escape_in_double_quotes(command: str) -> str:
     return ''
 
 
+_EXEMPT = re.compile(r'^重現：不適用 — (\S.*)$', re.MULTILINE)
+
+
+def mutation_exempt(text: str) -> bool:
+    """Header `Mutation: none`, written by the decider when the ticket was opened."""
+    value = ticket_header.field('\n'.join(ticket_header.block(text)[3:]), 'Mutation') or ''
+    return value.strip().lower() == 'none'
+
+
 def evidence_commands(text: str, *, require_review: bool = False) -> tuple[str, list[tuple[str, list[str]]]]:
     """Return (source, commands); source is 'Review' when any Review section exists, else 'Resolution'."""
     if ticket_header.status(text) != 'needs-close':
@@ -101,6 +110,12 @@ def evidence_commands(text: str, *, require_review: bool = False) -> tuple[str, 
         found, source = resolutions[-1], 'Resolution'
     section = text[found.end():]
     section = re.split(r'^## ', section, maxsplit=1, flags=re.MULTILINE)[0]
+    if _EXEMPT.search(section):
+        if source != 'Review' or not mutation_exempt(text):
+            raise Refused('「重現：不適用」需要票頭 Mutation: none（裁決端開票時授權），且只能寫在 ## Review 段。')
+        if sum(1 for line in section.splitlines() if line.startswith('重現：')) > 1:
+            raise Refused('「重現：不適用」不可與其他 重現： 行並存。')
+        return source, []
     return source, section_commands(section, source)
 
 
@@ -281,6 +296,10 @@ def close_reproduced(spec: str, close_only: bool = False) -> None:
         evidence = [f'{c} → exit={code}' for c, code in replayed]
         summary = f'關票端在隔離樹重跑 {len(replayed)} 發，皆突變被殺：\n'
         subject = 'resolution mutation evidence replayed in isolated tree'
+    elif not commands:
+        evidence = []
+        summary = '票頭 Mutation: none，最後一個 Review 宣告重現不適用（理由見該段），關票不跑突變。\n'
+        subject = 'review declared mutation not applicable under Mutation: none'
     else:
         evidence = [c + ' → 未重跑（審票棒已貼紅綠輸出）' for c, _ in commands]
         summary = (f'審票棒貼了 {len(commands)} 行重現：與紅綠輸出，關票不重跑'
