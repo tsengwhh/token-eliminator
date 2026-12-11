@@ -119,6 +119,36 @@ EOF
 esac
 
 STOP_DIRTY_EXEMPT=('.scratch/rule-hits.log')
+if [ "$STAGE" = 'implement' ] || [ "$STAGE" = 'review' ]; then
+    PY_BIN="$REPO/.venv/bin/python"
+    [ -x "$PY_BIN" ] || PY_BIN=python3
+    mutation_field() {  # <rev> -- the ticket's Mutation: value at <rev>, lowercased
+        git -C "$REPO" show "$1:$TICKET" 2>/dev/null |
+            "$PY_BIN" "$PROTOCOL_CORE_ROOT/tools/lib/ticket_header.py" get Mutation 2>/dev/null |
+            tr -d '\r' | tr '[:upper:]' '[:lower:]'
+    }
+    if [ "$(mutation_field master)" = 'none' ]; then
+        BASE_MUTATION=''
+        [ -n "${CLAUDE_PUSH_BASE:-}" ] && BASE_MUTATION="$(mutation_field "$CLAUDE_PUSH_BASE")"
+        if [ "$BASE_MUTATION" != 'none' ]; then
+            MUTATION_COUNTER="$STATE_DIR/$KEY.mutation-count"
+            mkdir -p "$STATE_DIR" 2>/dev/null || true
+            MUTATION_COUNT=$(( $(cat "$MUTATION_COUNTER" 2>/dev/null || echo 0) + 1 ))
+            printf '%s' "$MUTATION_COUNT" > "$MUTATION_COUNTER"
+            if [ "$MUTATION_COUNT" -gt "$MAX_BLOCKS" ]; then
+                if [ "$MUTATION_COUNT" -eq $(( MAX_BLOCKS + 1 )) ]; then
+                    note 'released:mutation-exempt-added' "$MUTATION_COUNT"
+                fi
+            else
+                note 'block:mutation-exempt-added' "$MUTATION_COUNT"
+                REASON="$TICKET 的 Mutation: none 只能由裁決端在派棒前寫入；這一棒的基底未授權此豁免。
+把它從票頭刪掉再 commit。（第 $MUTATION_COUNT 次，上限 $MAX_BLOCKS 次）"
+                "$PY_BIN" -c 'import json,sys; print(json.dumps({"decision":"block","reason":sys.argv[1]}, ensure_ascii=False))' "$REASON"
+                exit 0
+            fi
+        fi
+    fi
+fi
 if [ "$STAGE" = 'review' ] && [ "$STATUS" = 'needs-close' ] &&
     [ -x "$PROTOCOL_CORE_ROOT/tools/close_reproduced.py" ]; then
     REPRO_COUNTER="$STATE_DIR/$KEY.repro-count"
