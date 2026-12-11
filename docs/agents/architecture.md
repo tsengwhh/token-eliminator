@@ -107,7 +107,7 @@ flowchart TD
 **圖中四個核心迴圈**：
 - **粉紅／藍紫（PUSH 執行鏈）**：`implement` 與 `review` 各自是獨立的一次性 session，跨模型互審（預設不同於實作棒的 CLI），彼此不共享對話記憶。
 - **淡黃（合併後驗證）**：`integrate.sh --post-merge` 只跑覆蓋測試與相關測試即先落地，全套 `make verify` 由背景 `trunk_verify.sh` 非同步驗證並推進 `verified` ref。
-- **水藍／綠色（第三人關票）**：做完與審過的人都不能關票；永遠由第三個 context 確認改動已進 `verified`、檢查審票棒貼的重現指令與紅綠輸出（L1 且不在 `.protocol/tools/lib/review_policy.py` 例外清單的票可由實作棒直送 `needs-close`，關票端先驗 `review_policy.review_required` 並於隔離樹重跑 Resolution 的突變），才由 `close_ticket.sh` 結案。
+- **水藍／綠色（第三人關票）**：做完與審過的人都不能關票；永遠由第三個 context 確認改動已進 `verified`、檢查審票棒貼的重現指令與紅綠輸出（L1 且不在 `.protocol/tools/lib/review_policy.py` 例外清單的票可由實作棒直送 `needs-close`，關票端先驗 `review_policy.review_required`（票頭與估算（`ticket_level.estimate`）皆須為 L1）並於隔離樹重跑 Resolution 的突變），才由 `close_ticket.sh` 結案。
 
 ### 跨機器回報上游與發佈閉環（GitHub Issues）
 

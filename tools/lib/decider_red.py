@@ -86,6 +86,9 @@ def _route_cleared_red_ticket(repo: Path, path: Path, rel: str, verified: str, *
         red = _unstarted_red_culprit(current, rel, busy, scheduler)
         if not red:
             return False
+        if subprocess.run(['git', 'merge-base', '--is-ancestor', red, verified],
+                          cwd=repo, capture_output=True).returncode != 0:
+            return False
         updated = ticket_header.set_header(current, status='needs-close', owner='decider', stage='close')
         today = datetime.now().strftime('%Y-%m-%d')
         section = (
