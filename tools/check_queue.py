@@ -64,7 +64,7 @@ def ticket_stage(path: Path) -> str | None:
 
 
 def ticket_actors(path: Path) -> list[str]:
-    """Every `Actor:` line, oldest first. Append-only, so there may be several."""
+    """Every `Actor:` line in file order (normally oldest first). Append-only, so there may be several."""
     try:
         lines = path.read_text().split('\n')
     except OSError:
@@ -131,6 +131,14 @@ _PUSH_RUN_TS = re.compile(r'^push-(\d{8}T\d{6})-')
 def _push_run_timestamp(name: str) -> str | None:
     match = _PUSH_RUN_TS.match(name)
     return match.group(1) if match else None
+
+
+def _newest_actor(actors: list[str]) -> str:
+    """Newest run: by push-YYYYMMDDTHHMMSS when every Actor has one, else the last line."""
+    stamped = [(_push_run_timestamp(actor), actor) for actor in actors]
+    if all(ts for ts, _ in stamped):
+        return max(stamped)[1]
+    return actors[-1]
 
 
 def _filter_superseded_push_commits(
@@ -230,7 +238,7 @@ def handoffs_with_no_record() -> list[str]:
         actors = ticket_actors(path)
         if not actors:
             continue
-        latest_actor = actors[-1]
+        latest_actor = _newest_actor(actors)
         if not any(
             latest_actor in clean[record.end():(next_heading.start() if next_heading else len(clean))]
             for record in records

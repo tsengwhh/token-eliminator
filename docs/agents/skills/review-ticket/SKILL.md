@@ -49,6 +49,10 @@ description: '審票——審一張 needs-review 的票（自己審或當審票�
 
 退回或升級時，Review 段多加一行 `Rule: <CLAUDE.md 或 .protocol/docs/agents/skills/*/SKILL.md 的標題逐字>`（`issues/214`、`324`）；沒有任何一節涵蓋就寫 `Rule: none`——那本身是「規則書有缺口」的訊號。`./.protocol/tools/rule_anchor_scan.py` 會列出沒寫或指錯的票。
 
+## 規格缺口標記
+
+因票面不足而退回或升級時，在 `## Review（…）` 寫獨立一行 `規格缺口：<章節>｜<缺了什麼>`（行首可有 `- ` 或 `* `；`<章節>` 限 `前提查證`、`Decision`、`驗收條件`、`明確不要做的`、`header`，分隔符為全形 `｜`，一個缺口一行）；不是票面缺口而是實作缺漏時不寫。
+
 ## 路由
 
 照 `.protocol/docs/agents/cross-session-decisions.md`〈③ 分流：Resolution 裡有沒有「只列不裁」〉：

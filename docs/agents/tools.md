@@ -111,7 +111,7 @@
 | 收集到的測試條數有沒有超過 `tests/test_count_cap.txt` 的棘輪上限，加上 `tests/test_count_cap.d/*.txt` 每票增量（`make verify-steps` 在 pytest 之後跑；只印提示，不改上限檔；不投放給消費者） | `check_test_count.py [--cap-file PATH]` |
 | 文件裡有沒有指向不存在檔案的引用 | `deadref.py` |
 | `CLAUDE.md` 每一節改了幾次、被還原過幾次、引用的事故查不查得到（手動跑，不會出現在 board） | `rulebook_churn.py [--repo <path>] [--file <name>]` |
-| 每組 agent＋model＋Level 的一次通過率、弄紅 trunk 的次數、越界、成本與牆鐘（唯讀報表）；另列審核端品質與開發 → 審核交叉表（放行票數、漏網弄紅率），以及裁決端每個 agent 的次數、逾時、停下來等人的次數與牆鐘 | `agent_scorecard.py [--days N] [--repo <path>] [--legs <f>] [--red-history <f>]`（`N > 0` 只計近 N 天的紀錄，預設 `0` 為全歷史） |
+| 每組 agent＋model＋Level 的一次過、一次做對、弄紅 trunk 的次數、越界、成本與牆鐘（唯讀報表）；另列審核端品質與開發 → 審核交叉表（放行票數、漏網弄紅率）、裁決端每個 agent 的次數、逾時、停下來等人的次數與牆鐘，以及規格缺口（按章節）票數表 | `agent_scorecard.py [--days N] [--repo <path>] [--legs <f>] [--red-history <f>]`（`N > 0` 只計近 N 天的紀錄，預設 `0` 為全歷史） |
 | 區間成本報表：今天／近 24h／近 N 天總額、每日趨勢、依 model／票類／階段拆解、最貴票排行與異常值揭露（唯讀報表） | `cost_report.py [--days N] [--top N] [--json]` |
 | 某個 decider transcript 的成本，是不是主要來自「前綴 × turns」，而不是工具 I/O | `context_profile.py <transcript.jsonl>` |
 

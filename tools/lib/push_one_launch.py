@@ -61,7 +61,7 @@ __PREVIOUS_BRANCH_NOTE__
 不要跑 `make verify`、`make test` 或不帶測試路徑的 pytest；全套由背景驗證者跑。
 整合細節照 `.protocol/docs/agents/integration.md`。
 
-第一次 commit 時，在票檔 `Stage:` 行後新增：
+第一次 commit 時，在票檔最後一行 `Actor:` 之後新增；票頭還沒有 `Actor:` 行時，才接在 `Stage:` 行之後：
 
     Actor: __RUN__
 
