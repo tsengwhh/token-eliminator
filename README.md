@@ -67,6 +67,7 @@ flowchart TD
     K -- "Unstarted Red ticket has no remaining work" --> L
     K -- "Unstarted Red ticket still has pending work" --> D
     K -- "Evidence missing or gap found" --> C
+    K -- "Close failed and per-ticket close-turn limit reached" --> H
     K -- "Shared guard exit 6" --> CF["Freeze the close lane<br/>keep needs-close; other events continue"]
     CF -- "No open ticket for this Blocker" --> BF["One blocker- turn<br/>open Blocker + Origin repair ticket"]
     BF --> D
@@ -79,6 +80,8 @@ flowchart TD
     style K fill:#dbeafe,stroke:#1d4ed8,color:#1f2328,stroke-width:2px
     style L fill:#dcfce7,stroke:#15803d,color:#1f2328,stroke-width:2px
 ```
+
+For decider turn limits, deferral notifications and recovery, see the [operations guide](docs/agents/tools.md#裁決回合上限與延後通知).
 
 Unstarted red tickets can also enter the close lane after verification turns green; eligibility is defined in the [integration rules](docs/agents/integration.md#master-紅了只有驗證者報只有裁決端開票). The [close-ticket procedure](docs/agents/skills/close-ticket/SKILL.md) checks for remaining work before closure.
 

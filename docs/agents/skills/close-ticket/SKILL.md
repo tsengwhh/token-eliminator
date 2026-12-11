@@ -22,6 +22,7 @@ description: 關票——裁決端收到 needs-close 的票時，確認可以關
    - **沒有任何 `## Review（…）` 段（L1 直送關票）**：同一條 `close_reproduced.py <票檔>`，改讀最後一個 `## Resolution` 段的 `重現：` 行，且**關票端會自己重跑**——在 master 的臨時 detached 樹逐行執行，任一行非 0 就不關票（exit 1，交給 `close-` 回合）；重跑前先查 `review_policy.review_required`（票頭與估算（`ticket_level.estimate`）皆須為 L1），任一非 L1 或 Touches 命中例外清單（`.protocol/tools/lib/review_policy.py`）就拒絕（「這張票需要審票棒」，exit 1）；`--check`／`--replay-only` 仍只解析不重跑。
    - **快車道（subagent 做、沒有獨立審票棒）**：自己重跑那一發突變（skill `reverse-mutation`，一票一發），票頭改 `needs-close / decider / close`，追加 `## 關票` 段寫明「審的人不是獨立棒」與你重跑的那一發，然後 `./.protocol/tools/close_ticket.sh <票檔>`。
    - **使用者批准、純文件**：同上，關票段寫明是使用者批准、無行為變更所以沒有突變。
+   - **逐票關票回合達上限**：loop 已將票停放為 `ready-for-human / decider / parked` 時，先讀票尾 `## 關票回合達上限` 處理失敗原因，再決定後續路由；計數與恢復限制見 [工具手冊](../../tools.md#裁決回合上限與延後通知)。
    - **共用阻塞（exit 6）**：保留 `needs-close / decider / close`，依 [整合規則](../../integration.md#關票共用阻塞) 交給全域熔斷與修復票流程；手動關票也先停止逐票重試，確認同名未結 `Blocker:` 票，缺票才依 [open-ticket](../open-ticket/SKILL.md#關票共用阻塞) 開票。恢復條件是守衛轉綠，修復票本身也須等解凍後關票；本次到此交棒。
 4. **提交**：`close_ticket.sh` 不 commit；`git add <票檔> .scratch/QUEUE.md .scratch/QUEUE-archive.md && git commit ...`。前面接檢查時用 `&&`，不要用 `;`。
 5. **流程有沒有變**：票的 `Touches:` 含 `CLAUDE.md` 或 `.protocol/docs/agents/` 底下的檔案 → 關完照 skill `skill-upkeep` 維護一次。

@@ -51,7 +51,7 @@
 | `review_agent_weights` | `agent_pick.py` | `review` 階段專用權重（非負整數）；缺省或空物件 `{}` 沿用有效 implement 政策，非空物件不回退 implement 池 | `{}` |
 | `review_cross_agent` | `agent_pick.py` | 布林值。`review` 選派時是否軟排除實作端 agent（其他家皆不可用時仍會退回實作端，不因此卡票） | `true` |
 | `audit_interval_days` | `decider_loop.py` | 定期協定健康檢核間隔（整數天數）；`<= 0` 停用，trunk 綠且收件匣空時排一般車道回合，報告存於 `.scratch/session-workflow/audits/` | `7` |
-| `decider_max_turns_per_hour` | `decider_loop.py` | 裁決端滑動 60 分鐘內最多可啟動的模型回合數；達上限時新回合延後並通知一次，視窗滑過自動恢復 | `20` |
+| `decider_max_turns_per_hour` | `decider_loop.py` | 裁決端滑動 60 分鐘內最多可啟動的模型回合數；達上限時新回合延後並通知一次，視窗滑過自動恢復；`<= 0` 停用。計數與延後通知見 [tools.md](tools.md#裁決回合上限與延後通知) | `20` |
 | `decider_agent_weights` | `decider_select.py` | 裁決端 agent 權重，格式與驗證同 `implement_agent_weights`；依最近 20 次 decider-turn 的赤字 × 剩餘額度選派，額度未知者排除；空物件 `{}` 與其他非法值一律拒派，全 0 為合法停用 | `{"codex": 1, "claude": 1}` |
 | `agent_min_quota_percent` | `decider_select.py`、`agent_pick.py`、`push_driver.py` | 裁決、實作與審核共用的 5h 與週額度剩餘百分比下限；新鍵存在時優先（含 `0`），`null` 使用預設值 | `1` |
 | `decider_min_quota_percent` | `protocol_config.py` | 舊名相容別名；僅在 `agent_min_quota_percent` 不存在時使用 | `1` |

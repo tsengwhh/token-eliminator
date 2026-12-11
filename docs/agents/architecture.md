@@ -100,6 +100,7 @@ flowchart TD
     K -- "未開工 Red 票已無待做事項" --> L
     K -- "未開工 Red 票仍有待做事項" --> D
     K -- "證據缺項或發現落差" --> C
+    K -- "關票失敗且逐票 close 回合達上限" --> H0
     K -- "共用守衛 exit 6" --> CF["凍結關票路徑<br/>保留 needs-close；其他事件照常"]
     CF -- "無同名未結 Blocker 票" --> BF["一個 blocker- 回合<br/>開 Blocker + Origin 修復票"]
     BF --> D
@@ -112,6 +113,8 @@ flowchart TD
     style K fill:#dbeafe,stroke:#1d4ed8,color:#1f2328,stroke-width:2px
     style L fill:#dcfce7,stroke:#15803d,color:#1f2328,stroke-width:2px
 ```
+
+回合上限、延後通知與恢復方式見 [工具手冊](tools.md#裁決回合上限與延後通知)。
 
 未開工修紅票的自動退場條件見 [整合規則](integration.md#master-紅了只有驗證者報只有裁決端開票)，關票回合的逐項判斷見 [close-ticket](skills/close-ticket/SKILL.md)。
 
