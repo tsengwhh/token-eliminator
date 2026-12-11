@@ -206,7 +206,7 @@ After installing, complete the following 5 steps in the target repo:
    - One goes into the user-level `~/.claude/CLAUDE.md`, so other repos on this machine that haven't been installed yet can also find the protocol (once per machine).
    - One goes into the `CLAUDE.md` at the root of that repo.
 2. **Fill in `.protocol.json`**: the installer generates a skeleton; if there are files that must never be deleted by mistake (for example a production database), put them in `protected_paths`. For full settings see [`docs/agents/protocol-config.md`](docs/agents/protocol-config.md).
-   For local tuning, create `.protocol.local.json` in the main worktree and add it to the consumer's `.gitignore`; the installer creates neither the file nor its ignore rule. All worktrees share this override. See [allowed keys and merge rules](docs/agents/protocol-config.md#本機操作參數覆寫).
+   For local tuning, create `.protocol.local.json` in the main worktree; the installer adds it to the consumer's `.gitignore` but never creates the file. On install and upgrade it also lists the fields the new version has that you haven't written (and warns about retired ones) without changing your files. All worktrees share this override. See [allowed keys and merge rules](docs/agents/protocol-config.md#本機操作參數覆寫).
 3. **Prepare `make verify`**: this is the only verification entry point the protocol requires your repo to provide (its content is up to you, usually running the full test suite).
 4. **Confirm `.scratch/QUEUE.md` exists**: the installer fills in a missing `QUEUE.md` and archive, and leaves existing content untouched.
 5. **Review and commit the config files the install produced**, and run the following three commands to confirm all return `0`:

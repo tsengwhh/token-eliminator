@@ -79,6 +79,7 @@
 類別：`repo`（repo 性質，寫進 `.protocol.json`）、`operational`（操作參數，可放 `.protocol.local.json`）、`retired`（已退場，附替代鍵）。
 `install.sh` 首裝與升級時會印出「新版有、你還沒寫的欄位」與退場欄位警告，**不改你的任何檔案**；
 它也會把 `.protocol.local.json` 加進消費端 `.gitignore`。
+新增或退場一個鍵時，同步改這份登記（`tests/test_protocol_keys_are_documented.py` 的 `test_field_registry_*` 會擋缺漏）。
 
 ## 啟動前確認角色候選與權重
 

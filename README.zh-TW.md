@@ -205,7 +205,7 @@ cd ~/session-workflow
    - 一段貼到使用者層級的 `~/.claude/CLAUDE.md`，讓這台電腦上其他尚未安裝的 repo 也找得到協定（每台機器一次即可）。
    - 一段貼到該 repo 根目錄的 `CLAUDE.md`。
 2. **填寫 `.protocol.json`**：安裝器會產生骨架；若有不能被誤刪的檔案（例如正式資料庫），填入 `protected_paths`。完整設定見 [`docs/agents/protocol-config.md`](docs/agents/protocol-config.md)。
-   本機調參可另建主樹 `.protocol.local.json` 並加入消費者 `.gitignore`；安裝器不會建立本機檔或補上忽略規則。所有 worktree 共用該覆寫，鍵名與合併方式見 [本機操作參數覆寫](docs/agents/protocol-config.md#本機操作參數覆寫)。
+   本機調參可另建主樹 `.protocol.local.json`；安裝器會把它加進消費者 `.gitignore`，但不會建立這個檔。安裝與升級時也會列出新版有、你還沒寫的欄位與退場欄位警告，不改你的檔案。所有 worktree 共用該覆寫，鍵名與合併方式見 [本機操作參數覆寫](docs/agents/protocol-config.md#本機操作參數覆寫)。
 3. **準備 `make verify`**：這是協定唯一要求你的 repo 提供的驗證入口（內容由你決定，通常為跑完整測試套件）。
 4. **確認 `.scratch/QUEUE.md` 存在**：安裝器會補齊缺少的 `QUEUE.md` 與 archive，既有內容原樣保留。
 5. **檢查並 commit 安裝產生的設定檔**，執行以下三個指令確認皆回傳 `0`：

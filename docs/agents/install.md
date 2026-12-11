@@ -49,7 +49,8 @@
 
 版本鎖寫在 `git rev-parse --path-format=absolute --git-common-dir` 下的 `session-workflow/version`：
 第一行是 SHA，第二行是 `# 上游：<path>`，worktree 與主樹共用。
-安裝器移除 `.protocol` 的 Git 追蹤，在 `.gitignore` 補上 `/.protocol`、`.scratch/rule-hits.log` 與 `.env.notify`，整行已存在就不再加。
+安裝器移除 `.protocol` 的 Git 追蹤，在 `.gitignore` 補上 `/.protocol`、`.scratch/rule-hits.log`、`.env.notify` 與 `.protocol.local.json`，整行已存在就不再加。
+安裝與升級都會印出「新版有、你還沒寫的欄位」與退場欄位警告（只讀，不改 `.protocol.json`／`.protocol.local.json`），見 [欄位登記](protocol-config.md)。
 已追蹤的 log 只提示自行 `git rm --cached .scratch/rule-hits.log`。
 
 從複製模式遷移時，安裝器優先讀新位置的鎖，沒有才讀舊 `tools/.protocol-version`。 <!-- mount-literal: 舊版本鎖的歷史位置 -->
@@ -124,7 +125,7 @@ GC 保留最新兩版、有消費者釘選或有行程在用的版本。
 
 ## 3. 裝完後設定消費者 repo
 
-repo 共用設定放 `.protocol.json` 並提交；本機調參可另建主樹 `.protocol.local.json`，並自行加入消費者 `.gitignore`。安裝器不會建立本機檔或補上該忽略規則；可用鍵與合併方式見 [本機操作參數覆寫](protocol-config.md#本機操作參數覆寫)。
+repo 共用設定放 `.protocol.json` 並提交；本機調參可另建主樹 `.protocol.local.json`（安裝器已把它加進消費者 `.gitignore`，但不會建立這個檔）；可用鍵與合併方式見 [本機操作參數覆寫](protocol-config.md#本機操作參數覆寫)。
 
 首先填好消費者 repo 根目錄的 `.protocol.json`。安裝時產生的骨架刻意不寫
 `protected_paths`、`protected_paths_reason`、`document_exemptions` 這三個鍵：鍵不存在時，
