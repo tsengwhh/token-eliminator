@@ -43,6 +43,7 @@ import agent_pick  # noqa: E402
 import push_agent_policy  # noqa: E402
 import codex_quota  # noqa: E402
 import decider_select  # noqa: E402
+import push_state  # noqa: E402
 import protocol_config  # noqa: E402
 import services_registry  # noqa: E402
 import host_health  # noqa: E402
@@ -165,41 +166,8 @@ FAST_FAIL_WALL_SECONDS = 60
 def _leg_history(ticket: str, directory: Path | None = None) -> list[SimpleNamespace]:
     """Every implement leg of `ticket` in the `.record` files; `_push_records`
     keeps only the latest leg per ticket+stage, too little to see a streak."""
-    directory = directory if directory is not None else board_model.push_state_dir()
-    started: dict[str, SimpleNamespace] = {}
-    finished: dict[str, dict[str, str]] = {}
-    for path in directory.glob('*.record'):
-        try:
-            lines = path.read_text(encoding='utf-8', errors='replace').splitlines()
-        except OSError:
-            continue
-        for line in lines:
-            fields = line.split('\t')
-            if len(fields) < 4 or fields[1] != ticket or fields[2] != 'implement':
-                continue
-            attrs = dict(f.split('=', 1) for f in fields[4:] if '=' in f)
-            run = attrs.get('run')
-            if not run:
-                continue
-            if fields[3] == 'finished':
-                finished[run] = attrs
-            elif fields[3] == 'started':
-                try:
-                    at = datetime.fromisoformat(fields[0]).timestamp()
-                except ValueError:
-                    at = None
-                started[run] = SimpleNamespace(run_id=run, ticket=ticket, stage='implement',
-                                               agent=attrs.get('agent', 'claude'), started_at=at)
-    legs = []
-    for run, leg in started.items():
-        done = finished.get(run, {})
-        try:
-            leg.wall = int(done['wall'])
-        except (KeyError, ValueError):
-            leg.wall = None
-        leg.reason = done.get('reason')
-        legs.append(leg)
-    return legs
+    return push_state.leg_history(
+        ticket, directory if directory is not None else board_model.push_state_dir())
 
 
 def fast_fail_agent(ticket: str, records, history=None) -> str | None:
@@ -361,15 +329,26 @@ def _current_stage(text: str) -> str | None:
     return None
 
 
+def _hit_wall_note(ticket: str, reason: str, *, directory: Path | None = None) -> str:
+    lines = push_state.format_hit_wall_lines(
+        ticket, directory if directory is not None else board_model.push_state_dir())
+    now = datetime.now().astimezone().isoformat(timespec='seconds')
+    return '## 撞牆紀錄（' + f'{now}，{reason}）\n\n' + '\n'.join(lines) + '\n'
+
+
 def _route_to_decider(ticket: str, *, repo: Path = REPO) -> None:
     """`session-workflow/issues/168`〈Decision〉: a ticket that has hit"""
     path = repo / ticket
-    text = path.read_text(encoding='utf-8')
+    original = path.read_text(encoding='utf-8')
+    bounce_capped = _bounces(_parse_header(original)) >= 2
     updates = {'Status': 'needs-triage', 'Owner': 'decider', 'Stage': 'close'}
-    stage = _current_stage(text)
-    if stage in ('implement', 'review'):
+    stage = _current_stage(original)
+    if not bounce_capped and stage in ('implement', 'review'):
         updates['Hits'] = str(board_model.leg_hit_streak(ticket, stage))
-    text = _set_header(text, updates)
+    text = _set_header(original, updates)
+    if text != original:
+        reason = 'Bounces 上限' if bounce_capped else 'max_leg_hits'
+        text = text.rstrip('\n') + '\n\n' + _hit_wall_note(ticket, reason)
     note = _stranded_branches_note(ticket, repo=repo)
     if note:
         text = text.rstrip('\n') + '\n\n' + note
@@ -381,9 +360,10 @@ def _route_to_decider(ticket: str, *, repo: Path = REPO) -> None:
         return
     if staged_diff.returncode != 1:
         staged_diff.check_returncode()
+    commit_reason = 'hit bounce cap' if bounce_capped else 'hit max_leg_hits'
     subprocess.run(
         ['git', '-C', str(repo), 'commit', '-m',
-         f'chore(session-workflow): route {ticket} to decider, hit max_leg_hits',
+         f'chore(session-workflow): route {ticket} to decider, {commit_reason}',
          '--', ticket],
         check=True,
     )
@@ -442,6 +422,7 @@ def _dispatchable_unclaimed(items: list[tuple[str, str]], header_reader,
         ticket, stage = item
         header = header_reader(ticket)
         if _bounces(header) >= 2:
+            route_ticket(ticket)
             continue
         if _leg_hit_limit_reached(ticket, stage, header):
             route_ticket(ticket)
