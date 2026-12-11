@@ -80,12 +80,14 @@ class FirstPassFacts:
     bounces: int
     verdict: str | None
     spec_gaps: tuple[str, ...]
+    red: bool = False
 
 
 FIRST_PASS_RULES: tuple[tuple[str, Callable[[FirstPassFacts], bool]], ...] = (
     ('bounced', lambda f: f.bounces != 0),
     ('not-passed', lambda f: f.verdict != 'pass'),
     ('spec-gap', lambda f: bool(f.spec_gaps)),
+    ('trunk-red', lambda f: f.red),
 )
 
 
@@ -281,9 +283,10 @@ def build(repo: Path, legs: Path, red_history: Path, *, days: int = 0, now: date
         bounces = head.get('Bounces', '0')
         bounces_int = int(bounces) if bounces.isdigit() else 0
         row._firsts.append(bounces_int == 0 and verdict.get(ticket) == 'pass')
-        facts = FirstPassFacts(bounces=bounces_int, verdict=verdict.get(ticket), spec_gaps=tuple(spec_gaps(text)))
-        row._rights.append(not first_pass_misses(facts))
         hit = _ticket_red(repo, ticket, commits, culprits, ctx.own_msgs)
+        facts = FirstPassFacts(bounces=bounces_int, verdict=verdict.get(ticket), spec_gaps=tuple(spec_gaps(text)),
+                               red=bool(hit))
+        row._rights.append(not first_pass_misses(facts))
         row.reds += hit
         decl = touches.declared(repo, ticket)
         if commits and decl:

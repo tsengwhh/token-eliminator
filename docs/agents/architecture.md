@@ -175,7 +175,7 @@ stateDiagram-v2
     needs_review --> needs_triage: Bounces >= 2 或有未裁落差
     needs_close --> resolved: close_reproduced.py / close_ticket.sh
     needs_close --> needs_triage: 重現失敗或發現未裁事項
-    needs_close --> ready_for_agent: 關票前發現實作缺漏
+    needs_close --> ready_for_agent: 關票前發現實作缺漏（Bounces +1）
     resolved --> [*]
     wontfix --> [*]
 

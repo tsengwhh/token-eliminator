@@ -152,6 +152,8 @@ Review 沒有這行、或這行指到的標題找不到的票，`board.py` 冷�
 那個待裁決被裁完之後，裁決沒生出工作，那輪實作沒人審過    → needs-review   / push / review
 審票不通過（Bounces < 2）                             → ready-for-agent / push / implement（Bounces +1）
 審票不通過（Bounces >= 2）                            → needs-triage   / decider / close
+關票時發現實作缺漏，裁決退回實作（Bounces +1，加完 < 2）  → ready-for-agent / push / implement
+關票時發現實作缺漏，Bounces +1 之後 >= 2               → needs-triage   / decider / close
 ```
 
 理由見稽核：[第二輪拆分 09：審票通過 ≠ 可以關](../refs/cross-session-decisions-audit.md#second-split-09)。

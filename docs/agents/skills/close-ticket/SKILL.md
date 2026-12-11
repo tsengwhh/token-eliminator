@@ -27,6 +27,13 @@ description: 關票——裁決端收到 needs-close 的票時，確認可以關
 6. `close_ticket.sh` 回報 `check_queue.py` 不乾淨時，看是不是**別張票**的問題（例如別的棒還沒併回的 commit）；是的話照實寫進 commit 訊息，不要為了讓它綠而改別張票。
 
 
+## 關票時發現實作缺漏
+
+關票棒不能寫 `ready-for-agent`（`push_stop_gate.sh` 只放行 `needs-close`／`needs-triage`）。
+
+- 關票棒：路由 `needs-triage / decider / close`，在 `## 關票` 寫 `實作缺漏：…`；屬規格缺口另寫 `規格缺口：<章節>｜…`（計分卡 `spec_gaps` 會計入）。
+- 裁決端決定退回實作：`ready-for-agent / push / implement`，`Bounces` 手寫 +1（Bounces +1 之後若 ≥ 2，改 `needs-triage / decider / close`，與審票退回同一上限）。計分卡經 `bounced` 規則自動計入。
+
 ## 母票證據承接
 
 **觸發**：子票全結，母票待收斂或最後恢復表已觸發。拆票時的前置資料與恢復表見 [issue-tracker 拆票契約](../../issue-tracker.md#拆票子票標題與母子關聯)。這是既有獨立總驗收的證據承接，不是純文件豁免，也不需再派一棒母票審查。

@@ -30,5 +30,6 @@
 |---|---|---|---|
 | 驗畢結案 | `resolved` | `decider` | `closed` |
 | 有待裁事項（不關） | `needs-triage` | `decider` | `close` |
+| 關票時發現實作缺漏，裁決退回實作（Bounces +1；加完 ≥ 2 改走上一列） | `ready-for-agent` | `push` | `implement` |
 
 所有路由都要 commit。
