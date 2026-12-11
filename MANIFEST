@@ -107,6 +107,7 @@ tools/lib/record_fastlane.py
 tools/record_kill.py
 tools/lib/repo_lock_scope.sh
 tools/lib/repo_scope.py
+tools/lib/retriage_stats.py
 tools/lib/review_policy.py
 tools/lib/run_state.py
 tools/lib/trunk_state.py

@@ -78,6 +78,7 @@ from board_model import (  # noqa: E402  -- only what board.py uses or a consume
 )
 
 import board_model  # noqa: E402
+import retriage_stats  # noqa: E402
 
 
 def __getattr__(name: str):
@@ -843,7 +844,8 @@ def main() -> int:
         named, unnamed = segment_samples(history)
         print('\n'.join(render_stats(named, unnamed, pairs=pairs, gone=gone,
                                      tracked=len(history),
-                                     elapsed=time.monotonic() - started)))
+                                     elapsed=time.monotonic() - started)
+                         + [retriage_stats.retriage_line(retriage_stats.retriage_counts(history))]))
         return 0
 
     unusable = roster.state_unusable_reason()
