@@ -80,6 +80,19 @@ def forget(scheduler, prefix, subject=None, *, keep_subjects=None):
             continue
         del deliveries[key]
 
+    deferred_since = getattr(scheduler, '_deferred_since', {})
+    deferred_notified = getattr(scheduler, '_deferred_notified', set())
+    for key in set(deferred_since) | deferred_notified:
+        event_prefix, event_subject, _lane = key
+        if event_prefix not in prefixes:
+            continue
+        if subject is not None and event_subject != subject:
+            continue
+        if keep_subjects is not None and event_subject in keep_subjects:
+            continue
+        deferred_since.pop(key, None)
+        deferred_notified.discard(key)
+
 
 class SerialDelivery:
     def __init__(self, runner):
