@@ -39,7 +39,7 @@ Stage:  implement
 - `remote_chat.py`：透過 Telegram 接收遠端指令並經 `land.sh` 序列化落地。
 - `import_issues.py`（主力開發 repo 專用）：把消費者透過 `report_upstream.sh` 開出的上游 GitHub issue 收成本地 `needs-triage` 票，本地結案後自動關 issue，搭配 `publish_release.sh` 切版發佈。
 
-**一句話定位**：**工作是被推出去的，狀態全部在 git 裡，寫／審／關永遠是三個獨立的 context。**
+**一句話定位**：**工作是被推出去的，狀態全部在 git 裡，寫／審／關永遠是三個獨立的 context。**（快車道預設自審自關是已知例外，見 §5.3）
 
 ### 規則、角色契約、程序與能力分層
 
@@ -84,7 +84,8 @@ flowchart TD
     E -- "遇規格落差" --> C
     E -- "實作完成（L2+ 或例外清單）" --> G["needs-review / push / review"]
     E -- "實作完成（L1 且不在例外清單）" --> I
-    FT --> G
+    FT -- "預設：自審自關（work-ticket 步驟 5）" --> L
+    FT -- "改到例外路徑或使用者要求獨立審" --> G
 
     G -- "獨立第二雙眼睛<br/>push_one.sh review" --> R["一次性 review 棒<br/>重跑覆蓋測試 + 重跑突變寫 重現：行<br/>盲點檢查 + Rule: 行"]
     R -- "退回（Bounces +1，<2）" --> D
@@ -274,7 +275,7 @@ flowchart LR
         CD -- "沒有 marker" --> SG
     end
     subgraph Preflight["開票與派工前靜態閘門"]
-        PF1["premise_gate.py<br/>確認票含 ## 前提查證"]
+        PF1["premise_gate.py<br/>檢查 ## 前提查證與 v2 必填章節"]
         PF2["ticket_preflight.py<br/>列相關測試、估 Level、查衝突"]
         PF3["check_queue.py<br/>驗證全部票頭與 QUEUE.md 一致"]
     end
@@ -315,6 +316,8 @@ flowchart LR
 它唯一的遺產就是 commit、票檔段落與 header。
 
 ### 5.3 **關票的永遠是第三個人**（這一條沒變，而 PUSH 讓它自然成立）
+
+**已知例外：快車道。**互動 session 當場做完的票依 skill `work-ticket` 步驟 5 預設自己審、自己關（〈速度優先於棒數〉，使用者 2026-08-30、2026-11-24 裁示）；只有改到 `review_policy.EXCEPTIONS` 的路徑或使用者明說要獨立審才送審票棒。
 
 寫的人、審的人、關的人是**三個不同的 context**——在 PUSH 底下前兩個是兩個一次性 session，
 第三個是 `decider_loop.py`（或互動裁決端）。

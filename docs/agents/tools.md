@@ -19,7 +19,7 @@
 | 把 GitHub 上的上游回報 issue 收成本地 `needs-triage` 票，本地結案後關掉 issue | `import_issues.py --once \| --watch` |
 | 在別台機器把協定的問題開成協定 repo 的 GitHub issue（關鍵字「回報上游GITHUB」） | `report_upstream.sh <草稿檔>` |
 | 開一張票（票號的配發是原子的） | `new_issue.sh <feature> <slug> [decider\|push]` |
-| 檢查票是否有「## 前提查證」標題（路由與派棒共用） | `premise_gate.py <票檔>` |
+| 檢查票的「## 前提查證」標題（CLI／派棒）與 `Template: v2` 章節閘門（供 `check_queue.py` 呼叫） | `premise_gate.py <票檔>` |
 | 開票預檢：列出相關測試、新工具要登記的地方，以及跟「不要改」清單的衝突 | `ticket_preflight.py <票檔>` |
 | 開發端 pytest 的 worker 數（棒與 `integrate.sh` 相關測試共用；`push_pytest_addopts` 或核心數//3）。lib，被 source，不直接執行 | `lib/pytest_par.sh`（`pytest_par <python> <core_root>`） |
 | 開一棵 worktree（多個 session 併行時一律用它） | `new_worktree.sh fix-<票號> --branch` |
