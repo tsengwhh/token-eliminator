@@ -163,6 +163,7 @@ SESSION_ROLE=implementer claude
 ### PUSH 棒的牆鐘與進度監看
 
 `push_one.sh` 的環境變數如下；派工時如何處理上限與停損，見 [dispatch skill](skills/dispatch/SKILL.md)。
+下表提到的 `.protocol.json` 設定值均包含 [本機操作參數覆寫](protocol-config.md#本機操作參數覆寫) 的有效值；環境變數仍優先。
 
 | 環境變數 | 預設值 | 用途 |
 |---|---|---|

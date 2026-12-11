@@ -1,10 +1,11 @@
-# `.protocol.json`：消費者唯一要編輯的檔案
+# 協定設定：repo 設定與本機覆寫
 
 這份設定檔來自 `session-workflow/issues/94`。當初把這套協定裝進第二個 repo（一個 Godot 專案）時，
 **改了 7 支工具的原始碼**。這 7 處沒有一處是因為「那個 repo 需要不同的行為」，
 全都只是「那個 repo 裡的名字不一樣」。結果那份拷貝就再也 diff 不回上游了。
 
 現在那 7 處都改成讀 `.protocol/tools/lib/protocol_config.py`，再由它去讀 repo 根目錄的 `.protocol.json`。
+本機調參使用 [本機操作參數覆寫](#本機操作參數覆寫) 的 `.protocol.local.json`；工具讀取兩層合併後的有效設定。
 **所以 `tools/` 可以整個直接覆蓋**：同步不再需要比對改過哪幾行，蓋過去就好。
 
 **本 repo 沒有這個檔案，這是刻意的。** 它走預設值，預設值才會每天都被執行到。
@@ -213,3 +214,5 @@
 白名單：`implement_agent_weights`、`review_agent_weights`、`decider_agent_weights`、`claude_implement_model`、`claude_review_model`、`claude_effort`、`codex_implement_effort`、`agent_wall_clock_seconds`、`agent_stall_seconds`、`max_concurrent`、`max_landed_legs`、`max_leg_hits`、`max_ticket_cost_usd`、`host_health_guard_enabled`、`host_load_pause_ratio`、`host_load_resume_ratio`、`host_load_alert_seconds`、`queue_stall_seconds`、`queue_stall_cooldown_seconds`、`audit_interval_days`。
 
 測試可用環境變數 `PROTOCOL_LOCAL_CONFIG_PATH` 注入本機檔路徑。
+
+調整權重前先移除或統一 `.protocol.json` 的舊鍵 `push_agent_weights`：若它與本機 `implement_agent_weights` 不同值，仍會依別名衝突規則拒絕派工。查看有效值可用 `./.protocol/tools/lib/protocol_config.py get <key>`；修正設定時須同時檢查兩檔。

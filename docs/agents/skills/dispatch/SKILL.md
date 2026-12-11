@@ -38,6 +38,8 @@ description: 派工——派 PUSH 棒（push_one.sh 的 exit 碼、併發與預�
 
 ## 派工參數
 
+本機調整權重、模型、強度或逾時前，先查 [本機操作參數覆寫](../../protocol-config.md#本機操作參數覆寫) 的白名單；可覆寫的鍵放主樹 `.protocol.local.json`，其餘仍放 `.protocol.json`。派工讀取兩層合併後的有效設定；檢查錯誤或舊鍵衝突時也要查兩檔。
+
 - `--agent` 由使用者指定時照指定；手動 `push_one.sh` 沒給時讀票頭，票頭也空著時明傳當前 stage 給選派器；implement/review 用各自政策，close/triage 委派 decider 選派器；要先看會選到誰、理由與模型／強度，加 `--dry-run`。driver 的 `implement` 在票頭 `Agent:` 空著時先繼承仍在 implement 正權重池的同票上一棒，否則自動選派。
 - 自動選派按最近 20 棒的赤字與剩餘額度加權；階段權重、未知額度與設定格式見 [protocol-config.md](../../protocol-config.md) 的 `implement_agent_weights`（相容別名 `push_agent_weights`）、`review_agent_weights`、`review_cross_agent`。預覽審核選派用 `./.protocol/tools/agent_pick.py --stage review --exclude <實作端 agent> --json`。
 - 票頭 `Agent:` 空著時，實作交棒 `review` 與 driver 接手斷鏈審核都重選，軟排除實作端；driver 取最近一次 `implement` 的 agent，沒有才取最近一棒。其他候選皆不合格時仍可選回實作端；`review_cross_agent=false` 時忽略排除。票頭指定優先，救援同一棒仍沿用原 agent；兩者啟動前都須通過當前階段政策。

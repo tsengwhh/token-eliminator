@@ -39,8 +39,8 @@ description: 成本分析——使用者詢問近期成本、收到 audit- 定�
 `./.protocol/tools/rule_anchor_scan.py`，把弄紅、漏網與規則錨點檢查結果一起納入根因分析。
 將完整報告寫入 `.scratch/session-workflow/audits/YYYY-MM-DD-audit.md` 並 commit。
 
-報告附上事件提供的當時 `.protocol.json` 權重與模型設定快照；未提供快照時讀取該檔，
-不存在則註明「走預設值」。找日期最近且早於本期的 `audits/*-audit.md` 做前後期對照：
+報告附上事件提供的當時設定快照（含 `.protocol.json` 與存在時的 `.protocol.local.json` 原文及本機路徑）；未提供快照時，使用 `.protocol/tools/lib/protocol_config.py` 的 `config_snapshot(repo)` 取得目前快照，並標明是報告當下的設定。兩層分工與白名單見 [本機操作參數覆寫](../../protocol-config.md#本機操作參數覆寫)。
+找日期最近且早於本期的 `audits/*-audit.md` 做前後期對照：
 列出成本、品質比率與樣本數的變化，以及前期建議是否已採納；沒有上一期就明示首次檢核。
 期間或口徑不同時先揭露，不把差異當成改善或退步的證據。
 要把前後差異歸因到某項改動（「改了 X 所以變便宜」）時，先逐項過 `.protocol/docs/agents/checklists/benchmark-checklist.md`，過不了就標「無法定論」。

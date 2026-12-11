@@ -124,6 +124,8 @@ GC 保留最新兩版、有消費者釘選或有行程在用的版本。
 
 ## 3. 裝完後設定消費者 repo
 
+repo 共用設定放 `.protocol.json` 並提交；本機調參可另建主樹 `.protocol.local.json`，並自行加入消費者 `.gitignore`。安裝器不會建立本機檔或補上該忽略規則；可用鍵與合併方式見 [本機操作參數覆寫](protocol-config.md#本機操作參數覆寫)。
+
 首先填好消費者 repo 根目錄的 `.protocol.json`。安裝時產生的骨架刻意不寫
 `protected_paths`、`protected_paths_reason`、`document_exemptions` 這三個鍵：鍵不存在時，
 工具會退回協定中性的內建預設值（例如 `protected_paths` 預設為空）。這個 repo 需要保護哪些檔案，就自己把這三個鍵填上。
