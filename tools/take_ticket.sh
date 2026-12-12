@@ -26,7 +26,7 @@ check_ticket() {
     STAGE="$(printf '%s\n' "$HEADER" | python3 "$PROTOCOL_CORE_ROOT/tools/lib/ticket_header.py" get Stage)"
     if [ "$STATUS" != ready-for-agent ] || [ "$STAGE" != implement ] ||
        { [ "$OWNER" != push ] && [ "$OWNER" != decider ]; }; then
-        die "不能領票：Status: $STATUS / Owner: $OWNER / Stage: $STAGE"
+        die "不能領票：Status: $STATUS / Owner: $OWNER"
     fi
     [ -z "$(git -C "$REPO" status --porcelain -- "$TICKET")" ] || die '主樹裡這張票有未提交的改動'
 }

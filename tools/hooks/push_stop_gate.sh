@@ -81,19 +81,19 @@ Actor、跟 CLAUDE_PUSH_BASE／CLAUDE_PUSH_RUN 都無關。"
         case "$STAGE" in
             implement)
                 DISPOSITION="  1. 是你寫的 → 把 header 改回去並 commit：
-       Status: needs-review / Owner: decider / Stage: review"
+       Status: needs-review / Owner: decider"
                 ;;
             review|close)
                 DISPOSITION="  1. 是你寫的 → 把 header 改回去並 commit：
-       審查完成 → Status: needs-close / Owner: decider / Stage: close
-       需要裁決 → Status: needs-triage / Owner: decider / Stage: close"
+       審查完成 → Status: needs-close / Owner: decider
+       需要裁決 → Status: needs-triage / Owner: decider"
                 ;;
             triage)
                 DISPOSITION="  1. 是你寫的 → 把 header 改回去並 commit，選你原本該路由的其中一個：
-       Status: ready-for-agent / Owner: push    / Stage: implement
-       Status: needs-review    / Owner: push    / Stage: review
-       Status: needs-close     / Owner: decider / Stage: close
-       Status: needs-triage    / Owner: decider / Stage: close"
+       Status: ready-for-agent / Owner: push
+       Status: needs-review    / Owner: push
+       Status: needs-close     / Owner: decider
+       Status: needs-triage    / Owner: decider"
                 ;;
         esac
         REASON="$(cat <<EOF
@@ -245,16 +245,16 @@ master 上這張票的 Status: 仍然是 $HANDED——與你接手時一樣，�
 
 協定裡沒有「在這個狀態下結束回合」這個動作。做完最後一筆改動之後：
   1. commit（在你自己的 worktree／branch 上），照 .protocol/docs/agents/integration.md 併回 master
-  2. 把票檔第 1–3 行路由到下一棒，一起 commit：
-       implement 做完   → Status: needs-review    / Owner: push     / Stage: review
-       （L1 且不在 review_policy.py 例外清單 → Status: needs-close / Owner: decider / Stage: close，Resolution 附重現：行）
-       review 通過      → Status: needs-close     / Owner: decider  / Stage: close
-       review 第一次退回 → Status: ready-for-agent / Owner: push     / Stage: implement / Bounces: 1
+  2. 把票檔第 1–2 行路由到下一棒，一起 commit：
+       implement 做完   → Status: needs-review    / Owner: push
+       （L1 且不在 review_policy.py 例外清單 → Status: needs-close / Owner: decider，Resolution 附重現：行）
+       review 通過      → Status: needs-close     / Owner: decider
+       review 第一次退回 → Status: ready-for-agent / Owner: push     / Bounces: 1
        review 第二次退回 → 這代表票問錯了問題，不要再退回實作：
-                          Status: needs-triage / Owner: decider / Stage: close / Bounces: 2
+                          Status: needs-triage / Owner: decider / Bounces: 2
        close 做完       → 跑 ./.protocol/tools/close_ticket.sh <票>（它會改三個檔案並檢查一致）
        close 棒不能關   → 票上還有待裁決的問題：
-                          Status: needs-triage / Owner: decider / Stage: close
+                          Status: needs-triage / Owner: decider
   3. 需要裁決而不是實作 → Status: needs-triage / Owner: decider，同樣要 commit
 
 還沒做完就繼續做，不要停。（第 $COUNT 次提醒，上限 $MAX_BLOCKS 次）

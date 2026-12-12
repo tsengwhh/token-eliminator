@@ -242,7 +242,7 @@ def _set_header(text: str, updates: dict[str, str]) -> str:
         insertion = [f'{key}: {value}' for key, value in updates.items()
                      if key.lower() in remaining]
         out[header_end:header_end] = insertion
-    return '\n'.join(out)
+    return ticket_header.sync_stage('\n'.join(out))
 
 
 _REARM_NOTE = """## 這張票為什麼停在這裡，以及怎麼放它走
@@ -336,7 +336,7 @@ def _route_to_decider(ticket: str, *, repo: Path = REPO) -> None:
     path = repo / ticket
     original = path.read_text(encoding='utf-8')
     bounce_capped = _bounce_capped(_parse_header(original))
-    updates = {'Status': 'needs-triage', 'Owner': 'decider', 'Stage': 'close'}
+    updates = {'Status': 'needs-triage', 'Owner': 'decider'}
     stage = _current_stage(original)
     if not bounce_capped and stage in ('implement', 'review'):
         updates['Hits'] = str(board_model.leg_hit_streak(ticket, stage))

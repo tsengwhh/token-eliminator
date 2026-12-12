@@ -24,10 +24,10 @@
 
 ## 路由出口
 
-| 結果 | Status | Owner | Stage |
-|---|---|---|---|
-| 審核通過 | `needs-close` | `decider` | `close` |
-| 退回重做（`Bounces` +1） | `ready-for-agent` | `push` | `implement` |
-| 升級裁決（有未裁落差） | `needs-triage` | `decider` | `close` |
+| 結果 | Status | Owner |
+|---|---|---|
+| 審核通過 | `needs-close` | `decider` |
+| 退回重做（`Bounces` +1） | `ready-for-agent` | `push` |
+| 升級裁決（有未裁落差） | `needs-triage` | `decider` |
 
 所有路由都要 commit。

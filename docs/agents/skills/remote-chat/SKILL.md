@@ -25,7 +25,7 @@ description: 遠端（Telegram）對話 turn 用：判斷意圖、確認寫入�
 | 裁示 `/rule <票號>` | 依下節處理；需要裁決流程時讀 [decide](../decide/SKILL.md) |
 | 狀態 `/status`（含停派／額度查詢） | 用本 repo 正式入口 `./.protocol/tools/board.py` 與 `.venv/bin/python .protocol/tools/internal/quota_state.py --json` 判定並摘要；僅採信本 repo scope 狀態，不以 glob 全機 `$XDG_RUNTIME_DIR` 判定，未知 scope 不得歸因本 repo |
 | 成本 `/cost`（或自然語言查成本） | 執行 `./.protocol/tools/cost_report.py` 並摘要回覆（不寫入）；如需深度分析則載入 [cost-audit](../cost-audit/SKILL.md) skill |
-| trunk 紅燈／自動鏈卡住 | 先跑 `./.protocol/tools/trunk_red_report.py` 查 culprit 與 `red_handler`；若無票接手（或 `dl-red` 卡在異常 agent），主動提議依 [open-ticket](../open-ticket/SKILL.md) 與 [trunk-red](../trunk-red/SKILL.md) 開一張 `Status: ready-for-agent / Owner: push / Stage: implement`、票頭帶 `Red: <culprit 前 7 碼>` 並指名健康 `Agent:`（例如 `claude`）的修紅或 revert 票；待使用者同意後建票、認領並 commit，由 `remote_chat` 經 `land.sh` 落地交給 `push_driver`。trunk 紅燈，且符合「PUSH 鏈受損」或「使用者要求立即退回 culprit」任一情形時，依下節〈緊急 revert〉處理 |
+| trunk 紅燈／自動鏈卡住 | 先跑 `./.protocol/tools/trunk_red_report.py` 查 culprit 與 `red_handler`；若無票接手（或 `dl-red` 卡在異常 agent），主動提議依 [open-ticket](../open-ticket/SKILL.md) 與 [trunk-red](../trunk-red/SKILL.md) 開一張 `Status: ready-for-agent / Owner: push`、票頭帶 `Red: <culprit 前 7 碼>` 並指名健康 `Agent:`（例如 `claude`）的修紅或 revert 票；待使用者同意後建票、認領並 commit，由 `remote_chat` 經 `land.sh` 落地交給 `push_driver`。trunk 紅燈，且符合「PUSH 鏈受損」或「使用者要求立即退回 culprit」任一情形時，依下節〈緊急 revert〉處理 |
 | 啟停指定常駐服務 | 允許透過 `./.protocol/tools/services.sh start\|stop <service>` 操作 `push_driver`、`trunk_verify`、`decider_loop`、`import_issues`、`board_serve`；每次用單一簡單指令，啟停不得帶任何旗標（含 `--all`）、殼層串接或替換字元，且須明列至少一個白名單服務（不得無參數整組啟停、不得操作 `telegram` 或 `remote_chat`）；執行前須經使用者明示確認，執行後以 `services.sh status <service>` 驗證並用 `notify.sh` 回報 |
 | 超出範圍：派棒、整合、關票、改程式碼 | 回覆該怎麼做，不執行；要改碼就回覆「這要開票」 |
 
@@ -41,7 +41,7 @@ description: 遠端（Telegram）對話 turn 用：判斷意圖、確認寫入�
 
 1. 訊息是「<票號> <字母>」（字母不分大小寫，票號前可帶 #），到該票最後一節 `## 待裁` 找該字母的選項；Decision 逐字引用使用者原文並寫出該選項全文。字母對不到選項就用 notify.sh 回問，不改票。
 2. 視為使用者已經裁了，依下節規則先認領票，再加一節 `## Decision（使用者 Telegram 裁示，<日期>）`，逐字引用原文，照裁示路由：
-   - 要做事 → `Status: ready-for-agent / Owner: push / Stage: implement`。票缺 `## 前提查證` 或「明確不要做的」時（`Template: v2` 票的必填內文章節依 [票務章節閘門](../../issue-tracker.md#章節閘門) 補齊、Decision 末行 `未裁事項：無`、「明確不要做的」非單獨「無」，L2／L3 依 [open-ticket 的冷讀步驟](../open-ticket/SKILL.md#步驟) 完成派讀與記錄），依票內既有內容與裁示補上；補不出來就用 notify.sh 回問，不改票。
+   - 要做事 → `Status: ready-for-agent / Owner: push`。票缺 `## 前提查證` 或「明確不要做的」時（`Template: v2` 票的必填內文章節依 [票務章節閘門](../../issue-tracker.md#章節閘門) 補齊、Decision 末行 `未裁事項：無`、「明確不要做的」非單獨「無」，L2／L3 依 [open-ticket 的冷讀步驟](../open-ticket/SKILL.md#步驟) 完成派讀與記錄），依票內既有內容與裁示補上；補不出來就用 notify.sh 回問，不改票。
    - 不做 → `Status: needs-triage / Owner: decider`，用 notify.sh 回覆「已記下不做，交裁決端關成 wontfix」。
 3. 執行 `.venv/bin/python .protocol/tools/check_queue.py`，通過才 git commit；用 notify.sh 回報新狀態。
 

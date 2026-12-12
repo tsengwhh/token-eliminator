@@ -165,7 +165,7 @@ def _route_cleared_red_ticket(repo: Path, path: Path, rel: str, verified: str, *
         if subprocess.run(['git', 'merge-base', '--is-ancestor', red, verified],
                           cwd=repo, capture_output=True).returncode != 0:
             return False
-        updated = ticket_header.set_header(current, status='needs-close', owner='decider', stage='close')
+        updated = ticket_header.set_header(current, status='needs-close', owner='decider')
         today = datetime.now().strftime('%Y-%m-%d')
         section = (
             f'\n## 驗證轉綠，自動送結案（{today}）\n\n'

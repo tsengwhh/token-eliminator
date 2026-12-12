@@ -579,7 +579,7 @@ TELEGRAM_BOUNDARY = (
     '字母對不到選項就走 c 回問。'
     '視為使用者已經裁了，turn 照做：在票裡加一節 '
     '## Decision（使用者 Telegram 裁示，<日期>），逐字引用原文，照裁示路由。'
-    '要做事 → Status: ready-for-agent / Owner: push / Stage: implement；'
+    '要做事 → Status: ready-for-agent / Owner: push；'
     '票缺 ## 前提查證 或「明確不要做的」時，依票內既有內容與裁示補上，補不出來就走 c 回問。'
     '不做 → 用 ./.protocol/tools/close_ticket.sh 關成 wontfix。'
     '然後 .venv/bin/python .protocol/tools/check_queue.py && git commit，用 notify.sh 回報新狀態。\n'

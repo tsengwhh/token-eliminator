@@ -12,8 +12,8 @@
 - 規格放在 `.scratch/<feature-slug>/spec.md`
 - 一張票一個檔：`.scratch/<feature-slug>/issues/<NN>-<slug>.md`，從 `01` 開始編號。slug 只能用小寫英數字和 `-`，`new_issue.sh` 會擋。
   **永遠不要把票合併成一個 tickets 檔。**
-- **狀態記在前三行**：第 1 行 `Status:`、第 2 行 `Owner:`、第 3 行 `Stage:`
-  （合法值見 [`triage-labels.md`](triage-labels.md)）。
+- **狀態記在前兩行**：第 1 行 `Status:`、第 2 行 `Owner:`
+  （Stage 由 Status 推導，見 `CLAUDE.md`〈票〉，不必寫；合法值見 [`triage-labels.md`](triage-labels.md)）。
   **寫在其他地方都不算**：工具和冷啟動的 session 都只讀這幾行，**寫在內文裡的狀態，它們看不見。**
 - 討論一律往檔案底部追加（append）。
 
@@ -34,7 +34,7 @@
 `check_queue.py` 對未結子票檢查同 feature 目錄的母票：找不到、或母票已是
 `resolved`／`wontfix` 時只印警告，不影響 exit code；讀取時也接受 `Parent: #52`。
 
-拆出子票後，母票固定停放為 `Status: needs-info`、`Owner: decider`、`Stage: parked`。
+拆出子票後，母票固定停放為 `Status: needs-info`、`Owner: decider`。
 停放前在母票 `## Decision` 與票尾最後一份恢復條件表定好下列契約；完整才算拆票完成：
 
 | 必填項 | 完成判準 |

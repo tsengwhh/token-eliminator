@@ -26,10 +26,10 @@
 
 ## 路由出口
 
-| 結果 | Status | Owner | Stage |
-|---|---|---|---|
-| 驗畢結案 | `resolved` | `decider` | `closed` |
-| 有待裁事項（不關） | `needs-triage` | `decider` | `close` |
-| 關票時發現實作缺漏，裁決退回實作（Bounces +1；加完 ≥ 2 改走上一列） | `ready-for-agent` | `push` | `implement` |
+| 結果 | Status | Owner |
+|---|---|---|
+| 驗畢結案 | `resolved` | `decider` |
+| 有待裁事項（不關） | `needs-triage` | `decider` |
+| 關票時發現實作缺漏，裁決退回實作（Bounces +1；加完 ≥ 2 改走上一列） | `ready-for-agent` | `push` |
 
 所有路由都要 commit。

@@ -259,7 +259,7 @@ def plan(spec: str, *, commit: str | None = None, wontfix: bool = False,
 
     ticket_lines = set_header(
         ticket.read_text(encoding='utf-8'),
-        status='wontfix' if wontfix else 'resolved', stage=STAGE_CLOSED,
+        status='wontfix' if wontfix else 'resolved',
     ).split('\n')
 
     drop_notes = [f'- `{c.branch}` 未併回：{branch_dropped[c.branch]}'

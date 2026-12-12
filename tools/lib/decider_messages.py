@@ -12,7 +12,7 @@ HANDBACK_BOUNDARY = (
     '只做查表的路由（CLAUDE.md 與 .protocol/docs/agents/ 已寫明的規則）。'
     'skill decide〈規則已決定的取捨〉表列的情形不算需要設計或取捨，照表寫 Decision、開票並路由，不停放。'
     '任何需要設計、取捨或使用者決定的事，不要自己裁：'
-    '把票改成 Status: ready-for-human / Owner: decider / Stage: parked，'
+    '把票改成 Status: ready-for-human / Owner: decider，'
     '在票尾寫一行為什麼，commit，然後用 ./.protocol/tools/notify.sh 通知使用者。'
     '停放前先自己想出 2 到 4 個可行選項並排序，最優解放第一個、標 A（建議），'
     '每個選項用一句話說它的好處或代價；不可以只丟問題不給建議。'

@@ -118,7 +118,7 @@ def decide_chain_gate(args: argparse.Namespace, next_owner: str, next_stage: str
     if args.chain_leg >= args.max_chain_legs:
         emit(
             f'[push] 鏈的上限到了（{args.chain_leg} 棒，MAX_CHAIN_LEGS={args.max_chain_legs}）——停在這裡，不接下一棒。',
-            f'  票現在是 Owner: {next_owner} / Stage: {next_stage}，要接就手動跑：',
+            f'  票現在是 Owner: {next_owner}（{next_stage}），要接就手動跑：',
             f'  {args.self_script} {args.ticket} {next_stage}',
         )
         return ChainDecision(driver=True, release_lock=False, messages=tuple(messages))

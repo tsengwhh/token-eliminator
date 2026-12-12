@@ -21,11 +21,11 @@
 
 ## 路由出口
 
-| 查證結果 | Status | Owner | Stage |
-|---|---|---|---|
-| 繼續實作 | `ready-for-agent` | `push` | `implement` |
-| 重新審查 | `needs-review` | `push` | `review` |
-| 可以直接關 | `needs-close` | `decider` | `close` |
-| 查證後仍無答案 | `needs-triage` | `decider` | `close` |
+| 查證結果 | Status | Owner |
+|---|---|---|
+| 繼續實作 | `ready-for-agent` | `push` |
+| 重新審查 | `needs-review` | `push` |
+| 可以直接關 | `needs-close` | `decider` |
+| 查證後仍無答案 | `needs-triage` | `decider` |
 
-查證後仍無答案維持 `needs-triage / decider / close`，不再循環判一次 escalate；所有路由都要 commit。
+查證後仍無答案維持 `needs-triage / decider`，不再循環判一次 escalate；所有路由都要 commit。

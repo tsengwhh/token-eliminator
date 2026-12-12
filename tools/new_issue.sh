@@ -39,7 +39,6 @@ case "$OWNER" in
 esac
 
 STATUS='draft'
-STAGE='open'
 
 case "$FEATURE$SLUG" in
     */*|*..*) echo "feature/slug must not contain '/' or '..': $FEATURE $SLUG" >&2; exit 2 ;;
@@ -113,7 +112,6 @@ TICKET="$DIR/$(printf '%02d' "$NEXT")-$SLUG.md"
 {
     echo "Status: $STATUS"
     echo "Owner: $OWNER"
-    echo "Stage: $STAGE"
     echo 'Priority:'
     echo 'Touches:'
     echo 'Agent:'

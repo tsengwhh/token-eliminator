@@ -94,7 +94,7 @@ Rules for this leg:
     \`-m\` if it contains backticks or parentheses -- shell substitution eats
     them silently), and include a Co-Authored-By trailer.
   - Append your evidence under a \`## Resolution\` heading in the ticket file.
-    Do not touch the ticket's header (lines 1-3: Status/Owner/Stage) --
+    Do not touch the ticket's header (lines 1-2: Status/Owner) --
     routing those is the caller's job, not yours.
   - Never pipe a command whose exit code you need to check (\`cmd | tail\`
     reports \`tail\`'s exit code, which is always 0, so a real failure reads

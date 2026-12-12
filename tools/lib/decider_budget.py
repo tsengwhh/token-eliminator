@@ -83,7 +83,7 @@ def park_close_capped_ticket(repo: Path, ticket: str, rc: int, stderr: str,
             return
         out: list[str] = []
         in_header = True
-        targets = {'Status': 'ready-for-human', 'Owner': 'decider', 'Stage': 'parked'}
+        targets = {'Status': 'ready-for-human', 'Owner': 'decider'}
         for line in text.splitlines():
             if in_header and line.strip() == '':
                 in_header = False
@@ -97,7 +97,7 @@ def park_close_capped_ticket(repo: Path, ticket: str, rc: int, stderr: str,
                 if matched:
                     continue
             out.append(line)
-        ticket_path.write_text('\n'.join(out).rstrip('\n') + '\n' + section, encoding='utf-8')
+        ticket_path.write_text(ticket_header.sync_stage('\n'.join(out)).rstrip('\n') + '\n' + section, encoding='utf-8')
         err = commit_or_restore(repo, ticket, text, f'docs: park {ticket} after close turn limit')
         if err is not None:
             print(f'關票達上限 {err}', flush=True)

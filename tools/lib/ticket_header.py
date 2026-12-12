@@ -43,25 +43,42 @@ TRANSITIONS: dict[str, frozenset[str]] = {
 }
 
 
+def sync_stage(text: str) -> str:
+    """Sync any legacy Stage: line in the header block to STATUS_TO_STAGE[status(text)]."""
+    derived = STATUS_TO_STAGE.get(status(text) or '')
+    if derived is None:
+        return text
+    lines = text.split('\n')
+    changed = False
+    for i, line in enumerate(lines):
+        if not line.rstrip('\r').strip():
+            break
+        if line.startswith('Stage:') and line.split(':', 1)[1].strip() != derived:
+            ending = '\r' if line.endswith('\r') else ''
+            rest = line[len('Stage:'):].rstrip('\r')
+            leading_ws = rest[:len(rest) - len(rest.lstrip(' '))] or ' '
+            lines[i] = f'Stage:{leading_ws}{derived}{ending}'
+            changed = True
+    return '\n'.join(lines) if changed else text
+
+
 def set_header(text: str, *, status: str | None = None,
                owner: str | None = None, stage: str | None = None) -> str:
-    """Replace selected fields verbatim; validate status/owner, not transitions."""
+    """Replace status/owner verbatim and sync any legacy Stage: line; stage param is ignored."""
     lines = text.split('\n')
-    keys = ('Status', 'Owner', 'Stage')
+    keys = ('Status', 'Owner')
     if len(lines) < 2 or any(not lines[i].startswith(key + ':')
-                             for i, key in enumerate(keys[:2])):
+                             for i, key in enumerate(keys)):
         raise ValueError('Expected Status:, Owner: on the first two lines')
-    if len(lines) < 3 or not lines[2].startswith('Stage:'):
-        stage = None
     values = [value if value is not None else lines[i].split(':', 1)[1].strip()
               for i, value in enumerate((status, owner))]
     if values[0] not in STATUSES or values[1] not in OWNERS:
         raise ValueError('Invalid ticket status or owner')
-    for i, value in enumerate((status, owner, stage)):
+    for i, value in enumerate((status, owner)):
         if value is not None:
             ending = '\r' if lines[i].endswith('\r') else ''
             lines[i] = f'{keys[i]}: {value}{ending}'
-    return '\n'.join(lines)
+    return sync_stage('\n'.join(lines))
 
 
 def block(text: str) -> list[str]:
