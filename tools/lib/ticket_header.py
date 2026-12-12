@@ -31,13 +31,13 @@ MERGEABLE_LEG_STAGES = ('implement', 'review', 'close')
 DISPATCHABLE_STAGES = ('implement', 'review')
 
 TRANSITIONS: dict[str, frozenset[str]] = {
-    'draft': frozenset({'needs-triage'}),
-    'needs-triage': frozenset({'ready-for-agent', 'ready-for-human'}),
-    'ready-for-human': frozenset({'ready-for-agent'}),
+    'draft': frozenset({'needs-triage', 'ready-for-agent'}),
+    'needs-triage': frozenset({'ready-for-agent', 'ready-for-human', 'needs-info', 'wontfix'}),
+    'ready-for-human': frozenset({'ready-for-agent', 'needs-triage'}),
     'ready-for-agent': frozenset({'needs-review', 'needs-close', 'wontfix', 'needs-triage'}),
     'needs-review': frozenset({'needs-close', 'needs-triage', 'ready-for-agent'}),
-    'needs-close': frozenset({'resolved', 'ready-for-agent'}),
-    'needs-info': frozenset(),
+    'needs-close': frozenset({'resolved', 'ready-for-agent', 'needs-triage', 'ready-for-human'}),
+    'needs-info': frozenset({'ready-for-agent'}),
     'resolved': frozenset(),
     'wontfix': frozenset(),
 }
