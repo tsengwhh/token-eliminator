@@ -14,6 +14,7 @@ for _tool_slot in (_tools_dir, _tools_dir / "lib", _tools_dir / "internal"):
 
 
 import argparse
+import json
 import os
 import re
 import subprocess
@@ -338,7 +339,8 @@ ARCHIVE_GUARD = Path('tests') / 'test_queue_archive_stays_an_index.py'
 SHARED_BLOCKERS = {'archive-guard': ['-m', 'pytest', '-q', str(ARCHIVE_GUARD)]}
 
 
-def run_checks(repo: Path = REPO, ticket: str | None = None) -> int:
+def run_checks(repo: Path = REPO, ticket: str | None = None,
+               shared_failures: list[str] | None = None) -> int:
     """The two things that would have caught a bad close, run now instead of later."""
     python = repo / '.venv' / 'bin' / 'python'
     python = str(python) if python.exists() else sys.executable
@@ -359,6 +361,8 @@ def run_checks(repo: Path = REPO, ticket: str | None = None) -> int:
         if result.returncode != 0:
             if label in SHARED_BLOCKERS:
                 failures = 6
+                if shared_failures is not None:
+                    shared_failures.append(label)
                 print(f'共用阻塞：{label}', file=sys.stderr)
             elif failures != 6:
                 failures = 1
@@ -432,7 +436,8 @@ def main(argv: list[str] | None = None) -> int:
         for commit in result['unattributed']:
             print(f'  [{commit.branch}] {commit.sha}')
     print()
-    failures = run_checks(ticket=result['ticket'])
+    shared_failures: list[str] = []
+    failures = run_checks(ticket=result['ticket'], shared_failures=shared_failures)
     if failures:
         restore_errors = _restore_originals(originals)
         for path, rollback_error in restore_errors:
@@ -443,6 +448,8 @@ def main(argv: list[str] | None = None) -> int:
         print('Not committed and not staged on purpose: write the `## 關票` section into')
         print('the ticket first -- it belongs in this commit. Then:')
         print(f'  git add {result["ticket"]} .scratch/QUEUE.md .scratch/QUEUE-archive.md')
+    if failures == 6:
+        print(json.dumps({"shared_blocker": shared_failures[0]}, ensure_ascii=False), file=sys.stderr)
     return failures
 
 

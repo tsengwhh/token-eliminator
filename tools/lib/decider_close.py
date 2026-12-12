@@ -10,6 +10,7 @@ for _tool_slot in (_tools_dir, _tools_dir / "lib", _tools_dir / "internal"):
     sys.path.insert(0, str(_tool_slot))
 # End tool import bootstrap
 
+import json
 import os
 import subprocess
 import time
@@ -33,11 +34,14 @@ def _blocker_ticket(repo: Path, name: str) -> str | None:
 
 
 def blocker_name(stderr: str) -> str | None:
-    for line in reversed(stderr.splitlines()):
-        if line.startswith('共用阻塞：'):
-            value = line.removeprefix('共用阻塞：').strip()
-            return value if value in SHARED_BLOCKERS else None
-    return None
+    try:
+        payload = json.loads(stderr.rstrip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return None
+    value = payload.get('shared_blocker') if isinstance(payload, dict) else None
+    if not isinstance(value, str):
+        return None
+    return value if value in SHARED_BLOCKERS else None
 
 
 def freeze(repo: Path, frozen: dict | None, ticket: str, name: str | None, stderr: str, stdout: str,

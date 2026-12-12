@@ -15,6 +15,7 @@ for _tool_slot in (_tools_dir, _tools_dir / "lib", _tools_dir / "internal"):
 
 
 import argparse
+import json
 import fcntl
 import os
 import time
@@ -40,6 +41,11 @@ class Refused(Exception):
 
 class SharedBlocker(Refused):
     """The close transaction hit a repository-wide guard."""
+
+    def __init__(self, message: str, name: str | None = None):
+        super().__init__(message)
+        self.name = name
+
 
 
 class DirtyTree(Refused):
@@ -333,7 +339,14 @@ def close_reproduced(spec: str, close_only: bool = False) -> None:
     if result.returncode != 0:
         restore_files()
         if result.returncode == 6:
-            raise SharedBlocker('close_ticket.sh 共用阻塞，已還原關票前的檔案。')
+            try:
+                payload = json.loads(result.stderr.rstrip().splitlines()[-1])
+                name = payload.get('shared_blocker') if isinstance(payload, dict) else None
+            except (ValueError, IndexError):
+                name = None
+            if not isinstance(name, str):
+                name = None
+            raise SharedBlocker('close_ticket.sh 共用阻塞，已還原關票前的檔案。', name)
         raise Refused('close_ticket.sh 失敗，已還原關票前的檔案。')
 
     git('add', '--', *(str(path.relative_to(REPO)) for path in files))
@@ -382,6 +395,8 @@ def main() -> int:
             close_reproduced(args.ticket, close_only=args.close_only)
     except SharedBlocker as error:
         print(f'拒絕：{error}', file=sys.stderr)
+        if error.name is not None:
+            print(json.dumps({"shared_blocker": error.name}, ensure_ascii=False), file=sys.stderr)
         return 6
     except Unparsable as error:
         print(f'拒絕：{error}', file=sys.stderr)
