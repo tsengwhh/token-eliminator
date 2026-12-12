@@ -63,6 +63,7 @@ tools/hooks/kill_guard.py
 tools/hooks/kill_guard.sh
 tools/link_skills.sh
 tools/lib/list_claude_sessions.py
+tools/lib/main_tree_commit.py
 tools/lib/main_tree_guard.sh
 tools/lib/loop_lock.py
 tools/mutate.sh

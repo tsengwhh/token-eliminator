@@ -17,6 +17,7 @@ import subprocess
 
 import protocol_config
 import ticket_header
+from main_tree_commit import commit_or_restore
 from repo_scope import repo_scope_id
 
 CLOSE_TURNS_PER_TICKET_PER_DAY = 2
@@ -97,16 +98,9 @@ def park_close_capped_ticket(repo: Path, ticket: str, rc: int, stderr: str,
                     continue
             out.append(line)
         ticket_path.write_text('\n'.join(out).rstrip('\n') + '\n' + section, encoding='utf-8')
-        add = subprocess.run(['git', 'add', '--', ticket], cwd=repo, capture_output=True, text=True)
-        if add.returncode != 0:
-            print(f'關票達上限 git add 失敗（{ticket}）：{add.stderr.strip()[-200:]}', flush=True)
-            return
-        commit = subprocess.run(
-            ['git', 'commit', '-m', f'docs: park {ticket} after close turn limit', '--only', '--', ticket],
-            cwd=repo, capture_output=True, text=True)
-        if commit.returncode != 0:
-            print(f'關票達上限 git commit 失敗（{ticket}）：{(commit.stderr or commit.stdout).strip()[-200:]}',
-                  flush=True)
+        err = commit_or_restore(repo, ticket, text, f'docs: park {ticket} after close turn limit')
+        if err is not None:
+            print(f'關票達上限 {err}', flush=True)
             return
     msg = f'關票回合達上限：{ticket} 今日已起 {limit} 次仍失敗（exit {rc}），已改為 ready-for-human'
     print(msg, flush=True)

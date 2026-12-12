@@ -16,6 +16,7 @@ import re
 import subprocess
 
 from board_model import header_value
+from main_tree_commit import commit_or_restore
 from repo_scope import repo_scope_id
 import run_state
 import ticket_header
@@ -174,19 +175,11 @@ def _route_cleared_red_ticket(repo: Path, path: Path, rel: str, verified: str, *
         if not updated.endswith('\n'):
             updated += '\n'
         path.write_text(updated + section, encoding='utf-8')
-        add = subprocess.run(['git', 'add', '--', rel], cwd=repo, capture_output=True, text=True)
-        if add.returncode != 0:
-            msg = f'主樹退場修紅票 git add 失敗（{rel}）：{add.stderr.strip()[-200:]}'
-            print(msg, flush=True)
-            if notify:
-                notify(msg)
-            return False
-        commit = subprocess.run(
-            ['git', 'commit', '-m', f'docs: route cleared red ticket {rel} to close (issues/879)', '--only', '--', rel],
-            cwd=repo, capture_output=True, text=True,
+        err = commit_or_restore(
+            repo, rel, current, f'docs: route cleared red ticket {rel} to close (issues/879)',
         )
-        if commit.returncode != 0:
-            msg = f'主樹退場修紅票 git commit 失敗（{rel}）：{(commit.stderr or commit.stdout).strip()[-200:]}'
+        if err is not None:
+            msg = f'主樹退場修紅票 {err}'
             print(msg, flush=True)
             if notify:
                 notify(msg)
