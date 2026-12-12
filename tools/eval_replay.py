@@ -15,9 +15,13 @@ import time
 OUTCOMES = ('pass', 'bounce', 'escalate')
 
 
+def reject_json_constant(value):
+    raise ValueError(f'invalid JSON constant: {value}')
+
+
 def load_manifest(path, selected):
     """Validate inputs before starting any assigned run."""
-    data = json.loads(Path(path).read_text())
+    data = json.loads(Path(path).read_text(), parse_constant=reject_json_constant)
     if not isinstance(data, dict) or not isinstance(data.get('cases'), list) or not data['cases']:
         raise ValueError('manifest must contain a nonempty cases list')
     for case in data['cases']:
@@ -47,7 +51,7 @@ def run_case(case, variant, config, command, timeout):
                                        timeout=timeout, capture_output=True, text=True)
             if completed.returncode == 0:
                 lines = [line for line in completed.stdout.splitlines() if line.strip()]
-                output = json.loads(lines[-1])
+                output = json.loads(lines[-1], parse_constant=reject_json_constant)
                 if not isinstance(output, dict) or output.get('outcome') not in OUTCOMES:
                     output = None
                 elif not math.isfinite(float(output.get('cost_usd', 0.0))):
