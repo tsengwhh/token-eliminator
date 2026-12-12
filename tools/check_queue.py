@@ -278,7 +278,7 @@ def _ready_ticket_texts() -> list[tuple[Path, str]]:
 
 
 def _header_raw(text: str, key: str) -> str:
-    for line in text.splitlines()[3:]:
+    for line in text.splitlines()[2:]:
         if not line.strip():
             break
         if line.startswith(key + ':'):
