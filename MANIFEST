@@ -48,6 +48,7 @@ tools/lib/decider_budget.py
 tools/lib/decider_close.py
 tools/lib/quota_cache.py
 tools/decider_turn.sh
+tools/eval_replay.py
 tools/remote_chat.py
 tools/remote_chat_turn.sh
 tools/remote_revert.sh
