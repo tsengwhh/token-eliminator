@@ -33,6 +33,7 @@ tools/internal/codex_catalog.py
 tools/codex_quota.py
 tools/lib/codex_session.py
 tools/lib/fastlane_session.py
+tools/lib/file_length_limits.py
 tools/hooks/codex_stop_dispatch.sh
 tools/context_profile.py
 tools/cost_report.py

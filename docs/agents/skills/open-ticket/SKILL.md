@@ -61,7 +61,7 @@ description: 開票——把一件要做的事寫成實作端不必問就能做�
 5. **Decision**：每一個設計選擇都在這裡裁掉。實作端還要選的東西，就是會變成 `escalate` 的東西。
    **票要加守衛時，先回答：它擋的是性質，還是寫法？** 性質是有上限的量（時間、成本、負載、資源）；寫法是列舉出來的幾種指令或字串。
    只擋寫法的守衛，Decision 裡要另外有一個以性質為界的兜底，或者寫明為什麼不需要——下一種沒列到的寫法照樣會過。
-   **Decision 改動既有函式簽名、預設行為或一類呼叫端時**：在 `## 前提查證` 附上列出 repo 內全部呼叫端的 grep 結果（避免遺漏平行路徑，例如 `dispatch_ready()` 與 `run_one()`，`issues/592`），並在 Decision 寫出**不變式**與該條 grep，預設授權「同一不變式的漏網呼叫端照同一規則改，列進 Resolution」，不必只列不裁；只有改法與 Decision 不同時才只列不裁。
+   **Decision 改動既有函式簽名、預設行為或一類呼叫端時**：在 `## 前提查證` 附上列出 repo 內全部呼叫端的 grep 結果（範圍含 `tests`：monkeypatch 與 mock 的替身也是呼叫端）（避免遺漏平行路徑，例如 `dispatch_ready()` 與 `run_one()`，`issues/592`），並在 Decision 寫出**不變式**與該條 grep，預設授權「同一不變式的漏網呼叫端照同一規則改，列進 Resolution」，不必只列不裁；只有改法與 Decision 不同時才只列不裁。
    - 實作端必須遵守的規則，不論出自 CLAUDE.md、skill 或角色契約，都要把**規則本文**寫進票內；連結只作出處，不能只放連結。
    - 末行固定寫 `未裁事項：無`（有未裁事項的票留 `needs-triage`，不得升 `ready-for-agent`）。
 6. **驗收條件**：
@@ -72,7 +72,7 @@ description: 開票——把一件要做的事寫成實作端不必問就能做�
    - 覆蓋測試檔：只列**這張票自己的**測試檔（與突變）。相關測試不寫進驗收、不要求棒手跑：`integrate.sh` 整合時依同一來源（`related_tests`，即 `ticket_preflight.py` 列的那份）自動跑，印出 `相關測試：N 個檔，M 秒`；實作棒把那一行（或「先跑前 N 個高優先檔，其餘 M 個延後」連同逐行的 `延後：<檔名>`、或沒有需要加跑的那行）貼進 `## Resolution`（審票棒引用它，見 skill `review-ticket`）。只有消費者把 `premerge_related_tests` 設成 `false` 時，才在驗收列出要手跑的相關測試。
 7. **前端視覺的票**：版面或元素開始複雜時，先照 skill `svg-mockup` 畫設計稿、給使用者確認，把路徑寫進 Decision。
 8. **明確不要做的**：實作端會順手做的事，具名寫出來。沒有可越界範圍時寫「無：<理由>」，不可只寫「無」。沒有這一節就還不是 `ready-for-agent`。
-9. `./.protocol/tools/ticket_preflight.py <票檔>`：照它列的守衛（usage 字串、tools.md、MANIFEST、+x）補進 Decision；它警告相關測試超過合併前上限（只跑前 N 檔）時，拆票或在驗收點名關鍵測試；「文件漂移提示」有命中時，把它列的 `architecture.md` 章節同步寫進 Decision 與 `Touches:`（改的是拓樸就照 skill `arch-diagram`）。
+9. `./.protocol/tools/ticket_preflight.py <票檔>`：照它列的守衛（usage 字串、tools.md、MANIFEST、+x）補進 Decision；它警告相關測試超過合併前上限（只跑前 N 檔）時，拆票或在驗收點名關鍵測試；「文件漂移提示」有命中時，把它列的 `architecture.md` 章節同步寫進 Decision 與 `Touches:`（改的是拓樸就照 skill `arch-diagram`）。〈行數餘裕〉有警告時，Decision 寫明新程式落在哪個檔（不可放寬棘輪）；〈會受介面改動影響的測試替身〉有列出且 Decision 改了介面時，逐檔寫明「准改替身、不改斷言」或「不准改」。
 10. **冷讀（`Level: L2`／`L3` 必做，L1 免）**：
     - 派法：`Agent({subagent_type: 'general-purpose', model: 'sonnet', prompt: <下列提示詞，路徑換成票檔絕對路徑>})`，不帶任何其他說明。Sonnet 就是 build-to-spec 實際接手的模型。
     - 提示詞：`你是接手這張票的實作端。只讀這個檔案：<票檔絕對路徑>；不要讀對話紀錄，也沒有人會回答你。列出開工前你還需要問的每一個問題，每題一行，開頭標明卡在哪一節（前提查證／Decision／驗收條件／明確不要做的／header）；沒有就只回「無」。最後另起一行，二選一作答：`可證明：<這張票落地後單獨用一發反向突變能證明的行為>` 或 `水平切：<為什麼證明不了>`。不要開始實作，不要改任何檔案。`

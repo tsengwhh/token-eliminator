@@ -18,12 +18,15 @@ import re
 import sys
 from pathlib import Path
 
+from file_length_limits import FILE_LENGTH_BASELINE, count_lines, default_limit_for
 from related_tests import related_changes
 from ticket_level import estimate, header_level, summary
 from touches import declared
 
 from protocol_roots import repo_root  # noqa: E402
 ROOT = repo_root()
+
+HEADROOM_WARN_LINES = 20
 
 ARCHITECTURE_SECTIONS: dict[str, str] = {
     'premise_gate': '§4',
@@ -41,6 +44,59 @@ def _test_file_limit() -> int:
     except ImportError:
         return 30
     return getattr(push_suite_guard, 'PUSH_TEST_FILE_LIMIT', 30)
+
+
+def headroom(
+    root: Path, paths: list[str], baseline: dict[str, int]
+) -> list[tuple[str, int, int, bool]]:
+    rows: list[tuple[str, int, int, bool]] = []
+    for p in paths:
+        default_limit = default_limit_for(p)
+        if default_limit is None:
+            continue
+        target = root / p
+        if not target.is_file():
+            continue
+        actual = count_lines(target)
+        allowed = baseline.get(p, default_limit)
+        tight = allowed - actual < HEADROOM_WARN_LINES
+        rows.append((p, actual, allowed, tight))
+    return rows
+
+
+def doubles(root: Path, paths: list[str]) -> list[tuple[str, int]]:
+    tool_mods = [
+        (p, Path(p).stem)
+        for p in paths
+        if Path(p).parts and Path(p).parts[0] == 'tools' and Path(p).suffix == '.py'
+    ]
+    tests_dir = root / 'tests'
+    if not tool_mods or not tests_dir.is_dir():
+        return []
+    touched = set(paths)
+    patterns = [
+        (
+            p,
+            re.compile(
+                rf'(?:\bimport\s+(?:[\w.]+\.)?{re.escape(mod)}\b'
+                rf'|\bfrom\s+(?:[\w.]+\.)?{re.escape(mod)}\s+import\b'
+                rf'|import_module\(\s*[\'"](?:[\w.]+\.)?{re.escape(mod)}[\'"])'
+            ),
+        )
+        for p, mod in tool_mods
+    ]
+    found: list[tuple[str, int]] = []
+    for test_file in sorted(tests_dir.rglob('*.py')):
+        rel = test_file.relative_to(root).as_posix()
+        if rel in touched:
+            continue
+        text = test_file.read_text(encoding='utf-8', errors='replace')
+        patch_count = text.count('monkeypatch.setattr') + text.count('mock.patch')
+        if patch_count == 0:
+            continue
+        if any(p in text or pat.search(text) for p, pat in patterns):
+            found.append((rel, patch_count))
+    return found
 
 
 def preflight(ticket: Path, root: Path = ROOT) -> int:
@@ -78,6 +134,25 @@ def preflight(ticket: Path, root: Path = ROOT) -> int:
     if len(tests) > limit:
         print(f'警告：相關測試共 {len(tests)} 檔超過合併前上限 {limit}，'
               f'合併前僅跑前 {limit} 檔，建議拆票或於驗收點名關鍵測試')
+    print('\n行數餘裕（只警告）')
+    if not (root / 'tests/test_file_length_ratchet_lint.py').is_file():
+        print('（本 repo 沒有行數棘輪）')
+    else:
+        hr = headroom(root, paths, FILE_LENGTH_BASELINE)
+        for p, actual, allowed, tight in hr:
+            print(f'{p}：{actual}／{allowed}，剩 {allowed - actual}')
+            if tight:
+                print(f'警告：{p} 餘裕不到 {HEADROOM_WARN_LINES} 行，Decision 要寫明新程式放在哪個檔；不可放寬棘輪')
+        if not hr:
+            print('（無）')
+    print('\n會受介面改動影響的測試替身（只提示）')
+    dbl = doubles(root, paths)
+    for test_path, count in dbl:
+        print(f'{test_path}：替換 {count} 處')
+    if dbl:
+        print('Decision 改介面時，逐檔寫明「准改替身、不改斷言」或「不准改」')
+    else:
+        print('（無）')
     drift_hints = [
         (path, ARCHITECTURE_SECTIONS[Path(path).stem])
         for path in paths
