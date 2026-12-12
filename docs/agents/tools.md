@@ -104,8 +104,8 @@
 | 未結的票、在飛的執行，以及哪些票可以派卻沒人在跑 | `board.py`（含〈現在可以派〉：空位、trunk 紅、哪些 ready 的票不撞在飛的 `Touches:`） |
 | 同一份 board 資料的本機網頁版：唯讀、只聽 127.0.0.1，跑滿 `--for` 秒數就自己結束；用 VS Code 的 Simple Browser 開它印出的網址 | `board_serve.py [--port 8765] [--for 28800]` |
 | 全機一個入口：列出各 repo 的看板並轉址過去 | `board_hub.py [--port 8765] [--for 28800]` |
-| 票頭合法值、轉移表與保留原文的讀寫（lib） | `python3 ./.protocol/tools/lib/ticket_header.py set [--status S] [--owner O] [--stage G] <file>`；`get <Key>` 從 stdin 讀票、保留值的大小寫 |
-| 佇列和票檔第 1–3 行有沒有對不上 | `check_queue.py`（`--fix` 只改那三個值，敘述不動） |
+| 票頭合法值、轉移表與保留原文的讀寫（lib） | `python3 ./.protocol/tools/lib/ticket_header.py set [--status S] [--owner O] <file>`；`get <Key>` 從 stdin 讀票，`get Stage` 由 Status 推導，其餘欄位保留大小寫；`--stage` 僅供相容，會被忽略；舊 Stage 行由工具同步 |
+| 票頭與交接是否合法 | `check_queue.py`（只檢查；舊 Stage 行不合法或與 Status 不符時只警告） |
 | 現在有哪些 client session 在跑 | `roster.py` |
 | 上一次驗證還算不算數（這段時間主線有沒有動過） | `needs_reverify.sh <worktree>` |
 | 這棵樹的協定版本是不是舊了 | `needs_reinstall.sh` |
@@ -168,7 +168,7 @@ SESSION_ROLE=implementer claude
 
 `decider_loop` 只計入實際啟動的模型回合；`close_reproduced.py` 的 exit 3 退避與共用阻塞熔斷跳過不計入。計數保存在程序記憶體，重啟後歸零。
 
-- **逐票關票上限**：同票在本地日期內最多啟動 2 個 `close-` 回合。再次關票失敗而需起第 3 個回合時，loop 在整合佇列鎖內將票改成 `ready-for-human / decider / parked`，追加 `## 關票回合達上限（<日期>）`（含最後 exit 碼與 stderr 末 20 行）、commit 並通知。先讀該段判斷失敗原因並處理，再決定票的路由；跨日不會自動解除停放，同日重新送關仍受原計數限制。
+- **逐票關票上限**：同票在本地日期內最多啟動 2 個 `close-` 回合。再次關票失敗而需起第 3 個回合時，loop 在整合佇列鎖內將票改成 `ready-for-human / decider`，追加 `## 關票回合達上限（<日期>）`（含最後 exit 碼與 stderr 末 20 行）、commit 並通知。先讀該段判斷失敗原因並處理，再決定票的路由；跨日不會自動解除停放，同日重新送關仍受原計數限制。
 - **整體每小時預算**：滑動 60 分鐘達 `decider_max_turns_per_hour` 時，延後所有新模型回合，已在跑的繼續執行；通知一次並列出事件前綴計數，視窗內數量回落後自動恢復，不另通知。預設值、停用方式與本機覆寫見 [設定表](protocol-config.md) 的同名鍵。
 - **排程延後**：名額滿時 log 列出 lane、佔用者 prefix／subject 與已等分鐘數；預算滿時列出每小時上限。排程器內同一事件連續延後達 30 分鐘再通知一次；成功啟動或被丟棄會清掉延後計時與通知狀態。依 log 的原因判斷是等待名額、等待預算恢復，或需處理佔用回合的阻塞。
 

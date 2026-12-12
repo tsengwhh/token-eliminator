@@ -22,15 +22,15 @@ description: 派工——派 PUSH 棒（push_one.sh 的 exit 碼、併發與預�
 - **併發上限預設 3**（`CLAUDE_PUSH_MAX_CONCURRENT` 可覆寫），超過 `exit 3`。
 - `exit 5`：implement 票缺前提查證標題；標題格式與路由時的共用閘門見 [open-ticket](../open-ticket/SKILL.md) 步驟 4。
 - `exit 9`：明給的 `--agent` 與票頭 `Agent:` 不符；明說要覆寫用 `--override-agent`。
-- **driver 收到 exit 5／9**：把票交回 `needs-triage / decider`，保留 `Stage:`，票尾附「派工被拒」與原因並提交；其他非零 exit 照舊只印 log。手派只回傳拒絕碼，不會自動改票。裁決端讀拒絕原因後，依 `decide` 裁定補查證、修正標題或 Agent／明示覆寫，再路由；不要原樣重派。
+- **driver 收到 exit 5／9**：把票交回 `needs-triage / decider`，票尾附「派工被拒」與原因並提交；其他非零 exit 照舊只印 log。手派只回傳拒絕碼，不會自動改票。裁決端讀拒絕原因後，依 `decide` 裁定補查證、修正標題或 Agent／明示覆寫，再路由；不要原樣重派。
 - `exit 10`：當前階段沒有可用 agent 或政策拒派；保留票等待，stderr 列出理由。人工 `--agent` 只授權當前階段越池，仍受配置錯誤、停派與額度檢查。
 - `exit 2`：同一票同一階段已經有人在跑，或該階段角色契約不存在／不可讀。依 stderr 區分；缺契約時先修復協定投放或檔案可讀性，再派工，不略過檢查。契約由 core root 解析，`--dry-run` 也會檢查，失敗時不啟動 runner。
 - `exit 11`：driver 派出的首棒 implement，在拿到鎖後重讀 master 上的 `Owner:` 已不是 `push`（票被 `take_ticket.sh` 領走）；不跑 agent、不寫 started record。手派與續棒不檢查。
 - `exit 4`：這一票這一階段撞牆 `max_leg_hits` 次——要放它走，把票的 `Hits:` 改成 `0`，或明說加 `--override-hits`。
 - 一棒 Claude 的預算上限 $6、牆鐘上限 1800 秒；Codex、agy 各 1800 秒，可由 [protocol-config.md](../../protocol-config.md) 的 `agent_wall_clock_seconds` 設定（非法值拒絕派工）。三家預設都是 660 秒（11 分鐘）沒動靜就收掉（Claude transcript／Codex 輸出／agy `--log-file`），可由同檔 `agent_stall_seconds` 各 agent 設定（非法值拒絕派工）；20 分鐘沒 commit 只通知、不砍棒，新 commit 會重置通知。牆鐘是兜底（一直在動卻沒進展、codex／agy 沒有美元預算）。撞牆鐘、停滯和撞預算一樣算進停損。小步 commit，被收掉時下一棒才接得上；停滯或牆鐘收掉時，工作樹改動會自動提交成 `wip(killed):`（不含 `.scratch/`）。**排隊等 verify 鎖的時間也算在裡面。**環境變數與看板訊號見 [tools.md](../../tools.md#push-棒的牆鐘與進度監看)。
 - 鏈的續棒不受上限限制。
-- driver（`--watch`／`--dispatch-ready`）救援只有 started、沒有 finished 且無人持鎖、票頭 `Owner: push` 且 `Stage:` 仍等於原棒階段的 candidates，再將 ready 與 unclaimed（needs-review）合併排序派工。救援與合併佇列共用容量與 `touches_mode` 限制；candidate 達 `max_leg_hits` 就路由 decider，否則非同步重跑原階段，branch 存在才用 `CLAUDE_PUSH_PREVIOUS_BRANCH` 交接。即使 branch 已有 hand-off commit，仍由下一棒接續，watch 不另做 integrate。`--run-one` 維持同步。
-- L1 實作棒完成後直送 `needs-close / decider / close`、不派審票棒，關票端重跑 Resolution 的突變；Touches 命中例外清單（`.protocol/tools/lib/review_policy.py`），或票頭 `Level`／估算等級（`ticket_level.estimate`）非 L1 的票仍須審票棒，`close_reproduced.py` 會拒絕。
+- driver（`--watch`／`--dispatch-ready`）救援只有 started、沒有 finished 且無人持鎖、票頭 `Owner: push` 且由 `Status:` 推導的階段仍等於原棒階段的 candidates，再將 ready 與 unclaimed（needs-review）合併排序派工。救援與合併佇列共用容量與 `touches_mode` 限制；candidate 達 `max_leg_hits` 就路由 decider，否則非同步重跑原階段，branch 存在才用 `CLAUDE_PUSH_PREVIOUS_BRANCH` 交接。即使 branch 已有 hand-off commit，仍由下一棒接續，watch 不另做 integrate。`--run-one` 維持同步。
+- L1 實作棒完成後直送 `needs-close / decider`、不派審票棒，關票端重跑 Resolution 的突變；Touches 命中例外清單（`.protocol/tools/lib/review_policy.py`），或票頭 `Level`／估算等級（`ticket_level.estimate`）非 L1 的票仍須審票棒，`close_reproduced.py` 會拒絕。
 - ready 與 review 合併排序：先 `Red:` 票，再 `Blocker:` 票，最後其他票；各組內依 `Priority:` 高→中→低，認不出來當中，同級 review 先於 implement，再照票路徑排序。任何階段的 `After:` 都要等指名的票落地才派（看板「等 N 落地」）。
 - `push_driver` 第一輪依序處理救援與 ready/review 合併佇列，優先選與在飛及本輪已選票完全不重疊的候選；再依 `touches_mode` 決定是否用重疊候選補空槽，同輪仍先救援。模式、上限與啟動器限制見 [protocol-config.md](../../protocol-config.md) 的 `touches_mode`。`After:` 與空 `Touches:` 在救援、implement、review 都硬擋。因重疊暫緩的票留給下一輪重試，**不要手動停成 `parked` 等人放行。**
 - **trunk 紅時**：救援、ready 與 review 續棒共用的 `Red:` 篩選及其他派工條件見 [`integration.md`](../../integration.md)〈自動派工〉；開修紅票照 [trunk-red](../trunk-red/SKILL.md)。

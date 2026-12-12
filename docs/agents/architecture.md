@@ -14,12 +14,11 @@ P4（`push-lifecycle/issues/07`）之前的 PULL 架構——四個常駐 sessio
 
 **沒有常駐的 worker 槽位，每個執行階段都是一個無狀態的一次性 session（PUSH 棒）。**
 
-一張票是 repo 裡的一個 markdown 檔案（`.scratch/<feature>/issues/NN-<slug>.md`），前三行就是它的狀態：
+一張票是 repo 裡的一個 markdown 檔案（`.scratch/<feature>/issues/NN-<slug>.md`），前兩行就是它的狀態：
 
 ```
 Status: ready-for-agent
 Owner:  push
-Stage:  implement
 ```
 
 你可以手動打一條指令派出一棒，或用 `./.protocol/tools/services.sh start` 啟用常駐服務自動推進整條流水線：
@@ -71,18 +70,18 @@ flowchart TD
     A["人 / 互動 session / remote_chat<br/>開票 ./.protocol/tools/new_issue.sh"] --> B{"需要裁決嗎？"}
     B -- "是" --> C["needs-triage / decider<br/>decider_loop 或互動端寫 ## Decision"]
     B -- "否（規格已完整）" --> D
-    C -- "需要人拍板" --> H0["ready-for-human / parked<br/>等使用者回覆"]
+    C -- "需要人拍板" --> H0["ready-for-human / decider<br/>等使用者回覆"]
     H0 --> C
-    C -- "等前置票或事實" --> H1["needs-info / parked<br/>條件滿足後升格"]
+    C -- "等前置票或事實" --> H1["needs-info / decider<br/>條件滿足後升格"]
     H1 --> D
-    C -- "裁完可做" --> D["ready-for-agent / push / implement"]
+    C -- "裁完可做" --> D["ready-for-agent / push"]
 
     D -- "未開工 Red 票：trunk 綠且 verified 含 culprit<br/>decider_loop 送結案判斷" --> I
     D -- "標準路徑：push_driver.py<br/>依額度選 claude / codex / agy" --> E["一次性 implement 棒<br/>worktree 實作 + mutate.sh 突變<br/>integrate.sh --post-merge 併回 master"]
     D -- "快車道（當場做完）<br/>take_ticket.sh + subagent_brief.sh" --> FT["build-to-spec subagent<br/>worktree 實作 + 呼叫者整合"]
 
     E -- "遇規格落差" --> C
-    E -- "實作完成（L2+ 或例外清單）" --> G["needs-review / push / review"]
+    E -- "實作完成（L2+ 或例外清單）" --> G["needs-review / push"]
     E -- "實作完成（L1 且不在例外清單）" --> I
     FT -- "預設：自審自關（work-ticket 步驟 5）" --> L
     FT -- "改到例外路徑或使用者要求獨立審" --> G
@@ -90,13 +89,13 @@ flowchart TD
     G -- "獨立第二雙眼睛<br/>push_one.sh review" --> R["一次性 review 棒<br/>重跑覆蓋測試 + 重跑突變寫 重現：行<br/>盲點檢查 + Rule: 行"]
     R -- "退回（Bounces +1，<2）" --> D
     R -- "退回達上限（Bounces >= 2）<br/>或有只列不裁" --> C
-    R -- "審過通過" --> I["needs-close / decider / close"]
+    R -- "審過通過" --> I["needs-close / decider"]
 
     E -. "合併後背景全套驗證" .-> TV["trunk_verify.sh --watch<br/>綠燈推進 verified / 紅燈 bisect culprit"]
     TV -. "改動已進 verified" .-> K
 
     I --> K["第三個 context：decider_loop / 裁決端<br/>close_reproduced.py 檢查審票證據（L1 驗 review_policy 並重跑突變）"]
-    K -- "證據齊備且在 verified 內" --> L["close_ticket.sh<br/>resolved / closed"]
+    K -- "證據齊備且在 verified 內" --> L["close_ticket.sh<br/>resolved / decider"]
     K -- "未開工 Red 票已無待做事項" --> L
     K -- "未開工 Red 票仍有待做事項" --> D
     K -- "證據缺項或發現落差" --> C
@@ -159,7 +158,7 @@ flowchart LR
 
 ## 2. `Status:` 的狀態機
 
-**票只有這 9 個合法狀態，而 `Stage:` 是 `Status:` 的確定性函數（由 `check_queue.py` 強制比對）。**
+**票只有這 9 個合法狀態。Stage 由 Status 推導，票頭寫法見 `CLAUDE.md`〈票〉；`check_queue.py` 對舊 Stage 行不合法或不符只警告。**
 
 ```mermaid
 stateDiagram-v2
@@ -227,7 +226,7 @@ sequenceDiagram
     P->>P: flock 票×階段 + 檢查契約檔存在
     P->>L1: 透過 agent_runner.py 啟動（獨立 worktree）
     L1->>L1: 改碼 + 覆蓋測試 + mutate.sh 反向突變
-    L1->>Git: integrate.sh --post-merge 併回 master<br/>header → needs-review / push / review
+    L1->>Git: integrate.sh --post-merge 併回 master<br/>header → needs-review / push
     L1->>G: 嘗試結束回合
     G->>Git: 驗證 master 上已 commit 且路由合法
     G-->>L1: 放行
@@ -240,7 +239,7 @@ sequenceDiagram
         D->>P: push_one.sh 票 review --agent <different>
         P->>L2: 透過 agent_runner.py 啟動（獨立 worktree）
         L2->>L2: 重跑覆蓋測試 + 重跑突變寫 重現：行 + 盲點檢查
-        L2->>Git: integrate.sh --post-merge 併回 master<br/>header → needs-close / decider / close
+        L2->>Git: integrate.sh --post-merge 併回 master<br/>header → needs-close / decider
         L2->>G: 嘗試結束回合（驗 close_reproduced.py --check）
         G-->>L2: 放行
     end
@@ -287,7 +286,7 @@ flowchart LR
     subgraph StopPush["PUSH 一次性 session 收尾"]
         S2["回合結束"] --> PG["push_stop_gate.sh"]
         PG --> PG1["沒 commit 或沒路由就想結束"]
-        PG --> PG2["非 close 棒想把票結案<br/>（resolved / wontfix / closed）"]
+        PG --> PG2["非 close 棒想把票結案<br/>（resolved / wontfix）"]
         PG --> PG3["review 交 needs-close 時<br/>close_reproduced.py --check 必須過"]
     end
     subgraph Codex側["Codex Stop 分流"]

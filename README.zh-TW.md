@@ -15,7 +15,7 @@
 
 ## 核心特色
 
-- **Git 即狀態機，票即單一真相**：每張工作票就是 `.scratch/<feature>/issues/NN-<slug>.md`，前 3 行（`Status:` / `Owner:` / `Stage:`）驅動整條流水線。零資料庫、零外部 broker、零訊息佇列。
+- **Git 即狀態機，票即單一真相**：每張工作票就是 `.scratch/<feature>/issues/NN-<slug>.md`，前 2 行（`Status:` / `Owner:`）驅動整條流水線。Stage 由 Status 推導；新票不寫，舊票留著的 Stage 行由工具同步。零資料庫、零外部 broker、零訊息佇列。
 - **無狀態一次性 PUSH 棒＋多模型混跑**：每個階段在獨立 `git worktree` 啟動全新 session，做完即 commit 交棒並退出。依各家額度與權重動態在 **Claude / Codex / Agy** 間派工，且審票棒預設跨模型互審。
 - **三權分立＋反向突變驗收（`mutate.sh`）**：實作、審查、關票永遠是**三個獨立的 context**（已知例外：互動 session 當場做完的快車道票預設自審自關）。驗收不只看測試綠燈，必須把缺陷塞回程式碼確認測試真的變紅（殺掉突變），審票棒獨立重現並貼紅綠輸出，關票端透過 `close_reproduced.py` 檢查證據後放行（不重跑突變）；L1 且不在例外清單的票實作後可直送 `needs-close`，由關票端驗 `review_policy` 並於隔離樹重跑 Resolution 的突變。
 - **合併後驗證（Post-Merge Verification）＋自動 Bisect**：單棒只需通過覆蓋測試與相關測試即可經 `integrate.sh --post-merge` 快速落地；背景 `trunk_verify.sh --watch` 非同步跑全套 `make verify`，綠燈推進 `verified`，紅燈自動 `git bisect` 抓出 culprit。
@@ -39,8 +39,8 @@
 flowchart TD
     A["開票<br/>./.protocol/tools/new_issue.sh"] --> B{"規格已定案？"}
     B -- "待裁決" --> C["needs-triage / decider<br/>寫 ## Decision"]
-    B -- "已完整" --> D["ready-for-agent / push / implement"]
-    C -- "需要人決定" --> H["ready-for-human / parked"]
+    B -- "已完整" --> D["ready-for-agent / push"]
+    C -- "需要人決定" --> H["ready-for-human / decider"]
     C -- "裁決完成" --> D
 
     D -- "未開工 Red 票：trunk 綠且 verified 含 culprit<br/>decider_loop 送結案判斷" --> I
@@ -48,7 +48,7 @@ flowchart TD
     D -- "快車道（互動當場做完）<br/>subagent_brief.sh" --> FT["build-to-spec subagent<br/>worktree 實作 + 呼叫者整合"]
 
     E -- "遇規格落差（只列不裁）" --> C
-    E -- "L2+ 或例外清單" --> G["needs-review / push / review"]
+    E -- "L2+ 或例外清單" --> G["needs-review / push"]
     E -- "L1 且不在例外清單" --> I
     FT -- "預設：自審自關（work-ticket 步驟 5）" --> L
     FT -- "改到例外路徑或使用者要求獨立審" --> G
@@ -56,13 +56,13 @@ flowchart TD
     G -- "跨模型獨立第二雙眼睛" --> R["一次性 review 棒<br/>重跑覆蓋測試 + 重現突變寫 重現：行"]
     R -- "退回（Bounces +1，< 2）" --> D
     R -- "Bounces >= 2 或有未裁落差" --> C
-    R -- "審過通過" --> I["needs-close / decider / close"]
+    R -- "審過通過" --> I["needs-close / decider"]
 
     E -. "背景非同步全套驗證" .-> TV["trunk_verify.sh --watch<br/>綠燈推進 verified / 紅燈 bisect culprit"]
     TV -. "改動已進 verified" .-> K
 
     I --> K["第三個 context：decider_loop / 裁決端<br/>close_reproduced.py 檢查證據（L1 重跑突變）"]
-    K -- "證據齊備且已驗證" --> L["close_ticket.sh<br/>resolved / closed"]
+    K -- "證據齊備且已驗證" --> L["close_ticket.sh<br/>resolved / decider"]
     K -- "未開工 Red 票已無待做事項" --> L
     K -- "未開工 Red 票仍有待做事項" --> D
     K -- "證據缺項或發現落差" --> C
@@ -89,7 +89,7 @@ flowchart TD
 ```mermaid
 flowchart LR
     subgraph Git["唯一真相層（Git Repo）"]
-        T[".scratch/ 票檔與 QUEUE.md<br/>Status / Owner / Stage"]
+        T[".scratch/ 票檔與 QUEUE.md<br/>Status / Owner"]
         WT["獨立 git worktree<br/>每棒隔離不互蓋"]
         VR["master 與 verified ref"]
     end

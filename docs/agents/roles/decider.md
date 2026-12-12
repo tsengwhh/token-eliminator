@@ -30,12 +30,12 @@
 
 ## 路由出口
 
-| 結果 | Status | Owner | Stage |
-|---|---|---|---|
-| 派給實作棒 | `ready-for-agent` | `push` | `implement` |
-| 派給審票棒 | `needs-review` | `push` | `review` |
-| 交付關票 | `needs-close` | `decider` | `close` |
-| 驗畢結案 | `resolved` / `wontfix` | `decider` | `closed` |
-| 等人決定或補充 | `ready-for-human` / `needs-info` | `decider` | `parked` |
+| 結果 | Status | Owner |
+|---|---|---|
+| 派給實作棒 | `ready-for-agent` | `push` |
+| 派給審票棒 | `needs-review` | `push` |
+| 交付關票 | `needs-close` | `decider` |
+| 驗畢結案 | `resolved` / `wontfix` | `decider` |
+| 等人決定或補充 | `ready-for-human` / `needs-info` | `decider` |
 
 所有路由都要通過 `check_queue.py` 並 commit。

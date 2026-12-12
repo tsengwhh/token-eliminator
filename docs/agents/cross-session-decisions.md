@@ -40,7 +40,7 @@
 **決策端裁決時：**
 
 1. 在同一個票檔 append `## Decision（<角色>，<日期>）`。
-2. `Status:` 改回 `ready-for-agent`，`Owner:` 改回 `push`（快車道當場做完時留 `decider`），`Stage:` 改回 `implement`。
+2. `Status:` 改回 `ready-for-agent`，`Owner:` 改回 `push`（快車道當場做完時留 `decider`）。
 3. **逐條回答，並明寫「不要做什麼」** —— 裁決的價值一半在排除，
    否則實作端會為了讓某個算錯的例子成立而去壓別的參數。
 4. commit。
@@ -71,11 +71,11 @@
 
 
 **在 PUSH 的鏈裡這一步是自動的**：`implement` 棒把 header 改成
-`needs-review / push / review`，同一個行程 `exec` 接第二棒；
-`review` 棒審完改成 `needs-close / decider / close`，**鏈到此為止**
+`needs-review / push`，同一個行程 `exec` 接第二棒；
+`review` 棒審完改成 `needs-close / decider`，**鏈到此為止**
 （`push_one.sh` 讀 committed header，發現 `Owner` 不再是 `push` 就停）。
 票頭與估算（`ticket_level.estimate`）皆為 L1 且 `Touches:` 不在 `.protocol/tools/lib/review_policy.py` 例外清單的實作棒，可直接改為
-`needs-close / decider / close`（Resolution 附 `重現：` 行與紅綠輸出），由關票端驗規則並重跑突變，鏈到此為止。
+`needs-close / decider`（Resolution 附 `重現：` 行與紅綠輸出），由關票端驗規則並重跑突變，鏈到此為止。
 
 理由見稽核：[第二輪拆分 04：① 路由](../refs/cross-session-decisions-audit.md#second-split-04)。
 
@@ -148,11 +148,11 @@ Review 沒有這行、或這行指到的標題找不到的票，`board.py` 冷�
 審票通過，Resolution／Review 都沒有待裁決              → needs-close    / decider
 審票通過，但票上仍有待裁決（任何一方寫的）                → needs-triage   / decider
 那個待裁決被裁完之後，裁決沒生出工作，那輪實作已審過      → needs-close    / decider
-那個待裁決被裁完之後，裁決生出了工作                    → ready-for-agent / push / implement
+那個待裁決被裁完之後，裁決生出了工作                    → ready-for-agent / push
 那個待裁決被裁完之後，裁決沒生出工作，那輪實作沒人審過    → needs-review   / push / review
-審票不通過（Bounces < 2）                             → ready-for-agent / push / implement（Bounces +1）
+審票不通過（Bounces < 2）                             → ready-for-agent / push（Bounces +1）
 審票不通過（Bounces >= 2）                            → needs-triage   / decider / close
-關票時發現實作缺漏，裁決退回實作（Bounces +1，加完 < 2）  → ready-for-agent / push / implement
+關票時發現實作缺漏，裁決退回實作（Bounces +1，加完 < 2）  → ready-for-agent / push
 關票時發現實作缺漏，Bounces +1 之後 >= 2               → needs-triage   / decider / close
 ```
 
@@ -278,7 +278,6 @@ push_driver.py        --watch 常駐自動派工 ready-for-agent（Owner: push�
 ```
 Status: ready-for-agent
 Owner: push
-Stage: implement
 ```
 
 `decider` 是**人（或常駐 session）的位址**，`push` 是**「下一棒由鏈接手」**。

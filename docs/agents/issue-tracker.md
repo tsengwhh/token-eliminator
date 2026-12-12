@@ -1,7 +1,7 @@
 # 票就是檔案
 
 票和規格都是 `.scratch/` 底下的 Markdown 檔。**沒有伺服器、沒有 daemon，也沒有訊息佇列**：
-交接靠 git，狀態就寫在檔案的前三行。
+交接靠 git，狀態就寫在檔案的前兩行。
 
 **這套協定不依賴任何 forge**（GitHub、GitLab 都不需要），
 所以跟 `gh`、`glab` 那類流程無關，有沒有 remote 也不影響運作。
@@ -49,14 +49,14 @@
 
 | 等待資料 | 觸發條件／重算 | 恢復動作 |
 |---|---|---|
-| 全部子票落地與總驗收 | 子票均 resolved，逐項對照完整、程式 commits 已入 verified、無 trunk 紅或未裁殘留，且母票無自身產品 diff | 恢復 `needs-triage / decider / close`；裁決端核對來源、建立母票自身 Review，轉 `needs-close / decider / close`，交 close_reproduced 檢查承接的審票紅綠證據後關票，依上列承接程序執行 |
-| 任一前置缺項 | 重讀上列資料仍有缺項 | 保持 `needs-info / decider / parked` 並具名列出缺項及重查條件；新設計分歧轉 `needs-triage / decider / close`，母票自身產品變更照原審查流程 |
+| 全部子票落地與總驗收 | 子票均 resolved，逐項對照完整、程式 commits 已入 verified、無 trunk 紅或未裁殘留，且母票無自身產品 diff | 恢復 `needs-triage / decider`；裁決端核對來源、建立母票自身 Review，轉 `needs-close / decider`，交 close_reproduced 檢查承接的審票紅綠證據後關票，依上列承接程序執行 |
+| 任一前置缺項 | 重讀上列資料仍有缺項 | 保持 `needs-info / decider` 並具名列出缺項及重查條件；新設計分歧轉 `needs-triage / decider`，母票自身產品變更照原審查流程 |
 
 查表只恢復路由，不是已重現突變的證據；已裁政策沿用既有 Decision，缺少資料就記缺項，不重新詢問相同政策。
 
 ## 等待票的具名前置重查
 
-`needs-info / decider / parked` 的票可在 header（第一個空行之前）填
+`needs-info / decider` 的票可在 header（第一個空行之前）填
 `Recheck-After: 764, 765`，列出同 feature 內全部必須 `resolved` 的前置票號。
 拆票母票應填全部等待子票，並保留完整恢復條件表。值為逗號分隔的十進位數字；
 空值、非法值、缺檔、同號多檔、`wontfix` 或任何尚未 `resolved` 的前置都阻擋模型重查，
@@ -102,7 +102,7 @@ DECIDER log 會列出原因。內文提到欄位不會啟用此機制。
 
 ### `Touches:` 是可選欄位，`push_one.sh` 用它擋住會撞檔案的並行
 
-票頭（第 4 行起，到第一個空行之前）可以寫 `Touches: app/a.py, tests/`，值是逗號分隔的路徑或 glob（`fnmatch` 語意）。
+票頭（第 3 行起，到第一個空行之前）可以寫 `Touches: app/a.py, tests/`，值是逗號分隔的路徑或 glob（`fnmatch` 語意）。
 派新棒（不是續棒）時，`push_one.sh` 會拿它跟**其他**正有棒在跑的票的 `Touches:` 比對。
 兩條相等、互相 `fnmatch`、或其中一條是另一條的目錄前綴，就算重疊，以**退出碼 6** 結束；要硬派就明確加上 `--override-touches`。
 **兩邊都有宣告才會比對**：沒寫的票不擋別人，也不會被擋；續棒不擋；`check_queue.py` 不檢查這個欄位。

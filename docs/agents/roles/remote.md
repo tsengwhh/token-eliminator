@@ -26,10 +26,10 @@
 
 ## 路由出口
 
-| 結果 | Status | Owner | Stage |
-|---|---|---|---|
-| 裁示或開票後派工 | `ready-for-agent` | `push` | `implement` |
-| 規格未齊或裁定不做 | `needs-triage` | `decider` | `close` |
-| 查詢 / 討論 / 記想法 | 不改票頭 | — | — |
+| 結果 | Status | Owner |
+|---|---|---|
+| 裁示或開票後派工 | `ready-for-agent` | `push` |
+| 規格未齊或裁定不做 | `needs-triage` | `decider` |
+| 查詢 / 討論 / 記想法 | 不改票頭 | — |
 
 所有票務與文件寫入只 commit 在目前工作樹分支，由外層 `remote_chat` 經 `land.sh` 落地。

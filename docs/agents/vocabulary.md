@@ -8,7 +8,7 @@ header 各欄位的說明在 [`issue-tracker.md`](issue-tracker.md)。
 
 | | 放在哪 | 誰寫 | 白話 |
 |---|---|---|---|
-| **`Status:` / `Owner:` / `Stage:`** | 票檔第 1–3 行 | 人或棒寫入，進 git | **票現在走到哪** |
+| **`Status:` / `Owner:`** | 票檔第 1–2 行 | 人或棒寫入，進 git | **票現在走到哪** |
 | **`verdict=`** | `legs.tsv` 的一列 | `push_one.sh` 自己算 | **一棒 review 做完後的判定** |
 | **`Bounces:` / `Hits:`** | 票檔 header | 工具自動累加 | **這張票撞了幾次牆** |
 
@@ -65,12 +65,10 @@ needs-info       → parked
 resolved/wontfix → closed
 ```
 
-**沒有選擇的空間**：`check_queue.py` 會逐張比對，對不上就紅
-（`check_queue.py` 的 `(a4)` 檢查）。所以**改了 `Status:` 就要跟著改 `Stage:`**；
-用 `close_ticket.sh` 關票時，它會自己一起改好。
+票頭的寫法與舊 Stage 行同步規則見 `CLAUDE.md`〈票〉；`check_queue.py` 對舊 Stage 行不合法或與 Status 不符只發警告。
 
 `Status:` 說的是「下一步在誰手上」，`Stage:` 說的是「那一步是什麼」。
-兩個欄位並存是刻意的（`session_role.py` 開頭的 docstring）。
+工具讀取的是推導的階段，不以舊票保留的 `Stage:` 行決定路由。
 
 ## `Owner:` 只有兩個值
 

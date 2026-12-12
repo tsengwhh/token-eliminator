@@ -30,7 +30,7 @@ description: 開票——把一件要做的事寫成實作端不必問就能做�
 
 **觸發：收到 `blocker-` 事件。** 先用事件的阻塞名核對 master 上同名未結 `Blocker:` 票；已有就沿用，沒有才照下方步驟開一張修復票。
 根據事件附的第一次失敗 stdout／stderr 查證根因，裁定修法與驗收；本回合完成開票並提交，實作交給 PUSH。
-票頭前 15 行內填 `Blocker: <阻塞名>`、`Origin: <本事件檔名>`，路由 `ready-for-agent / push / implement`。
+票頭前 15 行內填 `Blocker: <阻塞名>`、`Origin: <本事件檔名>`，路由 `ready-for-agent / push`。
 `land.sh` 對同名未結票拒絕落地（exit 8）時，沿用既有票；解凍機制見 [整合規則](../../integration.md#關票共用阻塞)。
 
 ## 切票：開幾張、切線畫在哪
@@ -57,7 +57,7 @@ description: 開票——把一件要做的事寫成實作端不必問就能做�
 2. header（第 1–2 行機器讀）：`Status: ready-for-agent`、`Owner:`；接著 `Priority:`（開頭寫 `高`／`中`／`低`，driver 的完整排序見 [dispatch](../dispatch/SKILL.md#push-棒push_onesh)；其後最多一句短語，完整「為什麼值得做」寫在 `## 問題`）、`After:`（依賴的票號；那張落地之前 driver 不派這張。Touches 只擋在飛的票，擋不住兩棒之間的）、`Touches:`、`Agent:`（使用者有指定才寫，作各階段角色池內的固定偏好；空著依當前角色政策選派，見 [dispatch](../dispatch/SKILL.md#派工參數)）、`Level:`（**必填**，定義只看 [issue-tracker 的 Level 表](../../issue-tracker.md)；`L4`（應拆解）不得直接 `ready-for-agent`；開票後跑 `ticket_preflight.py`，它會印唯讀的估算等級，與票頭不符或估算 L4 時先考慮拆票；不可留空或寫中文「小／中」，避免成本報表落入 `L?`）、`Risk:`。
 3. **問題**：以行首 `## 問題` 作標題，2–5 句白話寫發生什麼事、誰會撞到、不修的代價、做完要達到什麼；不寫檔名與行號。
 4. **前提查證**：以行首 `## 前提查證` 作標題（後面可加日期），寫你親手查過的事實——檔名與行號、現在的行為、實際輸出。實作端不會再查一次，這裡錯了整張票錯。凡 Decision 會引用既有 class 欄位（如 dataclass／NamedTuple）或函式簽名時，必須先讀定義行並寫明實際欄位名，不得憑印象填寫（`issues/617`、`620`）。
-   `check_queue.py` 對 `ready-for-agent / push / implement` 與 `push_one.sh implement` 共用 `.protocol/tools/premise_gate.py` 的標題判準；其他標題如「獨立查證」不算。`check_queue.py` 對所有 `ready-for-agent` 的 `Template: v2` 票檢查五個內文章節（問題、前提查證、Decision、驗收條件、明確不要做的）存在且非空、Decision 末行 `未裁事項：無`、明確不要做的不是單獨的「無」，以及 L2／L3 的 `## 冷讀` 非空；只擋形式，不評內容。
+   `check_queue.py` 對 `ready-for-agent / push` 與 `push_one.sh implement` 共用 `.protocol/tools/premise_gate.py` 的標題判準；其他標題如「獨立查證」不算。`check_queue.py` 對所有 `ready-for-agent` 的 `Template: v2` 票檢查五個內文章節（問題、前提查證、Decision、驗收條件、明確不要做的）存在且非空、Decision 末行 `未裁事項：無`、明確不要做的不是單獨的「無」，以及 L2／L3 的 `## 冷讀` 非空；只擋形式，不評內容。
 5. **Decision**：每一個設計選擇都在這裡裁掉。實作端還要選的東西，就是會變成 `escalate` 的東西。
    **票要加守衛時，先回答：它擋的是性質，還是寫法？** 性質是有上限的量（時間、成本、負載、資源）；寫法是列舉出來的幾種指令或字串。
    只擋寫法的守衛，Decision 裡要另外有一個以性質為界的兜底，或者寫明為什麼不需要——下一種沒列到的寫法照樣會過。

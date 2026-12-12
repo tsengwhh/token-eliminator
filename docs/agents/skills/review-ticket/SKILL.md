@@ -57,6 +57,6 @@ description: '審票——審一張 needs-review 的票（自己審或當審票�
 
 照 `.protocol/docs/agents/cross-session-decisions.md`〈③ 分流：Resolution 裡有沒有「只列不裁」〉：
 
-- 通過 → `needs-close / decider / close`。
+- 通過 → `needs-close / decider`。
 - 退回 → `Bounces` +1，回 implement。
 - 有沒人裁過的事 → `needs-triage / decider`。

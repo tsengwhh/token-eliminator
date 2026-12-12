@@ -15,7 +15,7 @@ Let multiple AI coding sessions (**Claude Code, Codex, Agy**) divide work in par
 
 ## Core Features
 
-- **Git is the state machine; the ticket is the single source of truth**: each work ticket is `.scratch/<feature>/issues/NN-<slug>.md`, and its first 3 lines (`Status:` / `Owner:` / `Stage:`) drive the entire pipeline. No database, no external broker, no message queue.
+- **Git is the state machine; the ticket is the single source of truth**: each work ticket is `.scratch/<feature>/issues/NN-<slug>.md`, and its first 2 lines (`Status:` / `Owner:`) drive the entire pipeline. Stage is derived from Status; new tickets omit it, and tools synchronize any legacy Stage line. No database, no external broker, no message queue.
 - **Stateless one-shot PUSH legs + mixed multi-model execution**: each stage starts a fresh session in its own `git worktree`, commits, hands off and exits when done. Work is dispatched dynamically across **Claude / Codex / Agy** according to each vendor's quota and weight, and review legs cross-review across models by default.
 - **Separation of powers + reverse-mutation acceptance (`mutate.sh`)**: implementation, review and ticket closing are always **three independent contexts** (known exception: a fast-lane ticket finished on the spot in an interactive session reviews and closes itself by default). Acceptance doesn't stop at green tests: a defect must be injected back into the code to confirm the tests really turn red (the mutant is killed). The review leg independently reproduces this and pastes the red/green output; the close side checks the evidence via `close_reproduced.py` before letting it through (it does not rerun the mutation). An L1 ticket (both header and estimated level are L1) that is not on the exception list may go straight to `needs-close` after implementation, and the close side verifies `review_policy` and reruns the Resolution's mutation in an isolated tree.
 - **Post-Merge Verification + automatic Bisect**: a leg only needs to pass its covering tests and related tests to land quickly via `integrate.sh --post-merge`; the background `trunk_verify.sh --watch` runs the full `make verify` asynchronously, advances `verified` on green, and automatically runs `git bisect` on red to find the culprit.
@@ -40,8 +40,8 @@ and the model is started to re-check the recovery evidence only after all prereq
 flowchart TD
     A["Open ticket<br/>./.protocol/tools/new_issue.sh"] --> B{"Spec finalized?"}
     B -- "Pending decision" --> C["needs-triage / decider<br/>write ## Decision"]
-    B -- "Complete" --> D["ready-for-agent / push / implement"]
-    C -- "Needs a human decision" --> H["ready-for-human / parked"]
+    B -- "Complete" --> D["ready-for-agent / push"]
+    C -- "Needs a human decision" --> H["ready-for-human / decider"]
     C -- "Decision made" --> D
 
     D -- "Unstarted Red ticket: trunk green and verified contains culprit<br/>decider_loop routes for close adjudication" --> I
@@ -49,7 +49,7 @@ flowchart TD
     D -- "Fast lane (finished on the spot, interactively)<br/>subagent_brief.sh" --> FT["build-to-spec subagent<br/>implement in worktree + caller integrates"]
 
     E -- "Spec gap found (list, don't rule)" --> C
-    E -- "L2+ or on the exception list" --> G["needs-review / push / review"]
+    E -- "L2+ or on the exception list" --> G["needs-review / push"]
     E -- "L1 and not on the exception list" --> I
     FT -- "Default: self-review and self-close (work-ticket step 5)" --> L
     FT -- "Touches an exception path or user asks for independent review" --> G
@@ -57,13 +57,13 @@ flowchart TD
     G -- "Independent cross-model second pair of eyes" --> R["One-shot review leg<br/>rerun covering tests + reproduce mutation, write the '重現：' line"]
     R -- "Bounce (Bounces +1, < 2)" --> D
     R -- "Bounces >= 2 or unresolved gaps" --> C
-    R -- "Review passed" --> I["needs-close / decider / close"]
+    R -- "Review passed" --> I["needs-close / decider"]
 
     E -. "Background async full verification" .-> TV["trunk_verify.sh --watch<br/>green advances verified / red bisects the culprit"]
     TV -. "Change is in verified" .-> K
 
     I --> K["Third context: decider_loop / decider side<br/>close_reproduced.py checks evidence (L1 reruns the mutation)"]
-    K -- "Evidence complete and verified" --> L["close_ticket.sh<br/>resolved / closed"]
+    K -- "Evidence complete and verified" --> L["close_ticket.sh<br/>resolved / decider"]
     K -- "Unstarted Red ticket has no remaining work" --> L
     K -- "Unstarted Red ticket still has pending work" --> D
     K -- "Evidence missing or gap found" --> C
@@ -90,7 +90,7 @@ Unstarted red tickets can also enter the close lane after verification turns gre
 ```mermaid
 flowchart LR
     subgraph Git["Single source of truth (Git Repo)"]
-        T[".scratch/ ticket files and QUEUE.md<br/>Status / Owner / Stage"]
+        T[".scratch/ ticket files and QUEUE.md<br/>Status / Owner"]
         WT["Independent git worktrees<br/>each leg isolated, no overwriting"]
         VR["master and verified refs"]
     end
