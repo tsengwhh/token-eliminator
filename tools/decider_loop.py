@@ -874,10 +874,15 @@ def run_round(processed: set[InboxKey], red_processed: set[str],
                        fingerprint=fingerprint, attempted_at=attempted_at, process_change=process_change):
                 global _close_freeze
                 if rc == 6:
-                    processed.discard(line)
-                    failed_closes.pop(line, None)
-                    _close_freeze = decider_close.freeze(REPO, _close_freeze, ticket, stderr, stdout, trunk.get('verified'), _notify, start_event)
-                    return
+                    name = decider_close.blocker_name(stderr)
+                    if _close_freeze is not None or name is not None:
+                        processed.discard(line)
+                        failed_closes.pop(line, None)
+                        _close_freeze = decider_close.freeze(REPO, _close_freeze, ticket, name, stderr, stdout, trunk.get('verified'), _notify, start_event)
+                        return
+                    message = f'關票 {ticket}：exit 6 但沒有可辨識的共用阻塞名，照一般關票失敗處理'
+                    print(message, flush=True)
+                    _notify(message)
                 if rc == 3:
                     if '工作樹不乾淨' in stderr:
                         count, _ = _dirty_closes.get(ticket, (0, 0.0))

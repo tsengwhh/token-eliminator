@@ -32,15 +32,19 @@ def _blocker_ticket(repo: Path, name: str) -> str | None:
     return None
 
 
-def freeze(repo: Path, frozen: dict | None, ticket: str, stderr: str, stdout: str,
+def blocker_name(stderr: str) -> str | None:
+    for line in reversed(stderr.splitlines()):
+        if line.startswith('共用阻塞：'):
+            value = line.removeprefix('共用阻塞：').strip()
+            return value if value in SHARED_BLOCKERS else None
+    return None
+
+
+def freeze(repo: Path, frozen: dict | None, ticket: str, name: str | None, stderr: str, stdout: str,
            verified: str | None, notify, start_event) -> dict:
     if frozen is not None:
         frozen['blocked'].add(ticket)
         return frozen
-    name = next((name for name in SHARED_BLOCKERS
-                 if f'共用阻塞：{name}' in stderr), None)
-    if name is None:
-        name = next(iter(SHARED_BLOCKERS))
     frozen = dict(name=name, since=time.monotonic(), blocked={ticket}, verified=verified)
     repair = _blocker_ticket(repo, name)
     if repair is None:
