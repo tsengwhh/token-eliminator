@@ -50,8 +50,8 @@
 | `agy_fallback_model` | `agent_pick.py`、`push_driver.py` | agy Gemini 額度不足時 implement 棒使用的第三方池模型；空字串關閉。review、裁決端與票頭指定 Model 的棒不啟用。 | `"claude-sonnet-5-5-medium"` |
 | `review_agent_weights` | `agent_pick.py` | `review` 階段專用權重（非負整數）；缺省或空物件 `{}` 沿用有效 implement 政策，非空物件不回退 implement 池 | `{}` |
 | `review_cross_agent` | `agent_pick.py` | 布林值。`review` 選派時是否軟排除實作端 agent（其他家皆不可用時仍會退回實作端，不因此卡票） | `true` |
-| `audit_interval_days` | `decider_loop.py` | 定期協定健康檢核間隔（整數天數）；`<= 0` 停用，trunk 綠且收件匣空時排一般車道回合，報告存於 `.scratch/session-workflow/audits/` | `7` |
-| `decider_max_turns_per_hour` | `decider_loop.py` | 裁決端滑動 60 分鐘內最多可啟動的模型回合數；達上限時新回合延後並通知一次，視窗滑過自動恢復；`<= 0` 停用。計數與延後通知見 [tools.md](tools.md#裁決回合上限與延後通知) | `20` |
+| `audit_interval_days` | `decider_loop.py` | 定期協定健康檢核間隔（整數天數）；0 或負數停用，trunk 綠且收件匣空時排一般車道回合，報告存於 `.scratch/session-workflow/audits/` | `7` |
+| `decider_max_turns_per_hour` | `decider_loop.py` | 裁決端滑動 60 分鐘內最多可啟動的模型回合數；達上限時新回合延後並通知一次，視窗滑過自動恢復；必須是正整數；0 或負數視為設定錯誤，退回預設並在 log 印一次。計數與延後通知見 [tools.md](tools.md#裁決回合上限與延後通知) | `20` |
 | `decider_agent_weights` | `decider_select.py` | 裁決端 agent 權重，格式與驗證同 `implement_agent_weights`；依最近 20 次 decider-turn 的赤字 × 剩餘額度選派，額度未知者排除；空物件 `{}` 與其他非法值一律拒派，全 0 為合法停用 | `{"codex": 1, "claude": 1}` |
 | `agent_min_quota_percent` | `decider_select.py`、`agent_pick.py`、`push_driver.py` | 裁決、實作與審核共用的 5h 與週額度剩餘百分比下限；新鍵存在時優先（含 `0`），`null` 使用預設值 | `1` |
 | `decider_min_quota_percent` | `protocol_config.py` | 舊名相容別名；僅在 `agent_min_quota_percent` 不存在時使用 | `1` |
@@ -72,7 +72,7 @@
 | `max_landed_legs` | `board.py` | 一張票最多允許併回幾棒（`issues/152`）。**這個值是人挑的，沿用改制前的舊數字，沒有重新推導** | `6` |
 | `max_leg_hits` | `board.py`、`push_one.sh`（手動派工同一個判準，`exit 4`） | 一張票最多允許幾棒撞牆（沒有併回）（`issues/152`；門檻是依 `issues/176` 的回測改的）。**這個值是人挑的**：只撞牆一次的四張票平均花 $11.7，全都在界限內結案；連續撞兩次才是訊號（`170` 撞了五次、`166` 撞了三次，門檻設 2 會分別在第 3 棒攔下，約省下 $18／$23） | `2` |
 | `max_ticket_cost_usd` | `board.py` | 一張票累計成本的上限，單位美金（`issues/152`）。**這個值是人挑的，沿用改制前的舊數字，沒有重新推導** | `30.0` |
-| `queue_stall_seconds` | `push_driver.py` | 整條 queue 有 `ready-for-agent`（`Owner: push`）待派票且無在飛棒時，連續零進展超過幾秒後透過 `notify.sh` 主動告警（`issues/609`）；設 `<= 0` 停用 | `1800` |
+| `queue_stall_seconds` | `push_driver.py` | 整條 queue 有 `ready-for-agent`（`Owner: push`）待派票且無在飛棒時，連續零進展超過幾秒後透過 `notify.sh` 主動告警（`issues/609`）；設 0 或負數停用 | `1800` |
 | `queue_stall_cooldown_seconds` | `push_driver.py` | `push_driver` 全域 queue 停滯通知的冷卻秒數，避免連續洗版（`issues/609`） | `3600` |
 | `touches_mode` | `push_driver.py`、`push_one.sh` | `Touches:` 重疊派工模式；合法值為 `"soft"`（優先錯開不重疊票，有空槽時每條重疊路徑在飛＋本輪已選合計最多 2 棒）或 `"strict"`（任一重疊即擋，最多 1 棒）；非法值退回預設。`After:` 與空 `Touches:` 在兩種模式皆維持硬擋 | `"soft"` |
 

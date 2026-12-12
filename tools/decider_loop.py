@@ -190,14 +190,16 @@ def _pick_agent(event_path: str) -> str | None:
 
 
 _last_turn_deferred = False
+_last_turn_started = False
 
 
 def start_turn(prefix: str, content: str) -> bool:
-    global _last_turn_deferred
+    global _last_turn_deferred, _last_turn_started
     _last_turn_deferred = False
+    _last_turn_started = False
     budget_limit = _hourly_budget_exceeded()
     if budget_limit is not None:
-        print(f'延後 {prefix} subject=None：每小時回合上限 {budget_limit}，已等 0 分', flush=True)
+        decider_budget.record_serial_defer(prefix, budget_limit, time.monotonic(), _notify)
         _last_turn_deferred = True
         return False
     event_path = _write_event(prefix, content)
@@ -207,12 +209,15 @@ def start_turn(prefix: str, content: str) -> bool:
         _last_turn_deferred = True
         return False
     print(f'起 turn（{agent}）：事件 {event_path}', flush=True)
-    _record_started_turn(prefix, None)
     try:
-        turn = subprocess.run([turn_bin, agent, event_path], cwd=REPO)
+        turn = subprocess.Popen([turn_bin, agent, event_path], cwd=REPO)
     except OSError as error:
         print(f'turn 無法啟動：{error}', flush=True)
         return False
+    _last_turn_started = True
+    _record_started_turn(prefix, None)
+    decider_budget.clear_serial_defer(prefix)
+    turn.wait()
     print(f'turn 結束：事件 {event_path}，exit {turn.returncode}', flush=True)
     return turn.returncode == 0
 
@@ -532,7 +537,7 @@ def _run_serial_turn(prefix, content, subject, lane, succeeded, pending, failed)
     global _last_turn_deferred
     _last_turn_deferred = False
     if start_turn(prefix, content):
-        if prefix == 'close-' and subject:
+        if _last_turn_started and prefix == 'close-' and subject:
             key = (decider_budget.today_str(), subject)
             _close_turns_today[key] = _close_turns_today.get(key, 0) + 1
         succeeded()
@@ -540,7 +545,7 @@ def _run_serial_turn(prefix, content, subject, lane, succeeded, pending, failed)
     if _last_turn_deferred:
         pending()
         return FAILED
-    if prefix == 'close-' and subject:
+    if prefix == 'close-' and subject and _last_turn_started:
         key = (decider_budget.today_str(), subject)
         _close_turns_today[key] = _close_turns_today.get(key, 0) + 1
     failed()

@@ -16,12 +16,16 @@ import os
 import subprocess
 
 import protocol_config
+import ticket_header
 from repo_scope import repo_scope_id
 
 CLOSE_TURNS_PER_TICKET_PER_DAY = 2
 DEFAULT_MAX_TURNS_PER_HOUR = 20
 HOURLY_WINDOW_SECONDS = 3600
 DEFER_NOTIFY_AFTER_SECONDS = 1800
+_invalid_budget_notified = False
+_serial_deferred_since: dict[tuple, float] = {}
+_serial_deferred_notified: set[tuple] = set()
 
 
 def today_str() -> str:
@@ -29,15 +33,22 @@ def today_str() -> str:
 
 
 def max_turns_per_hour() -> int:
+    global _invalid_budget_notified
     val = protocol_config.configured('decider_max_turns_per_hour', DEFAULT_MAX_TURNS_PER_HOUR)
-    return val if isinstance(val, int) and not isinstance(val, bool) else DEFAULT_MAX_TURNS_PER_HOUR
+    if isinstance(val, int) and not isinstance(val, bool):
+        if val > 0:
+            return val
+        if not _invalid_budget_notified:
+            print(f'decider_max_turns_per_hour={val} 無效（必須是正整數），改用預設 {DEFAULT_MAX_TURNS_PER_HOUR}', flush=True)
+            _invalid_budget_notified = True
+    return DEFAULT_MAX_TURNS_PER_HOUR
 
 
 def hourly_budget_exceeded(turn_window: list[tuple[float, str]], now: float,
                            notified: bool, notify) -> tuple[int | None, bool]:
     turn_window[:] = [(ts, pfx) for ts, pfx in turn_window if now - ts < HOURLY_WINDOW_SECONDS]
     limit = max_turns_per_hour()
-    if limit > 0 and len(turn_window) >= limit:
+    if len(turn_window) >= limit:
         if not notified:
             notified = True
             counts: dict[str, int] = {}
@@ -65,6 +76,9 @@ def park_close_capped_ticket(repo: Path, ticket: str, rc: int, stderr: str,
             text = ticket_path.read_text(encoding='utf-8')
         except OSError as error:
             print(f'關票達上限但無法讀取 {ticket}：{error}', flush=True)
+            return
+        if ticket_header.status(text) != 'needs-close':
+            print(f'關票達上限但 {ticket} 已不是 needs-close，不改', flush=True)
             return
         out: list[str] = []
         in_header = True
@@ -109,6 +123,17 @@ def record_defer(deferred_since: dict[tuple, float], deferred_notified: set[tupl
     if waited >= DEFER_NOTIFY_AFTER_SECONDS and key not in deferred_notified:
         deferred_notified.add(key)
         notify(msg)
+
+
+def record_serial_defer(prefix: str, limit: int, now: float, notify) -> None:
+    record_defer(_serial_deferred_since, _serial_deferred_notified, prefix, None,
+                 'serial', f'每小時回合上限 {limit}', now, notify)
+
+
+def clear_serial_defer(prefix: str) -> None:
+    key = (prefix, None, 'serial')
+    _serial_deferred_since.pop(key, None)
+    _serial_deferred_notified.discard(key)
 
 
 def maybe_close_on_master(repo: Path, subject: str, close_ticket_bin: str,
