@@ -33,7 +33,7 @@ def load_manifest(path, selected):
 
 
 def run_case(case, variant, config, command, timeout):
-    """Run one case without exposing its expected answer to the runner."""
+    """Return the case result and its independently measured elapsed time."""
     with tempfile.TemporaryDirectory(prefix='eval-replay-') as directory:
         case_input = dict(id=case['id'], variant=variant, variant_config=config,
                           payload=case.get('payload', {}))
@@ -41,6 +41,7 @@ def run_case(case, variant, config, command, timeout):
         path.write_text(json.dumps(case_input))
         started = time.monotonic()
         output = None
+        reported_wall_s = None
         try:
             completed = subprocess.run([*command, str(path)], cwd=directory,
                                        timeout=timeout, capture_output=True, text=True)
@@ -51,20 +52,28 @@ def run_case(case, variant, config, command, timeout):
                     output = None
                 elif not math.isfinite(float(output.get('cost_usd', 0.0))):
                     output = None
-        except (OSError, subprocess.TimeoutExpired, UnicodeError, ValueError, TypeError, IndexError):
+                elif 'wall_s' in output:
+                    reported_wall_s = float(output['wall_s'])
+                    if not math.isfinite(reported_wall_s):
+                        output = None
+        except (OSError, subprocess.TimeoutExpired, UnicodeError, ValueError, TypeError, IndexError, OverflowError):
             output = None
         elapsed = time.monotonic() - started
-    return {'id': case['id'], 'status': 'valid' if output is not None else 'failed',
+    result = {'id': case['id'], 'status': 'valid' if output is not None else 'failed',
             'expected': case['expected'], 'outcome': output['outcome'] if output is not None else 'unknown',
             'cost_usd': float(output.get('cost_usd', 0.0)) if output is not None else 0.0,
             'wall_s': elapsed}
+    if output is not None and reported_wall_s is not None:
+        result['wall_s'] = reported_wall_s
+    return result, elapsed
 
 
 def evaluate(cases, variants, command, timeout):
     """Keep all assigned cases in metric denominators, including failed runs."""
     reports = {}
     for name, config in variants.items():
-        results = [run_case(case, name, config, command, timeout) for case in cases]
+        runs = [run_case(case, name, config, command, timeout) for case in cases]
+        results = [result for result, _ in runs]
         negatives = [r for r in results if r['expected'] != 'pass']
         positives = [r for r in results if r['expected'] == 'pass']
         def flagged_rate(rows):
@@ -74,7 +83,7 @@ def evaluate(cases, variants, command, timeout):
                          'accuracy': sum(r['outcome'] == r['expected'] for r in results) / len(results),
                          'catch_rate': flagged_rate(negatives), 'false_positive_rate': flagged_rate(positives),
                          'total_cost_usd': sum(r['cost_usd'] for r in results),
-                         'median_wall_s': statistics.median(r['wall_s'] for r in results),
+                         'median_wall_s': statistics.median(elapsed for _, elapsed in runs),
                          'results': results}
     return {'variants': reports}
 
