@@ -26,7 +26,7 @@ def declared(repo: Path, rel: str) -> list[str]:
         text = (Path(repo) / rel).read_text(encoding='utf-8', errors='replace')
     except OSError:
         return []
-    value = ticket_header.field('\n'.join(ticket_header.block(text)[3:]), 'Touches')
+    value = ticket_header.field('\n'.join(ticket_header.block(text)[2:]), 'Touches')
     return [p.strip() for p in value.split(',') if p.strip()] if value else []
 
 

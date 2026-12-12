@@ -96,7 +96,7 @@ _EXEMPT = re.compile(r'^重現：不適用 — (\S.*)$', re.MULTILINE)
 
 def mutation_exempt(text: str) -> bool:
     """Header `Mutation: none`, written by the decider when the ticket was opened."""
-    value = ticket_header.field('\n'.join(ticket_header.block(text)[3:]), 'Mutation') or ''
+    value = ticket_header.field('\n'.join(ticket_header.block(text)[2:]), 'Mutation') or ''
     return value.strip().lower() == 'none'
 
 
@@ -298,7 +298,7 @@ def close_reproduced(spec: str, close_only: bool = False) -> None:
     if source == 'Resolution':
         import ticket_level
         text = original.decode('utf-8')
-        level = (ticket_header.field('\n'.join(ticket_header.block(text)[3:]), 'Level') or '').strip()
+        level = (ticket_header.field('\n'.join(ticket_header.block(text)[2:]), 'Level') or '').strip()
         estimated = ticket_level.estimate(ticket, REPO).level
         if review_policy.review_required(level, touches.declared(REPO, spec), estimated):
             raise Refused(f'這張票需要審票棒：Level={level or "(未填)"}、估算={estimated} 不都是 L1，或 Touches 含例外清單路徑（見 review_policy.py）。')

@@ -669,7 +669,7 @@ def cmd_postflight(args: argparse.Namespace) -> int:
     _err(*messages)
 
     next_owner = (ticket_header.field(committed_text, 'Owner') or '').lower()
-    next_stage = (ticket_header.field(committed_text, 'Stage') or '').lower()
+    next_stage = (ticket_header.stage(committed_text) or '').lower()
     raw_bounces = (ticket_header.field(committed_text, 'Bounces') or '').lower()
     bounces = int(raw_bounces) if raw_bounces.isdigit() else 0
 

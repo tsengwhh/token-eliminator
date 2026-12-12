@@ -182,7 +182,7 @@ def estimate(ticket: Path, root: Path = ROOT) -> LevelEstimate:
 
 def header_level(ticket: Path) -> str:
     text = Path(ticket).read_text(encoding='utf-8', errors='replace')
-    return (ticket_header.field('\n'.join(ticket_header.block(text)[3:]), 'Level')
+    return (ticket_header.field('\n'.join(ticket_header.block(text)[2:]), 'Level')
             or '').strip()
 
 

@@ -48,11 +48,13 @@ def set_header(text: str, *, status: str | None = None,
     """Replace selected fields verbatim; validate status/owner, not transitions."""
     lines = text.split('\n')
     keys = ('Status', 'Owner', 'Stage')
-    if len(lines) < 3 or any(not lines[i].startswith(key + ':')
-                             for i, key in enumerate(keys)):
-        raise ValueError('Expected Status:, Owner:, Stage: on the first three lines')
+    if len(lines) < 2 or any(not lines[i].startswith(key + ':')
+                             for i, key in enumerate(keys[:2])):
+        raise ValueError('Expected Status:, Owner: on the first two lines')
+    if len(lines) < 3 or not lines[2].startswith('Stage:'):
+        stage = None
     values = [value if value is not None else lines[i].split(':', 1)[1].strip()
-              for i, value in enumerate((status, owner, stage))]
+              for i, value in enumerate((status, owner))]
     if values[0] not in STATUSES or values[1] not in OWNERS:
         raise ValueError('Invalid ticket status or owner')
     for i, value in enumerate((status, owner, stage)):
@@ -79,6 +81,11 @@ def status(text: str) -> str | None:
     if first.lower().startswith('status:'):
         return first.split(':', 1)[1].strip().lower()
     return None
+
+
+def stage(text: str) -> str | None:
+    """Derive the ticket stage from its status."""
+    return STATUS_TO_STAGE.get(status(text) or '')
 
 
 def owner(text: str) -> str | None:
@@ -123,7 +130,8 @@ def main() -> None:
     update.add_argument('file', type=Path)
     args = parser.parse_args()
     if args.command == 'get':
-        print(field(sys.stdin.read(), args.key) or '')
+        text = sys.stdin.read()
+        print((stage(text) if args.key == 'Stage' else field(text, args.key)) or '')
     else:
         try:
             text = args.file.read_bytes().decode('utf-8')

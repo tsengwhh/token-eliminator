@@ -54,7 +54,7 @@ case "$WT_NAME" in
     */*|.|..) die "worktree 名字不可以含 '/'，也不可以是 '.' 或 '..'：'$WT_NAME'" ;;
 esac
 
-STAGE="$(grep -m1 '^Stage:' "$TICKET_ABS" | sed 's/^Stage:[[:space:]]*//')"
+STAGE="$(cat "$TICKET_ABS" | python3 "$TOOLS_DIR/lib/ticket_header.py" get Stage)"
 [ -n "$STAGE" ] || STAGE='(unknown)'
 
 WT="$REPO/.worktrees/$WT_NAME"

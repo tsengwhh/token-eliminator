@@ -26,7 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ticket_header import LEG_STAGES, block as _header_block, field as _header_value, status as _header_status  # noqa: E402
+from ticket_header import stage as _ticket_stage, LEG_STAGES, block as _header_block, field as _header_value, status as _header_status  # noqa: E402
 
 from push_state import push_state_dir as _push_state_dir  # noqa: E402
 import repo_scope  # noqa: E402
@@ -645,7 +645,7 @@ def _dispatch_agents(repo: Path, paths: list[str]) -> dict[str, str]:
             lines = (repo / rel).read_text(encoding='utf-8').splitlines()
         except OSError:
             continue
-        for line in lines[3:]:
+        for line in lines[2:]:
             if not line.strip():
                 break
             if line.startswith('Agent:'):
@@ -1140,7 +1140,7 @@ _LANDED = ('needs-review', 'needs-close', 'resolved')
 def header_value(text: str, key: str) -> str:
     """Raw `Key: value` from the ticket header block (line 4 on, to the first
     blank line -- the same rule as `touches.declared`); '' when absent."""
-    return _header_value('\n'.join(_header_block(text)[3:]), key) or ''
+    return _header_value('\n'.join(_header_block(text)[2:]), key) or ''
 
 
 def priority_rank(value: str) -> int:
@@ -1170,7 +1170,7 @@ def _merged_after_review(other, *, repo: Path | None = None) -> bool:
     text = ticket_text(repo, 'master', other.full_path)
     if text is None or _header_status(text) not in _PARKED_AFTER_REVIEW:
         return False
-    if _header_value(text, 'Stage') not in ('review', 'close', 'parked'):
+    if _ticket_stage(text) not in ('review', 'close', 'parked'):
         return False
     if not re.search(r'^## Resolution', text, re.M):
         return False

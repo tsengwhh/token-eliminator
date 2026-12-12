@@ -59,7 +59,15 @@ def _header_field(path: Path, key: str) -> str | None:
 
 
 def ticket_stage(path: Path) -> str | None:
-    """The `Stage:` value, or None when the header has no such line."""
+    """Derive stage from status; unreadable tickets have no stage."""
+    try:
+        return ticket_header.stage(path.read_text())
+    except OSError:
+        return None
+
+
+def written_stage(path: Path) -> str | None:
+    """The legacy written Stage value for compatibility warnings."""
     return _header_field(path, 'Stage')
 
 
@@ -521,14 +529,10 @@ def main() -> int:
     for path in ISSUES:
         rel = str(path.relative_to(REPO / '.scratch'))
         status = ticket_status(path)
-        stage = ticket_stage(path)
-        if stage is None:
-            problem('no-stage', f'no `Stage:` in the header -> {rel}')
-            continue
-        if stage not in STAGES:
-            problem(
-                'bad-stage',
-                f'`Stage: {stage}` is not one of ({", ".join(STAGES)}) -> {rel}',
+        stage = written_stage(path)
+        if stage is not None and stage not in STAGES:
+            print(
+                f'warning: `Stage: {stage}` is not one of ({", ".join(STAGES)}) -> {rel}',
             )
             continue
         if status is None:
@@ -540,10 +544,9 @@ def main() -> int:
                 f'`Status: {status}` has no `Stage:` mapping, so nothing can check '
                 f'this ticket\'s two fields against each other -> {rel}',
             )
-        elif stage != expected:
-            problem(
-                'stage-status-drift',
-                f'`Stage: {stage}` but `Status: {status}` maps to `{expected}` -> {rel}',
+        elif stage is not None and stage != expected:
+            print(
+                f'warning: `Stage: {stage}` but `Status: {status}` maps to `{expected}` -> {rel}',
             )
 
     for path in ISSUES:

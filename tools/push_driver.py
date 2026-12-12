@@ -68,6 +68,11 @@ def _header(path: str) -> dict[str, str]:
 def _parse_header(text: str) -> dict[str, str]:
     header = {key: value.lower() for key, value in ticket_header.fields(text).items()
               if key in {'Status', 'Owner', 'Stage', 'Bounces', 'Hits', 'Agent'}}
+    derived = ticket_header.stage(text)
+    if derived:
+        header['Stage'] = derived
+    else:
+        header.pop('Stage', None)
     model = ticket_header.field(text, 'Model')
     if model:
         header['Model'] = model
@@ -315,18 +320,8 @@ def _stranded_branches_note(ticket: str, *, repo: Path = REPO) -> str:
 
 
 def _current_stage(text: str) -> str | None:
-    """The ticket's own `Stage:` value, read straight off its text before any
-    rewrite -- `_route_to_decider` needs to know what stage was hit *before*
-    it overwrites `Stage:` to `close`, to compute `Hits:` for that stage."""
-    for line in text.split('\n'):
-        if not line.strip():
-            break
-        head, sep, value = line.partition(':')
-        if not sep or ' ' in head.strip():
-            break
-        if head.strip() == 'Stage':
-            return value.strip().lower()
-    return None
+    """Derive the current stage before routing rewrites status."""
+    return ticket_header.stage(text)
 
 
 def _hit_wall_note(ticket: str, reason: str, *, directory: Path | None = None) -> str:

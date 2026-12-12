@@ -23,7 +23,7 @@ check_ticket() {
     HEADER="$(git -C "$REPO" show "master:$TICKET")" || die 'master 上沒有已提交的票'
     STATUS="$(printf '%s\n' "$HEADER" | sed -n '1s/^Status:[[:space:]]*//p')"
     OWNER="$(printf '%s\n' "$HEADER" | sed -n '2s/^Owner:[[:space:]]*//p')"
-    STAGE="$(printf '%s\n' "$HEADER" | sed -n '3s/^Stage:[[:space:]]*//p')"
+    STAGE="$(printf '%s\n' "$HEADER" | python3 "$PROTOCOL_CORE_ROOT/tools/lib/ticket_header.py" get Stage)"
     if [ "$STATUS" != ready-for-agent ] || [ "$STAGE" != implement ] ||
        { [ "$OWNER" != push ] && [ "$OWNER" != decider ]; }; then
         die "不能領票：Status: $STATUS / Owner: $OWNER / Stage: $STAGE"
