@@ -40,7 +40,7 @@
 | 必填項 | 完成判準 |
 |---|---|
 | 總驗收子票 | 指名最後總驗收票號，涵蓋全部子票整合後的共同契約 |
-| Decision 對照 | 母票每條有效 Decision／驗收各有對應子票、測試與證據位置；總驗收逐項核對，不能只列子票狀態 |
+| Decision 對照 | 母票每條有效 Decision／驗收各有對應子票、測試與證據位置；總驗收逐項核對，不能只列子票狀態。子票是垂直切片（見 skill open-ticket〈切票〉）時，證據位置可直接引用該子票 Review 的突變紅綠，不重跑 |
 | verified 覆蓋 | 列出全部子票程式改動的 feature commits，以 `git merge-base --is-ancestor <commit> verified` 逐筆確認 exit 0，並記錄當時 verified SHA；trunk 無紅 |
 | 殘留問題 | 每項具名列出已裁結論或承接票；未裁問題與未完成的母票驗收維持阻擋 |
 | 關票證據承接 | 指向 [close-ticket 的母票證據承接](skills/close-ticket/SKILL.md#母票證據承接)，指定總驗收最後 Review 的獨立突變指令與來源；有母票自身產品 diff 時走原審查流程 |
