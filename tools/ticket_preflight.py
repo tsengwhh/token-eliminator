@@ -14,6 +14,7 @@ for _tool_slot in (_tools_dir, _tools_dir / "lib", _tools_dir / "internal"):
 # End tool import bootstrap
 
 
+import importlib.util
 import re
 import sys
 from pathlib import Path
@@ -100,6 +101,23 @@ def doubles(root: Path, paths: list[str]) -> list[tuple[str, int]]:
     return found
 
 
+def tla_drift(
+    root: Path, paths: list[str]
+) -> tuple[str, list[str], dict[str, object] | None]:
+    coverage_path = root / 'spec/tla/coverage.yaml'
+    checker_path = root / 'spec/tla/check_drift.py'
+    if not (coverage_path.is_file() and checker_path.is_file()):
+        return ('absent', [], None)
+    spec = importlib.util.spec_from_file_location('_tla_check_drift', checker_path)
+    if spec is None or spec.loader is None:
+        return ('absent', [], None)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    coverage = module.load_coverage(coverage_path)
+    status, matched = module.evaluate_drift(coverage, paths)
+    return (status, matched, coverage)
+
+
 def preflight(ticket: Path, root: Path = ROOT) -> int:
     text = ticket.read_text(encoding='utf-8')
     paths = declared(root, str(ticket))
@@ -163,6 +181,19 @@ def preflight(ticket: Path, root: Path = ROOT) -> int:
     for path, sections in drift_hints:
         print(f'{path}：同步檢查 .protocol/docs/agents/architecture.md 的 {sections}')
     if not drift_hints:
+        print('（無）')
+    print('\nTLA+ 模型漂移提示（只提示，不阻擋）')
+    tla_status, tla_matched, tla_cov = tla_drift(root, paths)
+    if tla_status == 'absent':
+        print('（本 repo 沒有 TLA+ 覆蓋清單）')
+    elif tla_status == 'drift' and tla_cov is not None:
+        model = tla_cov['model']
+        tla = tla_cov['tla']
+        print(
+            f"{model}（{tla}）：Touches 命中覆蓋檔 {', '.join(tla_matched)}，"
+            f'同步檢查模型並重跑 ./spec/tla/run_tlc.sh {tla}'
+        )
+    else:
         print('（無）')
     print('\n前提查證之後的改動（只警告）')
     sha, count, commits = drift(root, text, paths)
