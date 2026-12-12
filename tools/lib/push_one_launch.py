@@ -77,7 +77,7 @@ def role_contract(core: Path, stage: str) -> Path:
 
 def build_prompt(*, repo: str, ticket: str, stage: str, run_id: str,
                  slug: str, marker: str, previous_branch: str = '',
-                 same_agent: str = '') -> str:
+                 same_agent: str = '', premise_note: str = '') -> str:
     stage_note = ''
     if stage == 'implement':
         stage_note = '遇落差的通知指令：__REPO__/.protocol/tools/notify.sh "<票號> 需要裁決：<一句話>"'
@@ -85,6 +85,8 @@ def build_prompt(*, repo: str, ticket: str, stage: str, run_id: str,
         stage_note = '交接用 `## Review（…）`，依 skill 的 `Bounces` 與 `needs-close` 入口路由。'
         if same_agent:
             stage_note += f'\n本棒與這張票最新的 implement 棒是同一個 CLI（{same_agent}）：在 ## Review（…）第一段結論之後寫獨立一行 同模型審：是。'
+    if premise_note:
+        stage_note = f'{stage_note}\n{premise_note}' if stage_note else premise_note
     previous = (f'\n**前一棒在「{previous_branch}」上留了未完成的進度，讀它的 log 然後接著做，不要從頭開始。**'
                 f'\n若它最後一個 commit 的主旨以 `wip(killed):` 開頭，那是前一棒被收掉時自動存下的半成品，可能沒跑過測試、可能是紅的，先檢查再接著做。'
                 if previous_branch else '')
@@ -213,10 +215,22 @@ def main(argv: list[str] | None = None) -> int:
         import run_state
         if push_agent_policy.same_agent_as_implement(args.ticket, args.agent, run_state.push_records()):
             same_agent = args.agent
+    premise_note = ''
+    repo_path = Path(args.repo)
+    try:
+        ticket_text = (repo_path / args.ticket).read_text(encoding='utf-8', errors='replace')
+    except OSError:
+        ticket_text = ''
+    if ticket_text:
+        import premise_drift
+        import touches
+        sha, n, _ = premise_drift.drift(repo_path, ticket_text, touches.declared(repo_path, args.ticket))
+        if n > 0:
+            premise_note = f'前提查證 {sha} 之後 Touches 被改過 {n} 次，引用行號前先重讀。'
     prompt = build_prompt(repo=args.repo, ticket=args.ticket, stage=args.stage,
                           run_id=args.run_id, slug=args.slug, marker=marker,
                           previous_branch=os.environ.get('CLAUDE_PUSH_PREVIOUS_BRANCH', ''),
-                          same_agent=same_agent)
+                          same_agent=same_agent, premise_note=premise_note)
     print('PROMPT=' + shlex.quote(prompt))
     return 0
 

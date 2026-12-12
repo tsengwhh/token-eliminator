@@ -79,6 +79,7 @@ tools/hooks/pipeline_guard.py
 tools/hooks/pipeline_guard.sh
 tools/premise_gate.py
 tools/premise_backfill.sh
+tools/lib/premise_drift.py
 tools/lib/protocol_config.py
 tools/lib/protocol_ref.py
 tools/lib/protocol_roots.py

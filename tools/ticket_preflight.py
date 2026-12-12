@@ -19,6 +19,7 @@ import sys
 from pathlib import Path
 
 from file_length_limits import FILE_LENGTH_BASELINE, count_lines, default_limit_for
+from premise_drift import drift
 from related_tests import related_changes
 from ticket_level import estimate, header_level, summary
 from touches import declared
@@ -163,6 +164,18 @@ def preflight(ticket: Path, root: Path = ROOT) -> int:
         print(f'{path}：同步檢查 .protocol/docs/agents/architecture.md 的 {sections}')
     if not drift_hints:
         print('（無）')
+    print('\n前提查證之後的改動（只警告）')
+    sha, count, commits = drift(root, text, paths)
+    if sha is None:
+        print('前提查證沒寫 sha，無法判斷是否過期')
+    elif count < 0:
+        print(f'前提查證的 sha {sha} 在本 repo 找不到，無法判斷是否過期')
+    elif count == 0:
+        print('（無）')
+    else:
+        print(f'警告：前提查證 {sha} 之後 Touches 被改過 {count} 次，引用行號前先重讀：')
+        for line in commits:
+            print(line)
     print('\n與「明確不要做的」衝突')
     for name in conflicts:
         print(f'衝突：{name}')
